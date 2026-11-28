@@ -35,7 +35,6 @@ import android.text.Spanned
 import android.text.TextWatcher
 import android.text.style.AbsoluteSizeSpan
 import android.util.Log
-import android.util.Xml
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -106,9 +105,13 @@ import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.WriterProperties
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import hu.reelee81.reepdf.core.EditorTransfer
+import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.IncomingFileKind
 import hu.reelee81.reepdf.core.IncomingFileKind.isSupportedImageFileName
 import hu.reelee81.reepdf.core.IncomingFileKind.isSupportedImageMime
+import hu.reelee81.reepdf.core.MainSetting
+import hu.reelee81.reepdf.core.MainSettings
+import hu.reelee81.reepdf.core.MainValues
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.NupGeometry.DEFAULT_POSITION
 import hu.reelee81.reepdf.core.NupGeometry.maxMarginMm
@@ -128,9 +131,10 @@ import hu.reelee81.reepdf.core.ProfileLoadRebuild
 import hu.reelee81.reepdf.core.ProgressMath
 import hu.reelee81.reepdf.core.ProgressNotifyPacing
 import hu.reelee81.reepdf.core.ScaleMode
+import hu.reelee81.reepdf.core.SettingsProfile
+import hu.reelee81.reepdf.core.SettingsXml
 import hu.reelee81.reepdf.core.SignatureGeometry
 import hu.reelee81.reepdf.core.SignatureGeometry.refPxForSignatureDpi
-import hu.reelee81.reepdf.core.VectorSignatureFiles
 import hu.reelee81.reepdf.core.WorkFileBackup
 import hu.reelee81.reepdf.databinding.ActivityMainBinding
 import hu.reelee81.reepdf.pdf.MuPdfSignedPageRenderer
@@ -154,8 +158,6 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
-import java.io.StringReader
-import java.io.StringWriter
 import java.util.BitSet
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -177,71 +179,12 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import org.xmlpull.v1.XmlPullParser
 
 class MainActivity : AppCompatActivity() {
 
     private companion object {
         const val PREFS_NAME_FRAGMENT = EditorProfiles.APP_PREFS
-        const val KEY_THEME_MODE = "theme_mode"
-        const val KEY_ROWS = "rows"
-        const val KEY_REEPROFILE1_ROWS = "reeprofile1_rows"
-        const val KEY_REEPROFILE2_ROWS = "reeprofile2_rows"
-        const val KEY_COLUMNS = "columns"
-        const val KEY_REEPROFILE1_COLUMNS = "reeprofile1_columns"
-        const val KEY_REEPROFILE2_COLUMNS = "reeprofile2_columns"
-        const val KEY_MARGIN = "margin"
-        const val KEY_REEPROFILE1_MARGIN = "reeprofile1_margin"
-        const val KEY_REEPROFILE2_MARGIN = "reeprofile2_margin"
-        const val KEY_ORIENTATION = "orientation"
-        const val KEY_REEPROFILE1_ORIENTATION = "reeprofile1_orientation"
-        const val KEY_REEPROFILE2_ORIENTATION = "reeprofile2_orientation"
-        const val KEY_DRAW_FRAME = "draw_frame"
-        const val KEY_REEPROFILE1_DRAW_FRAME = "reeprofile1_draw_frame"
-        const val KEY_REEPROFILE2_DRAW_FRAME = "reeprofile2_draw_frame"
-        const val KEY_SIG_POS_PORTRAIT_X = "sig_pos_portrait_x"
-        const val KEY_REEPROFILE1_SIG_POS_PORTRAIT_X = "reeprofile1_sig_pos_portrait_x"
-        const val KEY_REEPROFILE2_SIG_POS_PORTRAIT_X = "reeprofile2_sig_pos_portrait_x"
-        const val KEY_SIG_POS_PORTRAIT_Y = "sig_pos_portrait_y"
-        const val KEY_REEPROFILE1_SIG_POS_PORTRAIT_Y = "reeprofile1_sig_pos_portrait_y"
-        const val KEY_REEPROFILE2_SIG_POS_PORTRAIT_Y = "reeprofile2_sig_pos_portrait_y"
-        const val KEY_SIG_POS_LANDSCAPE_X = "sig_pos_landscape_x"
-        const val KEY_REEPROFILE1_SIG_POS_LANDSCAPE_X = "reeprofile1_sig_pos_landscape_x"
-        const val KEY_REEPROFILE2_SIG_POS_LANDSCAPE_X = "reeprofile2_sig_pos_landscape_x"
-        const val KEY_SIG_POS_LANDSCAPE_Y = "sig_pos_landscape_y"
-        const val KEY_REEPROFILE1_SIG_POS_LANDSCAPE_Y = "reeprofile1_sig_pos_landscape_y"
-        const val KEY_REEPROFILE2_SIG_POS_LANDSCAPE_Y = "reeprofile2_sig_pos_landscape_y"
-        const val KEY_SCALE = "scale"
-        const val KEY_REEPROFILE1_SCALE = "reeprofile1_scale"
-        const val KEY_REEPROFILE2_SCALE = "reeprofile2_scale"
-        const val KEY_FIT = "fit"
-        const val KEY_REEPROFILE1_FIT = "reeprofile1_fit"
-        const val KEY_REEPROFILE2_FIT = "reeprofile2_fit"
-        const val KEY_POSITION = "position"
-        const val KEY_REEPROFILE1_POSITION = "reeprofile1_position"
-        const val KEY_REEPROFILE2_POSITION = "reeprofile2_position"
-        const val KEY_CROP = "crop"
-        const val KEY_REEPROFILE1_CROP = "reeprofile1_crop"
-        const val KEY_REEPROFILE2_CROP = "reeprofile2_crop"
-        const val KEY_PASSWORD_OUT = "password_out"
-        const val KEY_REEPROFILE1_PASSWORD_OUT = "reeprofile1_password_out"
-        const val KEY_REEPROFILE2_PASSWORD_OUT = "reeprofile2_password_out"
-        const val KEY_FILE_NAME_TEMPLATE = "file_name_template"
-        const val KEY_REEPROFILE1_FILE_NAME_TEMPLATE = "reeprofile1_file_name_template"
-        const val KEY_REEPROFILE2_FILE_NAME_TEMPLATE = "reeprofile2_file_name_template"
-        const val KEY_LAST_SIG_DPI_INDEX = "key_last_signature_dpi_index"
-        const val KEY_REEPROFILE1_SIG_DPI_INDEX = "reeprofile1_sig_dpi_index"
-        const val KEY_REEPROFILE2_SIG_DPI_INDEX = "reeprofile2_sig_dpi_index"
-        const val KEY_LAST_SCAN_EFFECT = "key_last_scan_effect"
-        const val KEY_REEPROFILE1_SCAN_EFFECT = "reeprofile1_scan_effect"
-        const val KEY_REEPROFILE2_SCAN_EFFECT = "reeprofile2_scan_effect"
-        const val KEY_LAST_GRAYSCALE = "key_last_grayscale_page"
-        const val KEY_REEPROFILE1_GRAYSCALE = "reeprofile1_grayscale"
-        const val KEY_REEPROFILE2_GRAYSCALE = "reeprofile2_grayscale"
-        const val KEY_LAST_LOADED_PROFILE = "key_last_loaded_profile"
-        const val KEY_RESTORE_LOCK_UNTIL_RELOAD = "key_restore_lock_until_reload"
-        const val KEY_FIRST_RUN_INITIALIZED = "key_first_run_initialized"
-        const val XML_VECTOR_SIGNATURE_PREFIX = "vector_signature_"
+        const val KEY_RESTORE_LOCK_UNTIL_RELOAD = MainSettings.RESTORE_LOCK
         const val KEY_THEME_RESTORE_FIRST = "key_theme_restore_first"
         const val KEY_THEME_RESTORE_OFFSET = "key_theme_restore_offset"
         const val KEY_THEME_RESTORE_SELECTED_CSV = "key_theme_restore_selected_csv"
@@ -249,10 +192,6 @@ class MainActivity : AppCompatActivity() {
         const val KEY_THEME_RESTORE_ROTATION_CSV = "key_theme_restore_rotation_csv"
         const val KEY_THEME_RESTORE_POSITION_CSV = "key_theme_restore_position_csv"
         const val KEY_THEME_RESTORE_CROP = "key_theme_restore_crop"
-        const val DEFAULT_SIG_POS_PORTRAIT_X_MM = 155
-        const val DEFAULT_SIG_POS_PORTRAIT_Y_MM = 245
-        const val DEFAULT_SIG_POS_LANDSCAPE_X_MM = 235
-        const val DEFAULT_SIG_POS_LANDSCAPE_Y_MM = 165
 
         private const val SOURCE_TEMP_NAME = "source_temp"
         private const val NUP_TEMP_NAME = "nup_temp.pdf"
@@ -278,6 +217,7 @@ class MainActivity : AppCompatActivity() {
 
     private val cacheRoot: File by lazy { File(applicationInfo.dataDir, "cache") }
     private val appPrefs: SharedPreferences by lazy { applicationContext.getSharedPreferences(PREFS_NAME_FRAGMENT, MODE_PRIVATE) }
+    private val settings by lazy { PrefsSettingsStore(appPrefs) }
     private var session = 0
 
     private lateinit var binding: ActivityMainBinding
@@ -438,16 +378,15 @@ class MainActivity : AppCompatActivity() {
                     withContext(Dispatchers.Main) {
                         Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_loaded_success), Toast.LENGTH_LONG).show()
 
-                        val sp = appPrefs
                         val profile = synchronized(prefsBackupLock) {
-                            sp.getString(KEY_LAST_LOADED_PROFILE, "") ?: ""
+                            settings.text(MainSettings.LAST_LOADED_PROFILE) ?: ""
                         }
 
                         when (profile) {
-                            "reeprofile1" -> {
+                            SettingsProfile.ONE.id -> {
                                 findViewById<Button>(R.id.load_reeprofile1_pages)?.performClick()
                             }
-                            "reeprofile2" -> {
+                            SettingsProfile.TWO.id -> {
                                 findViewById<Button>(R.id.load_reeprofile2_pages)?.performClick()
                             }
                             else -> {
@@ -493,9 +432,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val prefs = appPrefs
         val theme = synchronized(prefsBackupLock) {
-            prefs.getString(KEY_THEME_MODE, "system") ?: "system"
+            settings.text(MainSettings.THEME_MODE) ?: MainSettings.THEME_SYSTEM
         }
 
         if (Build.VERSION.SDK_INT >= VERSION_CODES.S) {
@@ -906,7 +844,7 @@ class MainActivity : AppCompatActivity() {
         val saveReeProfile1Pages: Button = findViewById(R.id.save_reeprofile1_pages)
         val saveReeProfile2Pages: Button = findViewById(R.id.save_reeprofile2_pages)
         saveReeProfile1Pages.setOnClickListener {
-            saveSettings("reeprofile1")
+            saveSettings(SettingsProfile.ONE)
             numberOfRows.clearFocus()
             numberOfColumns.clearFocus()
             margin.clearFocus()
@@ -915,7 +853,7 @@ class MainActivity : AppCompatActivity() {
             if (nupConfigChanged()) maybeRegenerateNupOnSettingChange()
         }
         saveReeProfile2Pages.setOnClickListener {
-            saveSettings("reeprofile2")
+            saveSettings(SettingsProfile.TWO)
             numberOfRows.clearFocus()
             numberOfColumns.clearFocus()
             margin.clearFocus()
@@ -927,11 +865,11 @@ class MainActivity : AppCompatActivity() {
         val reeProfile1Pages: Button = findViewById(R.id.load_reeprofile1_pages)
         val reeProfile2Pages: Button = findViewById(R.id.load_reeprofile2_pages)
         reeProfile1Pages.setOnClickListener {
-            loadSettings("reeprofile1")
+            loadSettings(SettingsProfile.ONE)
             maybeRegenerateNupOnSettingChange()
         }
         reeProfile2Pages.setOnClickListener {
-            loadSettings("reeprofile2")
+            loadSettings(SettingsProfile.TWO)
             maybeRegenerateNupOnSettingChange()
         }
 
@@ -1937,7 +1875,7 @@ class MainActivity : AppCompatActivity() {
 
         val fileNameEt: EditText = findViewById(R.id.file_name)
         val restored = fileNameEt.text?.toString().orEmpty()
-        val localized = localizeDefaultFileNameTemplate(restored, defaultFileNameTemplatesOfAllLanguages())
+        val localized = MainSettings.localizedTemplate(restored, defaultFileNameTemplatesOfAllLanguages(), fileNameTemplates())
         if (localized != restored) fileNameEt.setText(localized)
 
         window?.decorView?.post {
@@ -1961,24 +1899,21 @@ class MainActivity : AppCompatActivity() {
         validateInputs()
     }
 
-    private fun sigPosXKey(isLand: Boolean): String =
-        if (isLand) KEY_SIG_POS_LANDSCAPE_X else KEY_SIG_POS_PORTRAIT_X
+    private fun fileNameTemplates(): FileNameTemplates =
+        FileNameTemplates(getString(R.string.default_tmpl_reeprofile1), getString(R.string.default_tmpl_reeprofile2))
 
-    private fun sigPosYKey(isLand: Boolean): String =
-        if (isLand) KEY_SIG_POS_LANDSCAPE_Y else KEY_SIG_POS_PORTRAIT_Y
+    private fun <T : Any> storedSetting(setting: MainSetting<T>): T {
+        val templates = fileNameTemplates()
+        return synchronized(prefsBackupLock) { MainSettings.readCurrent(settings, setting, templates) }
+    }
 
-    private fun defaultSigPosX(isLand: Boolean): String =
-        (if (isLand) DEFAULT_SIG_POS_LANDSCAPE_X_MM else DEFAULT_SIG_POS_PORTRAIT_X_MM).toString()
-
-    private fun defaultSigPosY(isLand: Boolean): String =
-        (if (isLand) DEFAULT_SIG_POS_LANDSCAPE_Y_MM else DEFAULT_SIG_POS_PORTRAIT_Y_MM).toString()
+    private fun storeSettings(values: Map<String, EditorTransfer.Value>) {
+        synchronized(prefsBackupLock) { settings.write(values) }
+    }
 
     private fun storedSignaturePosition(isLand: Boolean): Pair<String, String> {
-        val prefs = appPrefs
-        return synchronized(prefsBackupLock) {
-            (prefs.getString(sigPosXKey(isLand), defaultSigPosX(isLand)) ?: defaultSigPosX(isLand)) to
-                    (prefs.getString(sigPosYKey(isLand), defaultSigPosY(isLand)) ?: defaultSigPosY(isLand))
-        }
+        val (x, y) = MainSettings.signaturePosition(isLand)
+        return storedSetting(x) to storedSetting(y)
     }
 
     private fun currentSignaturePosition(isLand: Boolean): Pair<String, String> =
@@ -1989,13 +1924,11 @@ class MainActivity : AppCompatActivity() {
         }
 
     private fun swapSignaturePositionFields(isLand: Boolean) {
-        val prefs = appPrefs
-        synchronized(prefsBackupLock) {
-            prefs.edit {
-                putString(sigPosXKey(!isLand), signaturePosX.text.toString())
-                putString(sigPosYKey(!isLand), signaturePosY.text.toString())
-            }
-        }
+        val (shownX, shownY) = MainSettings.signaturePosition(!isLand)
+        val shown = MainValues()
+        shown[shownX] = signaturePosX.text.toString()
+        shown[shownY] = signaturePosY.text.toString()
+        storeSettings(MainSettings.currentValues(shown))
         val (x, y) = storedSignaturePosition(isLand)
         signaturePosX.setText(x)
         signaturePosY.setText(y)
@@ -2055,10 +1988,7 @@ class MainActivity : AppCompatActivity() {
 
             selectedSigIndex = -1
 
-            val prefs = appPrefs
-            val lastDpiSaved = synchronized(prefsBackupLock) {
-                prefs.getInt(KEY_LAST_SIG_DPI_INDEX, 0).coerceIn(0, 1)
-            }
+            val lastDpiSaved = storedSetting(MainSettings.SIGNATURE_DPI).coerceIn(0, 1)
             selectedDpiIndexForSignature = lastDpiSaved
 
             val overlay = binding.overlayDialogSignatureChooser
@@ -2078,12 +2008,8 @@ class MainActivity : AppCompatActivity() {
 
             val listView = dialogView.findViewById<ListView>(R.id.sic_listview)
 
-            var applyScanEffect = synchronized(prefsBackupLock) {
-                prefs.getBoolean(KEY_LAST_SCAN_EFFECT, false)
-            }
-            var applyGrayscalePage = synchronized(prefsBackupLock) {
-                prefs.getBoolean(KEY_LAST_GRAYSCALE, false)
-            }
+            var applyScanEffect = storedSetting(MainSettings.SCAN_EFFECT)
+            var applyGrayscalePage = storedSetting(MainSettings.GRAYSCALE)
 
             var dpiSelectedIndex = selectedDpiIndexForSignature
 
@@ -2397,29 +2323,17 @@ class MainActivity : AppCompatActivity() {
                             if (isDpiRow) {
                                 dpiSelectedIndex = position
                                 selectedDpiIndexForSignature = position
-                                synchronized(prefsBackupLock) {
-                                    prefs.edit {
-                                        putInt(KEY_LAST_SIG_DPI_INDEX, position)
-                                    }
-                                }
+                                storeSettings(MainSettings.currentValue(MainSettings.SIGNATURE_DPI, position))
                                 (listView.adapter as? BaseAdapter)?.notifyDataSetChanged()
                             } else if (isScanRow) {
                                 applyScanEffect = !applyScanEffect
                                 (row.tag as RowViews).scanCheck?.isChecked = applyScanEffect
-                                synchronized(prefsBackupLock) {
-                                    prefs.edit {
-                                        putBoolean(KEY_LAST_SCAN_EFFECT, applyScanEffect)
-                                    }
-                                }
+                                storeSettings(MainSettings.currentValue(MainSettings.SCAN_EFFECT, applyScanEffect))
                                 (listView.adapter as? BaseAdapter)?.notifyDataSetChanged()
                             } else if (isGrayRow) {
                                 applyGrayscalePage = !applyGrayscalePage
                                 (row.tag as RowViews).scanCheck?.isChecked = applyGrayscalePage
-                                synchronized(prefsBackupLock) {
-                                    prefs.edit {
-                                        putBoolean(KEY_LAST_GRAYSCALE, applyGrayscalePage)
-                                    }
-                                }
+                                storeSettings(MainSettings.currentValue(MainSettings.GRAYSCALE, applyGrayscalePage))
                                 (listView.adapter as? BaseAdapter)?.notifyDataSetChanged()
                             } else {
                                 listView.setItemChecked(position, true)
@@ -2889,160 +2803,59 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun snapshotInitialPrefsIfNeeded() {
-        val sp = appPrefs
-
+        val templates = fileNameTemplates()
         synchronized(prefsBackupLock) {
-            if (sp.getBoolean(KEY_FIRST_RUN_INITIALIZED, false)) return
-
-            sp.edit {
-                putString(KEY_ROWS, "1")
-                putString(KEY_REEPROFILE1_ROWS, "1")
-                putString(KEY_REEPROFILE2_ROWS, "2")
-                putString(KEY_COLUMNS, "1")
-                putString(KEY_REEPROFILE1_COLUMNS, "1")
-                putString(KEY_REEPROFILE2_COLUMNS, "2")
-                putBoolean(KEY_SCALE, false)
-                putBoolean(KEY_REEPROFILE1_SCALE, false)
-                putBoolean(KEY_REEPROFILE2_SCALE, true)
-                putBoolean(KEY_FIT, false)
-                putBoolean(KEY_REEPROFILE1_FIT, false)
-                putBoolean(KEY_REEPROFILE2_FIT, false)
-                putInt(KEY_POSITION, DEFAULT_POSITION)
-                putInt(KEY_REEPROFILE1_POSITION, DEFAULT_POSITION)
-                putInt(KEY_REEPROFILE2_POSITION, DEFAULT_POSITION)
-                putBoolean(KEY_CROP, false)
-                putBoolean(KEY_REEPROFILE1_CROP, false)
-                putBoolean(KEY_REEPROFILE2_CROP, false)
-                putString(KEY_MARGIN, "0")
-                putString(KEY_REEPROFILE1_MARGIN, "0")
-                putString(KEY_REEPROFILE2_MARGIN, "2")
-                putBoolean(KEY_ORIENTATION, true)
-                putBoolean(KEY_REEPROFILE1_ORIENTATION, true)
-                putBoolean(KEY_REEPROFILE2_ORIENTATION, true)
-                putBoolean(KEY_DRAW_FRAME, false)
-                putBoolean(KEY_REEPROFILE1_DRAW_FRAME, false)
-                putBoolean(KEY_REEPROFILE2_DRAW_FRAME, false)
-                putString(KEY_SIG_POS_PORTRAIT_X, "155")
-                putString(KEY_REEPROFILE1_SIG_POS_PORTRAIT_X, "155")
-                putString(KEY_REEPROFILE2_SIG_POS_PORTRAIT_X, "155")
-                putString(KEY_SIG_POS_PORTRAIT_Y, "245")
-                putString(KEY_REEPROFILE1_SIG_POS_PORTRAIT_Y, "245")
-                putString(KEY_REEPROFILE2_SIG_POS_PORTRAIT_Y, "245")
-                putString(KEY_SIG_POS_LANDSCAPE_X, "235")
-                putString(KEY_REEPROFILE1_SIG_POS_LANDSCAPE_X, "235")
-                putString(KEY_REEPROFILE2_SIG_POS_LANDSCAPE_X, "235")
-                putString(KEY_SIG_POS_LANDSCAPE_Y, "165")
-                putString(KEY_REEPROFILE1_SIG_POS_LANDSCAPE_Y, "165")
-                putString(KEY_REEPROFILE2_SIG_POS_LANDSCAPE_Y, "165")
-                putBoolean(KEY_PASSWORD_OUT, false)
-                putBoolean(KEY_REEPROFILE1_PASSWORD_OUT, false)
-                putBoolean(KEY_REEPROFILE2_PASSWORD_OUT, false)
-                putString(KEY_FILE_NAME_TEMPLATE, getString(R.string.default_tmpl_reeprofile1))
-                putString(KEY_REEPROFILE1_FILE_NAME_TEMPLATE, getString(R.string.default_tmpl_reeprofile1))
-                putString(KEY_REEPROFILE2_FILE_NAME_TEMPLATE, getString(R.string.default_tmpl_reeprofile2))
-                putInt(KEY_LAST_SIG_DPI_INDEX, 0)
-                putInt(KEY_REEPROFILE1_SIG_DPI_INDEX, 0)
-                putInt(KEY_REEPROFILE2_SIG_DPI_INDEX, 0)
-                putBoolean(KEY_LAST_SCAN_EFFECT, false)
-                putBoolean(KEY_REEPROFILE1_SCAN_EFFECT, false)
-                putBoolean(KEY_REEPROFILE2_SCAN_EFFECT, false)
-                putBoolean(KEY_LAST_GRAYSCALE, false)
-                putBoolean(KEY_REEPROFILE1_GRAYSCALE, false)
-                putBoolean(KEY_REEPROFILE2_GRAYSCALE, false)
-                putString(KEY_LAST_LOADED_PROFILE, "reeprofile1")
-                putString(KEY_THEME_MODE, "system")
-                putBoolean(KEY_RESTORE_LOCK_UNTIL_RELOAD, false)
-                putBoolean(KEY_FIRST_RUN_INITIALIZED, true)
-            }
+            MainSettings.initialize(settings, templates)
         }
     }
 
-    private fun saveSettings(type: String) {
-        val prefs = appPrefs
+    private fun shownSettings(bothOrientations: Boolean): MainValues {
         val fileNameEt: EditText = findViewById(R.id.file_name)
+        val mode = scaleMode()
+        val values = MainValues()
+        values[MainSettings.ROWS] = numberOfRows.text.toString()
+        values[MainSettings.COLUMNS] = numberOfColumns.text.toString()
+        values[MainSettings.MARGIN] = margin.text.toString()
+        values[MainSettings.PORTRAIT] = !landscape.isChecked
+        values[MainSettings.DRAW_FRAME] = drawFrameSwitch.isChecked
+        for (isLand in if (bothOrientations) listOf(false, true) else listOf(landscape.isChecked)) {
+            val (x, y) = MainSettings.signaturePosition(isLand)
+            val (shownX, shownY) = currentSignaturePosition(isLand)
+            values[x] = shownX
+            values[y] = shownY
+        }
+        values[MainSettings.SCALE] = mode.scale
+        values[MainSettings.FIT] = mode.fit
+        values[MainSettings.POSITION] = defaultPosition
+        values[MainSettings.CROP] = cropAllPages
+        values[MainSettings.PASSWORD_OUT] = passwordOutCb.isChecked
+        values[MainSettings.FILE_NAME_TEMPLATE] = fileNameEt.text?.toString() ?: ""
+        return values
+    }
 
-        val rows = numberOfRows.text.toString()
-        val columns = numberOfColumns.text.toString()
-        val marginVal = margin.text.toString()
-        val isPortrait = !landscape.isChecked
-        val drawFrame = drawFrameSwitch.isChecked
-        val (sigPortraitX, sigPortraitY) = currentSignaturePosition(false)
-        val (sigLandscapeX, sigLandscapeY) = currentSignaturePosition(true)
-        val scale = scaleMode().scale
-        val fit = scaleMode().fit
-        val fileNameTemplate = fileNameEt.text?.toString() ?: ""
-        val passwordOutChecked = passwordOutCb.isChecked
+    private fun showSettings(values: MainValues) {
+        numberOfRows.setText(values[MainSettings.ROWS])
+        numberOfColumns.setText(values[MainSettings.COLUMNS])
+        margin.setText(values[MainSettings.MARGIN])
+        val isPortrait = values[MainSettings.PORTRAIT]
+        suppressSigPosSwap = true
+        landscape.isChecked = !isPortrait
+        suppressSigPosSwap = false
+        drawFrameSwitch.isChecked = values[MainSettings.DRAW_FRAME]
+        val (x, y) = MainSettings.signaturePosition(!isPortrait)
+        signaturePosX.setText(values[x])
+        signaturePosY.setText(values[y])
+    }
+
+    private fun saveSettings(profile: SettingsProfile) {
+        val shown = shownSettings(bothOrientations = true)
+        val templates = fileNameTemplates()
 
         val profileValues = synchronized(prefsBackupLock) {
-            val sigDpiIndex = prefs.getInt(KEY_LAST_SIG_DPI_INDEX, 0)
-            val scanEffect = prefs.getBoolean(KEY_LAST_SCAN_EFFECT, false)
-            val grayscale = prefs.getBoolean(KEY_LAST_GRAYSCALE, false)
-            prefs.edit {
-                putString(KEY_ROWS, rows)
-                putString(KEY_COLUMNS, columns)
-                putString(KEY_MARGIN, marginVal)
-                putBoolean(KEY_ORIENTATION, isPortrait)
-                putBoolean(KEY_DRAW_FRAME, drawFrame)
-                putString(KEY_SIG_POS_PORTRAIT_X, sigPortraitX)
-                putString(KEY_SIG_POS_PORTRAIT_Y, sigPortraitY)
-                putString(KEY_SIG_POS_LANDSCAPE_X, sigLandscapeX)
-                putString(KEY_SIG_POS_LANDSCAPE_Y, sigLandscapeY)
-                putBoolean(KEY_SCALE, scale)
-                putBoolean(KEY_FIT, fit)
-                putInt(KEY_POSITION, defaultPosition)
-                putBoolean(KEY_CROP, cropAllPages)
-                putBoolean(KEY_PASSWORD_OUT, passwordOutChecked)
-                putString(KEY_FILE_NAME_TEMPLATE, fileNameTemplate)
-            }
-
-            fun text(value: String) = EditorTransfer.Value.Text(value)
-            fun number(value: Int) = EditorTransfer.Value.Number(value)
-            fun flag(value: Boolean) = EditorTransfer.Value.Flag(value)
-            when (type) {
-                "reeprofile1" -> mapOf(
-                    KEY_REEPROFILE1_ROWS to text(rows),
-                    KEY_REEPROFILE1_COLUMNS to text(columns),
-                    KEY_REEPROFILE1_MARGIN to text(marginVal),
-                    KEY_REEPROFILE1_ORIENTATION to flag(isPortrait),
-                    KEY_REEPROFILE1_DRAW_FRAME to flag(drawFrame),
-                    KEY_REEPROFILE1_SIG_POS_PORTRAIT_X to text(sigPortraitX),
-                    KEY_REEPROFILE1_SIG_POS_PORTRAIT_Y to text(sigPortraitY),
-                    KEY_REEPROFILE1_SIG_POS_LANDSCAPE_X to text(sigLandscapeX),
-                    KEY_REEPROFILE1_SIG_POS_LANDSCAPE_Y to text(sigLandscapeY),
-                    KEY_REEPROFILE1_SCALE to flag(scale),
-                    KEY_REEPROFILE1_FIT to flag(fit),
-                    KEY_REEPROFILE1_POSITION to number(defaultPosition),
-                    KEY_REEPROFILE1_CROP to flag(cropAllPages),
-                    KEY_REEPROFILE1_PASSWORD_OUT to flag(passwordOutChecked),
-                    KEY_REEPROFILE1_FILE_NAME_TEMPLATE to text(fileNameTemplate),
-                    KEY_REEPROFILE1_SIG_DPI_INDEX to number(sigDpiIndex),
-                    KEY_REEPROFILE1_SCAN_EFFECT to flag(scanEffect),
-                    KEY_REEPROFILE1_GRAYSCALE to flag(grayscale)
-                )
-
-                "reeprofile2" -> mapOf(
-                    KEY_REEPROFILE2_ROWS to text(rows),
-                    KEY_REEPROFILE2_COLUMNS to text(columns),
-                    KEY_REEPROFILE2_MARGIN to text(marginVal),
-                    KEY_REEPROFILE2_ORIENTATION to flag(isPortrait),
-                    KEY_REEPROFILE2_DRAW_FRAME to flag(drawFrame),
-                    KEY_REEPROFILE2_SIG_POS_PORTRAIT_X to text(sigPortraitX),
-                    KEY_REEPROFILE2_SIG_POS_PORTRAIT_Y to text(sigPortraitY),
-                    KEY_REEPROFILE2_SIG_POS_LANDSCAPE_X to text(sigLandscapeX),
-                    KEY_REEPROFILE2_SIG_POS_LANDSCAPE_Y to text(sigLandscapeY),
-                    KEY_REEPROFILE2_SCALE to flag(scale),
-                    KEY_REEPROFILE2_FIT to flag(fit),
-                    KEY_REEPROFILE2_POSITION to number(defaultPosition),
-                    KEY_REEPROFILE2_CROP to flag(cropAllPages),
-                    KEY_REEPROFILE2_PASSWORD_OUT to flag(passwordOutChecked),
-                    KEY_REEPROFILE2_FILE_NAME_TEMPLATE to text(fileNameTemplate),
-                    KEY_REEPROFILE2_SIG_DPI_INDEX to number(sigDpiIndex),
-                    KEY_REEPROFILE2_SCAN_EFFECT to flag(scanEffect),
-                    KEY_REEPROFILE2_GRAYSCALE to flag(grayscale)
-                )
-
-                else -> emptyMap()
-            }
+            val stored = MainSettings.readCurrent(settings, templates)
+            settings.write(MainSettings.currentValues(shown))
+            shown.take(stored, MainSettings.SIGNATURE_DIALOG)
+            MainSettings.profileValues(profile, shown)
         }
         lifecycleScope.launch {
             try {
@@ -3057,68 +2870,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveCurrentSettings() {
-        val prefs = appPrefs
-        val fileNameEt: EditText = findViewById(R.id.file_name)
-
-        synchronized(prefsBackupLock) {
-            prefs.edit {
-                putString(KEY_ROWS, numberOfRows.text.toString())
-                putString(KEY_COLUMNS, numberOfColumns.text.toString())
-                putString(KEY_MARGIN, margin.text.toString())
-                putBoolean(KEY_ORIENTATION, !landscape.isChecked)
-                putBoolean(KEY_DRAW_FRAME, drawFrameSwitch.isChecked)
-                putString(sigPosXKey(landscape.isChecked), signaturePosX.text.toString())
-                putString(sigPosYKey(landscape.isChecked), signaturePosY.text.toString())
-                putBoolean(KEY_SCALE, scaleMode().scale)
-                putBoolean(KEY_FIT, scaleMode().fit)
-                putInt(KEY_POSITION, defaultPosition)
-                putBoolean(KEY_CROP, cropAllPages)
-                putBoolean(KEY_PASSWORD_OUT, passwordOutCb.isChecked)
-                putString(KEY_FILE_NAME_TEMPLATE, fileNameEt.text?.toString() ?: "")
-            }
-        }
+        storeSettings(MainSettings.currentValues(shownSettings(bothOrientations = false)))
     }
 
     private fun loadSettings() {
-        val prefs = appPrefs
-
-        val rows: String
-        val columns: String
-        val marginVal: String
-        val isPortrait: Boolean
-        val drawFrame: Boolean
-        val sigX: String
-        val sigY: String
-        val scale: Boolean
-        val fit: Boolean
-        val passwordOutChecked: Boolean
-
-        synchronized(prefsBackupLock) {
-            rows = prefs.getString(KEY_ROWS, "1") ?: "1"
-            columns = prefs.getString(KEY_COLUMNS, "1") ?: "1"
-            marginVal = prefs.getString(KEY_MARGIN, "0") ?: "0"
-            isPortrait = prefs.getBoolean(KEY_ORIENTATION, true)
-            drawFrame = prefs.getBoolean(KEY_DRAW_FRAME, false)
-            sigX = prefs.getString(sigPosXKey(!isPortrait), defaultSigPosX(!isPortrait)) ?: defaultSigPosX(!isPortrait)
-            sigY = prefs.getString(sigPosYKey(!isPortrait), defaultSigPosY(!isPortrait)) ?: defaultSigPosY(!isPortrait)
-            scale = prefs.getBoolean(KEY_SCALE, false)
-            fit = prefs.getBoolean(KEY_FIT, false)
-            defaultPosition = validPosition(prefs.getInt(KEY_POSITION, DEFAULT_POSITION))
-            cropAllPages = prefs.getBoolean(KEY_CROP, false)
-            passwordOutChecked = prefs.getBoolean(KEY_PASSWORD_OUT, false)
+        val templates = fileNameTemplates()
+        val stored = synchronized(prefsBackupLock) {
+            MainSettings.readCurrent(settings, templates).also {
+                defaultPosition = validPosition(it[MainSettings.POSITION])
+                cropAllPages = it[MainSettings.CROP]
+            }
         }
 
-        numberOfRows.setText(rows)
-        numberOfColumns.setText(columns)
-        margin.setText(marginVal)
-        suppressSigPosSwap = true
-        landscape.isChecked = !isPortrait
-        suppressSigPosSwap = false
-        drawFrameSwitch.isChecked = drawFrame
-        signaturePosX.setText(sigX)
-        signaturePosY.setText(sigY)
-        passwordOutCb.isChecked = passwordOutChecked
-        setScaleMode(scale, fit)
+        showSettings(stored)
+        passwordOutCb.isChecked = stored[MainSettings.PASSWORD_OUT]
+        setScaleMode(stored[MainSettings.SCALE], stored[MainSettings.FIT])
 
         setupEnterClosesEditTextAndHidesKeyboard(numberOfRows)
         setupEnterClosesEditTextAndHidesKeyboard(numberOfColumns)
@@ -3127,11 +2893,7 @@ class MainActivity : AppCompatActivity() {
         setupEnterClosesEditTextAndHidesKeyboard(signaturePosY)
 
         val fileNameEt: EditText = findViewById(R.id.file_name)
-        val defaultTemplate = getString(R.string.default_tmpl_reeprofile1)
-        val tmpl = synchronized(prefsBackupLock) {
-            prefs.getString(KEY_FILE_NAME_TEMPLATE, defaultTemplate) ?: defaultTemplate
-        }
-        fileNameEt.setText(tmpl)
+        fileNameEt.setText(stored[MainSettings.FILE_NAME_TEMPLATE])
 
         if (fileNameEt.getTag(R.id.file_name) != true) {
             fileNameEt.addTextChangedListener(SimpleTextWatcher {
@@ -3155,7 +2917,7 @@ class MainActivity : AppCompatActivity() {
         validateInputs()
     }
 
-    private fun loadSettings(type: String) {
+    private fun loadSettings(profile: SettingsProfile) {
         isLoadingSettingsProfile = true
         regenRequestedDuringProfileLoad = false
 
@@ -3171,123 +2933,23 @@ class MainActivity : AppCompatActivity() {
             }
             val data = profiles.readProfiles {
                 localizeDefaultFileNameTemplatesInPrefs()
-                val prefs = appPrefs
+                val templates = fileNameTemplates()
                 synchronized(prefsBackupLock) {
-                    when (type) {
-                        "reeprofile1" -> mapOf(
-                            "nlRows" to (prefs.getString(KEY_REEPROFILE1_ROWS, "1") ?: "1"),
-                            "nlColumns" to (prefs.getString(KEY_REEPROFILE1_COLUMNS, "1") ?: "1"),
-                            "nlMargin" to (prefs.getString(KEY_REEPROFILE1_MARGIN, "0") ?: "0"),
-                            "nlOrientation" to prefs.getBoolean(KEY_REEPROFILE1_ORIENTATION, true),
-                            "nlDrawFrame" to prefs.getBoolean(KEY_REEPROFILE1_DRAW_FRAME, false),
-                            "nlSigPosPortraitX" to (prefs.getString(
-                                KEY_REEPROFILE1_SIG_POS_PORTRAIT_X,
-                                DEFAULT_SIG_POS_PORTRAIT_X_MM.toString()
-                            ) ?: DEFAULT_SIG_POS_PORTRAIT_X_MM.toString()),
-                            "nlSigPosPortraitY" to (prefs.getString(
-                                KEY_REEPROFILE1_SIG_POS_PORTRAIT_Y,
-                                DEFAULT_SIG_POS_PORTRAIT_Y_MM.toString()
-                            ) ?: DEFAULT_SIG_POS_PORTRAIT_Y_MM.toString()),
-                            "nlSigPosLandscapeX" to (prefs.getString(
-                                KEY_REEPROFILE1_SIG_POS_LANDSCAPE_X,
-                                DEFAULT_SIG_POS_LANDSCAPE_X_MM.toString()
-                            ) ?: DEFAULT_SIG_POS_LANDSCAPE_X_MM.toString()),
-                            "nlSigPosLandscapeY" to (prefs.getString(
-                                KEY_REEPROFILE1_SIG_POS_LANDSCAPE_Y,
-                                DEFAULT_SIG_POS_LANDSCAPE_Y_MM.toString()
-                            ) ?: DEFAULT_SIG_POS_LANDSCAPE_Y_MM.toString()),
-                            "nlScale" to prefs.getBoolean(KEY_REEPROFILE1_SCALE, false),
-                            "nlFit" to prefs.getBoolean(KEY_REEPROFILE1_FIT, false),
-                            "nlPosition" to prefs.getInt(KEY_REEPROFILE1_POSITION, DEFAULT_POSITION),
-                            "nlCrop" to prefs.getBoolean(KEY_REEPROFILE1_CROP, false),
-                            "nlPasswordOut" to prefs.getBoolean(KEY_REEPROFILE1_PASSWORD_OUT, false),
-                            "nlSigDpiIndex" to prefs.getInt(KEY_REEPROFILE1_SIG_DPI_INDEX, 0),
-                            "nlScanEffect" to prefs.getBoolean(KEY_REEPROFILE1_SCAN_EFFECT, false),
-                            "nlGrayscale" to prefs.getBoolean(KEY_REEPROFILE1_GRAYSCALE, false),
-                            "nlFileNameTemplate" to (prefs.getString(
-                                KEY_REEPROFILE1_FILE_NAME_TEMPLATE,
-                                getString(R.string.default_tmpl_reeprofile1)
-                            ) ?: getString(R.string.default_tmpl_reeprofile1))
-                        )
-
-                        "reeprofile2" -> mapOf(
-                            "nlRows" to (prefs.getString(KEY_REEPROFILE2_ROWS, "2") ?: "2"),
-                            "nlColumns" to (prefs.getString(KEY_REEPROFILE2_COLUMNS, "2") ?: "2"),
-                            "nlMargin" to (prefs.getString(KEY_REEPROFILE2_MARGIN, "2") ?: "2"),
-                            "nlOrientation" to prefs.getBoolean(KEY_REEPROFILE2_ORIENTATION, true),
-                            "nlDrawFrame" to prefs.getBoolean(KEY_REEPROFILE2_DRAW_FRAME, false),
-                            "nlSigPosPortraitX" to (prefs.getString(
-                                KEY_REEPROFILE2_SIG_POS_PORTRAIT_X,
-                                DEFAULT_SIG_POS_PORTRAIT_X_MM.toString()
-                            ) ?: DEFAULT_SIG_POS_PORTRAIT_X_MM.toString()),
-                            "nlSigPosPortraitY" to (prefs.getString(
-                                KEY_REEPROFILE2_SIG_POS_PORTRAIT_Y,
-                                DEFAULT_SIG_POS_PORTRAIT_Y_MM.toString()
-                            ) ?: DEFAULT_SIG_POS_PORTRAIT_Y_MM.toString()),
-                            "nlSigPosLandscapeX" to (prefs.getString(
-                                KEY_REEPROFILE2_SIG_POS_LANDSCAPE_X,
-                                DEFAULT_SIG_POS_LANDSCAPE_X_MM.toString()
-                            ) ?: DEFAULT_SIG_POS_LANDSCAPE_X_MM.toString()),
-                            "nlSigPosLandscapeY" to (prefs.getString(
-                                KEY_REEPROFILE2_SIG_POS_LANDSCAPE_Y,
-                                DEFAULT_SIG_POS_LANDSCAPE_Y_MM.toString()
-                            ) ?: DEFAULT_SIG_POS_LANDSCAPE_Y_MM.toString()),
-                            "nlScale" to prefs.getBoolean(KEY_REEPROFILE2_SCALE, true),
-                            "nlFit" to prefs.getBoolean(KEY_REEPROFILE2_FIT, false),
-                            "nlPosition" to prefs.getInt(KEY_REEPROFILE2_POSITION, DEFAULT_POSITION),
-                            "nlCrop" to prefs.getBoolean(KEY_REEPROFILE2_CROP, false),
-                            "nlPasswordOut" to prefs.getBoolean(KEY_REEPROFILE2_PASSWORD_OUT, false),
-                            "nlSigDpiIndex" to prefs.getInt(KEY_REEPROFILE2_SIG_DPI_INDEX, 0),
-                            "nlScanEffect" to prefs.getBoolean(KEY_REEPROFILE2_SCAN_EFFECT, false),
-                            "nlGrayscale" to prefs.getBoolean(KEY_REEPROFILE2_GRAYSCALE, false),
-                            "nlFileNameTemplate" to (prefs.getString(
-                                KEY_REEPROFILE2_FILE_NAME_TEMPLATE,
-                                getString(R.string.default_tmpl_reeprofile2)
-                            ) ?: getString(R.string.default_tmpl_reeprofile2))
-                        )
-
-                        else -> emptyMap()
-                    }
+                    MainSettings.readProfile(settings, profile, templates)
                 }
             }
 
-            numberOfRows.setText(data["nlRows"] as String)
-            numberOfColumns.setText(data["nlColumns"] as String)
-            margin.setText(data["nlMargin"] as String)
-            val isPortrait = data["nlOrientation"] as Boolean
-            suppressSigPosSwap = true
-            landscape.isChecked = !isPortrait
-            suppressSigPosSwap = false
-            drawFrameSwitch.isChecked = data["nlDrawFrame"] as Boolean
-            if (isPortrait) {
-                signaturePosX.setText(data["nlSigPosPortraitX"] as String)
-                signaturePosY.setText(data["nlSigPosPortraitY"] as String)
-            } else {
-                signaturePosX.setText(data["nlSigPosLandscapeX"] as String)
-                signaturePosY.setText(data["nlSigPosLandscapeY"] as String)
-            }
-            setScaleMode(data["nlScale"] as Boolean, data["nlFit"] as Boolean)
-            val profilePosition = validPosition(data["nlPosition"] as Int)
-            cropAllPages = data["nlCrop"] as Boolean
-            passwordOutCb.isChecked = data["nlPasswordOut"] as Boolean
+            showSettings(data)
+            setScaleMode(data[MainSettings.SCALE], data[MainSettings.FIT])
+            val profilePosition = validPosition(data[MainSettings.POSITION])
+            cropAllPages = data[MainSettings.CROP]
+            passwordOutCb.isChecked = data[MainSettings.PASSWORD_OUT]
 
             val fileNameEt: EditText = findViewById(R.id.file_name)
-            fileNameEt.setText(data["nlFileNameTemplate"] as String)
+            fileNameEt.setText(data[MainSettings.FILE_NAME_TEMPLATE])
 
-            val prefs2 = appPrefs
-            synchronized(prefsBackupLock) {
-                prefs2.edit {
-                    putString(KEY_FILE_NAME_TEMPLATE, fileNameEt.text?.toString() ?: "")
-                    putString(KEY_SIG_POS_PORTRAIT_X, data["nlSigPosPortraitX"] as String)
-                    putString(KEY_SIG_POS_PORTRAIT_Y, data["nlSigPosPortraitY"] as String)
-                    putString(KEY_SIG_POS_LANDSCAPE_X, data["nlSigPosLandscapeX"] as String)
-                    putString(KEY_SIG_POS_LANDSCAPE_Y, data["nlSigPosLandscapeY"] as String)
-                    putInt(KEY_LAST_SIG_DPI_INDEX, data["nlSigDpiIndex"] as Int)
-                    putBoolean(KEY_LAST_SCAN_EFFECT, data["nlScanEffect"] as Boolean)
-                    putBoolean(KEY_LAST_GRAYSCALE, data["nlGrayscale"] as Boolean)
-                    putString(KEY_LAST_LOADED_PROFILE, type)
-                }
-            }
+            data[MainSettings.FILE_NAME_TEMPLATE] = fileNameEt.text?.toString() ?: ""
+            storeSettings(MainSettings.afterProfileLoad(profile, data))
 
             updateFileNameHintBasedOnRowsCols()
             validateInputs()
@@ -3319,31 +2981,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun defaultFileNameTemplatesOfAllLanguages(): List<Pair<String, String>> =
+    private fun defaultFileNameTemplatesOfAllLanguages(): List<FileNameTemplates> =
         listOf(Locale.ENGLISH, Locale.forLanguageTag("hu")).map { locale ->
             val localized = createConfigurationContext(Configuration(resources.configuration).apply { setLocale(locale) })
-            localized.getString(R.string.default_tmpl_reeprofile1) to localized.getString(R.string.default_tmpl_reeprofile2)
+            FileNameTemplates(localized.getString(R.string.default_tmpl_reeprofile1), localized.getString(R.string.default_tmpl_reeprofile2))
         }
 
-    private fun localizeDefaultFileNameTemplate(value: String, defaults: List<Pair<String, String>>): String = when {
-        defaults.any { it.first == value } -> getString(R.string.default_tmpl_reeprofile1)
-        defaults.any { it.second == value } -> getString(R.string.default_tmpl_reeprofile2)
-        else -> value
-    }
-
     private fun localizeDefaultFileNameTemplatesInPrefs() {
-        val defaults = defaultFileNameTemplatesOfAllLanguages()
-        val prefs = appPrefs
+        val languages = defaultFileNameTemplatesOfAllLanguages()
+        val current = fileNameTemplates()
         synchronized(prefsBackupLock) {
-            val changes = listOf(KEY_FILE_NAME_TEMPLATE, KEY_REEPROFILE1_FILE_NAME_TEMPLATE, KEY_REEPROFILE2_FILE_NAME_TEMPLATE)
-                .mapNotNull { key ->
-                    val value = prefs.getString(key, null) ?: return@mapNotNull null
-                    val localized = localizeDefaultFileNameTemplate(value, defaults)
-                    if (localized != value) key to localized else null
-                }
-            if (changes.isNotEmpty()) {
-                prefs.edit { for ((key, value) in changes) putString(key, value) }
-            }
+            val changes = MainSettings.localizedTemplates(settings, languages, current)
+            if (changes.isNotEmpty()) settings.write(changes)
         }
     }
 
@@ -6685,236 +6334,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun exportAllSharedPreferencesXml(saved: EditorProfiles.Saved): String {
-        val serializer = Xml.newSerializer()
-        val sw = StringWriter()
-
-        serializer.setOutput(sw)
-        serializer.setFeature("http://xmlpull.org/v1/doc/features.html#indent-output", true)
-        serializer.startDocument("UTF-8", true)
-        serializer.startTag(null, "preferences")
-
-        fun writeMap(name: String) {
-            val all = saved.values
-            serializer.startTag(null, "map")
-            serializer.attribute(null, "name", name)
-
-            val allowedKeys = setOf(
-                KEY_REEPROFILE1_ROWS, KEY_REEPROFILE2_ROWS,
-                KEY_REEPROFILE1_COLUMNS, KEY_REEPROFILE2_COLUMNS,
-                KEY_REEPROFILE1_SCALE, KEY_REEPROFILE2_SCALE,
-                KEY_REEPROFILE1_FIT, KEY_REEPROFILE2_FIT, KEY_REEPROFILE1_POSITION, KEY_REEPROFILE2_POSITION,
-                KEY_REEPROFILE1_CROP, KEY_REEPROFILE2_CROP,
-                KEY_REEPROFILE1_MARGIN, KEY_REEPROFILE2_MARGIN,
-                KEY_REEPROFILE1_ORIENTATION, KEY_REEPROFILE2_ORIENTATION,
-                KEY_REEPROFILE1_DRAW_FRAME, KEY_REEPROFILE2_DRAW_FRAME,
-                KEY_REEPROFILE1_SIG_POS_PORTRAIT_X, KEY_REEPROFILE2_SIG_POS_PORTRAIT_X,
-                KEY_REEPROFILE1_SIG_POS_PORTRAIT_Y, KEY_REEPROFILE2_SIG_POS_PORTRAIT_Y,
-                KEY_REEPROFILE1_SIG_POS_LANDSCAPE_X, KEY_REEPROFILE2_SIG_POS_LANDSCAPE_X,
-                KEY_REEPROFILE1_SIG_POS_LANDSCAPE_Y, KEY_REEPROFILE2_SIG_POS_LANDSCAPE_Y,
-                KEY_REEPROFILE1_PASSWORD_OUT, KEY_REEPROFILE2_PASSWORD_OUT,
-                KEY_REEPROFILE1_FILE_NAME_TEMPLATE, KEY_REEPROFILE2_FILE_NAME_TEMPLATE,
-                KEY_REEPROFILE1_SIG_DPI_INDEX, KEY_REEPROFILE2_SIG_DPI_INDEX,
-                KEY_REEPROFILE1_SCAN_EFFECT, KEY_REEPROFILE2_SCAN_EFFECT,
-                KEY_REEPROFILE1_GRAYSCALE, KEY_REEPROFILE2_GRAYSCALE,
-                KEY_LAST_SIG_DPI_INDEX, KEY_LAST_SCAN_EFFECT, KEY_LAST_GRAYSCALE,
-                KEY_LAST_LOADED_PROFILE,
-                KEY_RESTORE_LOCK_UNTIL_RELOAD, KEY_FIRST_RUN_INITIALIZED
-            )
-
-            for ((key, value) in all) {
-                if (!allowedKeys.contains(key)) continue
-
-                serializer.startTag(null, "entry")
-                serializer.attribute(null, "key", key)
-                when (value) {
-                    is String -> { serializer.attribute(null, "type", "string"); serializer.text(value) }
-                    is Int -> { serializer.attribute(null, "type", "int"); serializer.text(value.toString()) }
-                    is Long -> { serializer.attribute(null, "type", "long"); serializer.text(value.toString()) }
-                    is Float -> { serializer.attribute(null, "type", "float"); serializer.text(value.toString()) }
-                    is Boolean -> { serializer.attribute(null, "type", "boolean"); serializer.text(value.toString()) }
-                    is Set<*> -> {
-                        val items = value.filterIsInstance<String>()
-                        serializer.attribute(null, "type", "string_set")
-                        serializer.text(items.joinToString("\u0001"))
-                    }
-                    else -> {
-
-                    }
-                }
-                serializer.endTag(null, "entry")
-            }
-            val editorProfile = saved.editor
-            if (editorProfile != null) {
-                serializer.startTag(null, "entry")
-                serializer.attribute(null, "key", EditorProfiles.KEY)
-                serializer.attribute(null, "type", "string")
-                serializer.text(editorProfile.settings)
-                serializer.endTag(null, "entry")
-                for ((slot, signature) in editorProfile.signatures.withIndex()) {
-                    if (signature == null) continue
-                    serializer.startTag(null, "entry")
-                    serializer.attribute(null, "key", "$XML_VECTOR_SIGNATURE_PREFIX${slot + 1}")
-                    serializer.attribute(null, "type", "string")
-                    serializer.text(signature)
-                    serializer.endTag(null, "entry")
-                }
-            }
-            serializer.endTag(null, "map")
-        }
-
-        writeMap(PREFS_NAME_FRAGMENT)
-
-        serializer.endTag(null, "preferences")
-        serializer.endDocument()
-
-        return sw.toString()
+        val editor = saved.editor
+        return AndroidSettingsXml.write(SettingsXml.exported(saved.values, editor?.settings, editor?.signatures.orEmpty()))
     }
 
     private suspend fun importAllSharedPreferencesFromXml(xml: String, profiles: EditorProfiles) {
-        val parser = Xml.newPullParser()
-        parser.setInput(StringReader(xml))
-
-        val values = LinkedHashMap<String, EditorTransfer.Value>()
-        var inTargetMap = false
-
-        var currentKey: String? = null
-        var currentType: String? = null
-        val textBuf = StringBuilder()
-
-        var foundTargetMap = false
-
-        val stringKeys = setOf(
-            KEY_REEPROFILE1_ROWS, KEY_REEPROFILE2_ROWS,
-            KEY_REEPROFILE1_COLUMNS, KEY_REEPROFILE2_COLUMNS,
-            KEY_REEPROFILE1_MARGIN, KEY_REEPROFILE2_MARGIN,
-            KEY_REEPROFILE1_SIG_POS_PORTRAIT_X, KEY_REEPROFILE2_SIG_POS_PORTRAIT_X,
-            KEY_REEPROFILE1_SIG_POS_PORTRAIT_Y, KEY_REEPROFILE2_SIG_POS_PORTRAIT_Y,
-            KEY_REEPROFILE1_SIG_POS_LANDSCAPE_X, KEY_REEPROFILE2_SIG_POS_LANDSCAPE_X,
-            KEY_REEPROFILE1_SIG_POS_LANDSCAPE_Y, KEY_REEPROFILE2_SIG_POS_LANDSCAPE_Y,
-            KEY_REEPROFILE1_FILE_NAME_TEMPLATE, KEY_REEPROFILE2_FILE_NAME_TEMPLATE,
-            KEY_LAST_LOADED_PROFILE
+        val import = SettingsXml.Import(
+            editorValid = { ViewerEditSettingsFormat.decode(it, ViewerEditSettings()).isValid },
+            signature = { text -> ViewerSignatureFormat.decode(text)?.let(ViewerSignatureFormat::encode) }
         )
-        val booleanKeys = setOf(
-            KEY_REEPROFILE1_SCALE, KEY_REEPROFILE2_SCALE,
-            KEY_REEPROFILE1_FIT, KEY_REEPROFILE2_FIT,
-            KEY_REEPROFILE1_CROP, KEY_REEPROFILE2_CROP,
-            KEY_REEPROFILE1_ORIENTATION, KEY_REEPROFILE2_ORIENTATION,
-            KEY_REEPROFILE1_DRAW_FRAME, KEY_REEPROFILE2_DRAW_FRAME,
-            KEY_REEPROFILE1_PASSWORD_OUT, KEY_REEPROFILE2_PASSWORD_OUT,
-            KEY_REEPROFILE1_SCAN_EFFECT, KEY_REEPROFILE2_SCAN_EFFECT,
-            KEY_REEPROFILE1_GRAYSCALE, KEY_REEPROFILE2_GRAYSCALE,
-            KEY_LAST_SCAN_EFFECT, KEY_LAST_GRAYSCALE,
-            KEY_RESTORE_LOCK_UNTIL_RELOAD, KEY_FIRST_RUN_INITIALIZED
-        )
-        val positionKeys = setOf(KEY_REEPROFILE1_POSITION, KEY_REEPROFILE2_POSITION)
-        val dpiIndexKeys = setOf(KEY_REEPROFILE1_SIG_DPI_INDEX, KEY_REEPROFILE2_SIG_DPI_INDEX, KEY_LAST_SIG_DPI_INDEX)
-        val vectorSignatureSlots = (0 until VectorSignatureFiles.SLOTS).associateBy { "$XML_VECTOR_SIGNATURE_PREFIX${it + 1}" }
-        val vectorSignatures = arrayOfNulls<String>(VectorSignatureFiles.SLOTS)
-        var editorSettings: String? = null
-
-        fun invalid(key: String): Nothing =
-            throw IllegalArgumentException(getString(R.string.error_invalid_prefs_value, key))
-
-        var event = parser.eventType
-        while (event != XmlPullParser.END_DOCUMENT) {
-            when (event) {
-                XmlPullParser.START_TAG -> {
-                    when (parser.name) {
-                        "map" -> {
-                            val nameAttr = (0 until parser.attributeCount)
-                                .firstOrNull { parser.getAttributeName(it) == "name" }
-                                ?.let { parser.getAttributeValue(it) }
-                            inTargetMap = (nameAttr == PREFS_NAME_FRAGMENT)
-                            if (inTargetMap) foundTargetMap = true
-                        }
-                        "entry" -> {
-                            if (inTargetMap) {
-                                currentKey = (0 until parser.attributeCount)
-                                    .firstOrNull { parser.getAttributeName(it) == "key" }
-                                    ?.let { parser.getAttributeValue(it) }
-                                currentType = (0 until parser.attributeCount)
-                                    .firstOrNull { parser.getAttributeName(it) == "type" }
-                                    ?.let { parser.getAttributeValue(it) }
-                                textBuf.setLength(0)
-                            }
-                        }
-                    }
-                }
-                XmlPullParser.TEXT -> {
-                    if (inTargetMap) {
-                        textBuf.append(parser.text)
-                    }
-                }
-                XmlPullParser.END_TAG -> {
-                    when (parser.name) {
-                        "entry" -> {
-                            if (inTargetMap) {
-                                val key = currentKey
-                                val type = currentType
-                                val valueText = textBuf.toString()
-
-                                if (key != null && type != null) {
-                                    when (key) {
-                                        in stringKeys -> {
-                                            if (type != "string") invalid(key)
-                                            values[key] = EditorTransfer.Value.Text(valueText)
-                                        }
-                                        in booleanKeys -> {
-                                            val value = valueText.lowercase(Locale.ROOT).toBooleanStrictOrNull()
-                                            if (type != "boolean" || value == null) invalid(key)
-                                            values[key] = EditorTransfer.Value.Flag(value)
-                                        }
-                                        in positionKeys -> {
-                                            val value = valueText.toIntOrNull()
-                                            if (type != "int" || value == null || validPosition(value) != value) invalid(key)
-                                            values[key] = EditorTransfer.Value.Number(value)
-                                        }
-                                        in dpiIndexKeys -> {
-                                            val value = valueText.toIntOrNull()
-                                            if (type != "int" || value == null || value !in 0..1) invalid(key)
-                                            values[key] = EditorTransfer.Value.Number(value)
-                                        }
-                                        in vectorSignatureSlots -> {
-                                            val signature = ViewerSignatureFormat.decode(valueText)
-                                            if (type != "string" || signature == null) invalid(key)
-                                            vectorSignatures[vectorSignatureSlots.getValue(key)] = ViewerSignatureFormat.encode(signature)
-                                        }
-                                        EditorProfiles.KEY -> {
-                                            if (type != "string" || !ViewerEditSettingsFormat.decode(valueText, ViewerEditSettings()).isValid) {
-                                                invalid(key)
-                                            }
-                                            editorSettings = valueText
-                                        }
-                                    }
-                                }
-                                currentKey = null
-                                currentType = null
-                                textBuf.setLength(0)
-                            }
-                        }
-                        "map" -> {
-                            if (inTargetMap) {
-                                inTargetMap = false
-                            }
-                        }
-                    }
-                }
-            }
-            event = parser.next()
-        }
-
-        if (foundTargetMap) {
-            profiles.importProfiles(values, editorSettings?.let { EditorProfiles.Profile(it, vectorSignatures.toList()) })
-        } else {
+        val imported = try {
+            AndroidSettingsXml.read(xml, import)
+        } catch (e: SettingsXml.InvalidValue) {
+            throw IllegalArgumentException(getString(R.string.error_invalid_prefs_value, e.key))
+        } catch (_: SettingsXml.MissingMap) {
             throw IllegalArgumentException(getString(R.string.error_invalid_prefs_file, PREFS_NAME_FRAGMENT))
         }
+        profiles.importProfiles(imported.values, imported.editor?.let { EditorProfiles.Profile(it, imported.signatures) })
     }
 
     private fun setThemeMode(mode: String) {
-        val prefs = appPrefs
-        synchronized(prefsBackupLock) {
-            prefs.edit { putString(KEY_THEME_MODE, mode) }
-        }
+        storeSettings(mapOf(MainSettings.THEME_MODE to EditorTransfer.Value.Text(mode)))
 
         val nightMode = when (mode) {
             "light" -> AppCompatDelegate.MODE_NIGHT_NO

@@ -77,7 +77,7 @@ object ViewerEditSettingsFormat {
         value.takeIf { it.length == 7 && it[0] == '#' }
             ?.substring(1)?.toIntOrNull(16)
             ?.let { rgb -> (0 until palette.size).firstOrNull { palette.color(it) == rgb } }
-            ?.let { settings.set(it) }
+            ?.let { set(settings, it) }
     }
 
     private fun width(
@@ -88,7 +88,7 @@ object ViewerEditSettingsFormat {
     ) = Field(key, { number(widths[get(it)]) }) { settings, value ->
         value.toFloatOrNull()
             ?.let { chosen -> widths.indices.firstOrNull { widths[it] == chosen } }
-            ?.let { settings.set(it) }
+            ?.let { set(settings, it) }
     }
 
     private fun number(value: Float): String =

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import hu.reelee81.reepdf.core.EditorTransfer
 import hu.reelee81.reepdf.core.EditorTransfers
+import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.VectorSignatureFiles
 import hu.reelee81.reepdf.viewer.ViewerEditSettings
 import hu.reelee81.reepdf.viewer.ViewerEditSettingsFormat
@@ -69,13 +70,7 @@ class EditorProfiles private constructor(
         val editor = when (transfer.target) {
             EditorTransfer.Target.PROFILE -> appPrefs.edit().also { changes ->
                 transfer.settings?.let { changes.putString(KEY, it) }
-                for ((key, value) in transfer.values) {
-                    when (value) {
-                        is EditorTransfer.Value.Text -> changes.putString(key, value.text)
-                        is EditorTransfer.Value.Number -> changes.putInt(key, value.number)
-                        is EditorTransfer.Value.Flag -> changes.putBoolean(key, value.flag)
-                    }
-                }
+                changes.putValues(transfer.values)
             }
             EditorTransfer.Target.LIVE -> liveSettingsPrefs.edit().also { changes ->
                 val current = EditSettingsPrefs.read(liveSettingsPrefs)
@@ -88,8 +83,8 @@ class EditorProfiles private constructor(
     private fun isSignature(text: String): Boolean = ViewerSignatureFormat.decode(text) != null
 
     companion object {
-        const val APP_PREFS = "ReePDFPrefs"
-        const val KEY = "reeprofile_editor"
+        const val APP_PREFS = MainSettings.STORE_NAME
+        const val KEY = MainSettings.EDITOR
 
         private val creating = Mutex()
 
