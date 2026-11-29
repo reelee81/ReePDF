@@ -3,13 +3,13 @@ package hu.reelee81.reepdf.pdf
 import com.itextpdf.kernel.exceptions.BadPasswordException
 import com.itextpdf.kernel.pdf.PdfDocument
 import hu.reelee81.reepdf.core.NupConfig
+import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PageGroups
 import hu.reelee81.reepdf.core.PdfCropRect
 import hu.reelee81.reepdf.core.ProgressMath
 import hu.reelee81.reepdf.core.ProgressTicker
 import hu.reelee81.reepdf.core.SourcePageArrays
 import hu.reelee81.reepdf.core.SourcePartPlan
-import hu.reelee81.reepdf.core.WorkFiles
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
@@ -149,7 +149,7 @@ class PdfImportOperation(
                         progressStage = tracker::stage,
                         warn = warn
                     )
-                    WorkFiles.replace(work, files.nup)
+                    files.pages.replace(work, files.nup, PageArrays(rotation, position, input.crops))
 
                     val per = max(1, min(100, input.config.rows)) * max(1, min(100, input.config.cols))
                     val selected = if (selectedPages.isNotEmpty()) {

@@ -9,6 +9,7 @@ class WorkFileBackup(
     nupName: String,
     sourceCopyName: String,
     nupCopyName: String,
+    private val pages: PageArraysFile? = null,
     private val isKept: (File) -> Boolean = { false }
 ) {
     private val source = File(dir, sourceName)
@@ -17,25 +18,32 @@ class WorkFileBackup(
     private val nupCopy = File(dir, nupCopyName)
 
     fun backup(ensureActive: () -> Unit = {}) {
+        pages?.settle(nup)
         discardCopies()
         try {
             if (source.exists()) copy(source, sourceCopy, ensureActive)
             if (nup.exists()) copy(nup, nupCopy, ensureActive)
+            if (pages != null && pages.file.exists()) WorkFiles.copy(pages.file, pages.copy, ensureActive)
         } catch (e: Exception) {
             runCatching { discardCopies() }
             throw e
         }
     }
 
-    fun restore(): Boolean {
+    fun restore(): Boolean = PageArraysFile.locked(::restoreFiles)
+
+    private fun restoreFiles(): Boolean {
+        val kept = setOfNotNull(sourceCopy, nupCopy, source, nup, pages?.file, pages?.copy)
         dir.listFiles()?.forEach { f ->
-            if (f != sourceCopy && f != nupCopy && f != source && f != nup && !isKept(f)) {
+            if (f !in kept && !isKept(f)) {
                 runCatching { f.delete() }
             }
         }
 
+        if (pages != null && pages.copy.exists()) pages.copy.renameTo(pages.prepared)
         val sourceBack = putBack(sourceCopy, source)
         val nupBack = putBack(nupCopy, nup)
+        if (pages != null) putBack(pages.prepared, pages.file)
         if (sourceBack == null || nupBack == null) {
             throw IOException("Could not restore ${if (sourceBack == null) source.name else nup.name}")
         }
@@ -54,6 +62,7 @@ class WorkFileBackup(
     private fun discardCopies() {
         if (sourceCopy.exists() && !sourceCopy.deleteRecursively()) throw IOException("Could not delete ${sourceCopy.name}")
         if (nupCopy.exists() && !nupCopy.deleteRecursively()) throw IOException("Could not delete ${nupCopy.name}")
+        if (pages != null && pages.copy.exists() && !pages.copy.delete()) throw IOException("Could not delete ${pages.copy.name}")
     }
 
     private fun copy(from: File, to: File, ensureActive: () -> Unit) {

@@ -6,6 +6,9 @@ import com.itextpdf.kernel.pdf.PdfReader
 import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import hu.reelee81.reepdf.core.NupConfig
+import hu.reelee81.reepdf.core.PageArrays
+import hu.reelee81.reepdf.core.PageArraysFile
+import hu.reelee81.reepdf.core.PageArraysFormat
 import hu.reelee81.reepdf.core.PdfCropRect
 import hu.reelee81.reepdf.core.WorkFileBackup
 import java.io.File
@@ -460,6 +463,46 @@ class PdfLayoutChangeOperationTest {
         assertArrayEquals(intArrayOf(0, 1, 0, 2, 3), result.rotation)
     }
 
+    @Test
+    fun thePageArraysFileFollowsTheNewLayoutAndComesBackWithTheOldOne() {
+        writeSource(3)
+        val pages = PageArraysFile(dir)
+        val old = PageArrays(intArrayOf(0, 1, 0), intArrayOf(5, 5, 9), emptyMap())
+        pages.replace(File(dir, "nup_temp.pdf.part").apply { writeText("old layout") }, nup(), old)
+        val operation = operation(rotation = old.rotation, position = old.position)
+
+        val result = runBlocking { operation.execute {} }!!
+
+        assertEquals(mapOf(0 to crop, 1 to crop), result.crops)
+        assertEquals(PageArrays(result.rotation, result.position, result.crops), pages.read(nup()))
+        assertEquals(old, PageArraysFormat.decode(pages.copy.readBytes())!!.arrays)
+
+        runBlocking { operation.restoreIfBackedUp() }
+
+        assertEquals("old layout", nup().readText())
+        assertEquals(old, pages.read(nup()))
+        assertFalse(pages.copy.exists())
+        assertFalse(pages.prepared.exists())
+    }
+
+    @Test
+    fun aFailedSourceChangeLeavesTheOldPageArrays() {
+        writeMarkedSource(5)
+        val pages = PageArraysFile(dir)
+        val old = PageArrays(intArrayOf(0, 1, 0, 0, 0), intArrayOf(5, 5, 9, 5, 5), emptyMap())
+        pages.replace(File(dir, "nup_temp.pdf.part").apply { writeText("old layout") }, nup(), old)
+        File(dir, "nup_temp.pdf.part").apply { mkdirs() }.resolve("blocker").writeText("x")
+        val change = PdfLayoutChangeOperation.Change.Reorder(listOf(2, 0, 1))
+
+        val failure = runCatching {
+            runBlocking { operation(change = change, rotation = old.rotation, position = old.position).execute {} }
+        }.exceptionOrNull()
+
+        assertNotNull(failure)
+        assertEquals("old layout", nup().readText())
+        assertEquals(old, pages.read(nup()))
+    }
+
     private fun writeMarkedParts(vararg sizes: Int) {
         sourceDir().mkdirs()
         var index = 0
@@ -524,7 +567,7 @@ class PdfLayoutChangeOperationTest {
             dir,
             sourceDir(),
             nup(),
-            WorkFileBackup(dir, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf")
+            WorkFileBackup(dir, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf", PageArraysFile(dir))
         ),
         saveSelection = { events += "selection saved" },
         input = PdfLayoutChangeOperation.Input(

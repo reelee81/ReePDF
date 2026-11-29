@@ -9,6 +9,7 @@ import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.WriterProperties
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import hu.reelee81.reepdf.core.NupConfig
+import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PdfCropRect
 import hu.reelee81.reepdf.core.PdfCrops
 import hu.reelee81.reepdf.core.PdfSignedGroups
@@ -17,7 +18,6 @@ import hu.reelee81.reepdf.core.ProgressTicker
 import hu.reelee81.reepdf.core.SignatureGeometry
 import hu.reelee81.reepdf.core.SourcePageArrays
 import hu.reelee81.reepdf.core.SourcePartPlan
-import hu.reelee81.reepdf.core.WorkFiles
 import java.io.File
 import java.io.FileNotFoundException
 import kotlin.coroutines.cancellation.CancellationException
@@ -127,7 +127,7 @@ class PdfSignOperation(
                         progressStage = tracker::stage,
                         warn = warn
                     )
-                    WorkFiles.replace(work, files.nup)
+                    files.pages.replace(work, files.nup, PageArrays(rotation, position, crops))
 
                     PdfLayoutChangeOperation.Result(
                         crops, rotation, position, input.defaultPosition, input.config,

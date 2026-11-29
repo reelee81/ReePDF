@@ -8,6 +8,8 @@ import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.WriterProperties
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import hu.reelee81.reepdf.core.NupConfig
+import hu.reelee81.reepdf.core.PageArrays
+import hu.reelee81.reepdf.core.PageArraysFile
 import hu.reelee81.reepdf.core.PdfCropRect
 import hu.reelee81.reepdf.core.WorkFileBackup
 import java.io.File
@@ -325,6 +327,26 @@ class PdfImportOperationTest {
         assertNotNull(brokenProbe.failure)
     }
 
+    @Test
+    fun thePageArraysFileHoldsTheGrownArraysOfTheNewLayout() {
+        writeMarked(source(), 3, firstWidth = 200f)
+        nup().writeText("old layout")
+        val imported = writeMarked(File(dir, "1_in.pdf"), 2, firstWidth = 300f)
+
+        val result = runBlocking {
+            operation(
+                listOf(PdfImportOperation.Source(imported, null, null)),
+                crops = mapOf(1 to crop),
+                rotation = intArrayOf(1, 2, 3),
+                position = intArrayOf(9)
+            ).execute {}
+        }
+
+        val written = PageArraysFile(dir).read(nup())
+        assertEquals(PageArrays(intArrayOf(1, 2, 3, 0, 0), intArrayOf(9, 5, 5, 5, 5), mapOf(1 to crop)), written)
+        assertEquals(PageArrays(result.rotation, result.position, result.crops), written)
+    }
+
     private fun sourceDir() = File(dir, "source_temp")
 
     private fun source() = File(sourceDir(), "0001.pdf")
@@ -377,7 +399,7 @@ class PdfImportOperationTest {
             dir,
             sourceDir(),
             nup(),
-            WorkFileBackup(dir, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf")
+            WorkFileBackup(dir, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf", PageArraysFile(dir))
         ),
         saveSelection = { events += "selection saved" },
         input = PdfImportOperation.Input(

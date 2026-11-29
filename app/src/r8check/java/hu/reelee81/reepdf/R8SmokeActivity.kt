@@ -35,6 +35,7 @@ import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.NupGeometry.A4_HEIGHT_PT
 import hu.reelee81.reepdf.core.NupGeometry.A4_WIDTH_PT
 import hu.reelee81.reepdf.core.NupGeometry.DEFAULT_POSITION
+import hu.reelee81.reepdf.core.PageArraysFile
 import hu.reelee81.reepdf.core.PageBatch
 import hu.reelee81.reepdf.core.PdfCropRect
 import hu.reelee81.reepdf.core.SignatureGeometry
@@ -405,12 +406,16 @@ class R8SmokeActivity : Activity() {
         }
     }
 
-    private fun files() = PdfLayoutChangeOperation.Files(
-        dir,
-        sourceDir,
-        nup,
-        WorkFileBackup(dir, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf")
-    )
+    private fun files(): PdfLayoutChangeOperation.Files {
+        val pages = PageArraysFile(dir)
+        return PdfLayoutChangeOperation.Files(
+            dir,
+            sourceDir,
+            nup,
+            WorkFileBackup(dir, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf", pages),
+            pages
+        )
+    }
 
     private fun per() = (config.rows * config.cols).coerceAtLeast(1)
 

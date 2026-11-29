@@ -64,7 +64,6 @@ class MainSettingsTest {
         "key_last_grayscale_page" to f(false), "reeprofile1_grayscale" to f(false), "reeprofile2_grayscale" to f(false),
         "key_last_loaded_profile" to t("reeprofile1"),
         "theme_mode" to t("system"),
-        "key_restore_lock_until_reload" to f(false),
         "key_first_run_initialized" to f(true)
     )
 
@@ -90,12 +89,29 @@ class MainSettingsTest {
         assertEquals(SettingsProfile.TWO, SettingsProfile.of("reeprofile2"))
         assertEquals(null, SettingsProfile.of("reeprofile3"))
         assertEquals(
-            listOf("ReePDFPrefs", "theme_mode", "key_last_loaded_profile", "key_restore_lock_until_reload", "key_first_run_initialized", "reeprofile_editor"),
+            listOf("ReePDFPrefs", "theme_mode", "key_last_loaded_profile", "key_first_run_initialized", "reeprofile_editor"),
             listOf(
                 MainSettings.STORE_NAME, MainSettings.THEME_MODE, MainSettings.LAST_LOADED_PROFILE,
-                MainSettings.RESTORE_LOCK, MainSettings.FIRST_RUN, MainSettings.EDITOR
+                MainSettings.FIRST_RUN, MainSettings.EDITOR
             )
         )
+    }
+
+    @Test
+    fun theObsoleteKeysAreTheFormerScreenNotesAndCancelBackups() {
+        assertEquals(
+            listOf(
+                "key_restore_lock_until_reload",
+                "key_theme_restore_first", "key_theme_restore_offset", "key_theme_restore_selected_csv", "key_theme_restore_nsv_y",
+                "key_theme_restore_rotation_csv", "key_theme_restore_position_csv", "key_theme_restore_crop",
+                "backup_selected", "backup_thumb_first", "backup_thumb_offset", "backup_rows", "backup_columns", "backup_margin",
+                "backup_orientation", "backup_draw_frame", "backup_scale", "backup_fit", "backup_rotation", "backup_position",
+                "backup_default_position", "backup_crop"
+            ),
+            MainSettings.OBSOLETE_KEYS
+        )
+        assertTrue(MainSettings.OBSOLETE_KEYS.none { it in MainSettings.xmlKeys })
+        assertTrue(MainSettings.OBSOLETE_KEYS.none { it in existingFirstRun })
     }
 
     @Test
@@ -105,7 +121,7 @@ class MainSettingsTest {
         assertTrue(MainSettings.initialize(store, templates))
 
         assertEquals(1, store.writes.size)
-        assertEquals(58, store.writes.single().size)
+        assertEquals(57, store.writes.single().size)
         assertEquals(existingFirstRun, store.writes.single())
     }
 

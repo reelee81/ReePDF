@@ -14,6 +14,8 @@ object PdfOperations {
 
     val cleaner = WorkFileCleaner(CoroutineScope(SupervisorJob() + Dispatchers.IO))
 
+    val stateBackup = LongOperationStateBackup()
+
     fun runner(context: Context): PdfOperationRunner =
         instance ?: synchronized(this) {
             instance ?: PdfOperationRunner(

@@ -3,8 +3,10 @@ package hu.reelee81.reepdf.core
 import java.io.File
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -268,5 +270,105 @@ class WorkFileBackupTest {
         assertFalse(backupIn(dir).restore())
 
         assertEquals(emptySet<String>(), dir.list()!!.toSet())
+    }
+
+    private val first = PageArrays(intArrayOf(0, 1), intArrayOf(5, 9), mapOf(1 to PdfCropRect(0f, 0f, 1f, 0.5f)))
+    private val second = PageArrays(intArrayOf(1, 1), intArrayOf(5, 9), emptyMap())
+
+    private fun backupWithPages(dir: File) =
+        WorkFileBackup(dir, "source.pdf", "nup.pdf", "source_copy.pdf", "nup_copy.pdf", PageArraysFile(dir))
+
+    private fun layout(dir: File, content: String): File = File(dir, "nup.part").apply { writeText(content) }
+
+    @Test
+    fun thePageArraysAreBackedUpAndRestoredWithTheLayout() {
+        val dir = temp.newFolder()
+        val nup = File(dir, "nup.pdf")
+        val pages = PageArraysFile(dir)
+        File(dir, "source.pdf").writeText("first source")
+        pages.replace(layout(dir, "first layout"), nup, first)
+        val backup = backupWithPages(dir)
+
+        backup.backup()
+        assertArrayEquals(pages.file.readBytes(), pages.copy.readBytes())
+        File(dir, "source.pdf").writeText("second source")
+        pages.replace(layout(dir, "second layout"), nup, second)
+        pages.prepare(layout(dir, "third layout"), second)
+
+        assertTrue(backup.restore())
+        assertEquals("first layout", nup.readText())
+        assertEquals("first source", File(dir, "source.pdf").readText())
+        assertEquals(first, pages.read(nup))
+        assertEquals(listOf("nup.pdf", PageArraysFile.NAME, "source.pdf"), dir.list()!!.sorted())
+    }
+
+    @Test
+    fun aRestoreDropsThePageArraysWhenThereWereNoneBefore() {
+        val dir = temp.newFolder()
+        val nup = File(dir, "nup.pdf").apply { writeText("first layout") }
+        val pages = PageArraysFile(dir)
+        val backup = backupWithPages(dir)
+
+        backup.backup()
+        assertFalse(pages.copy.exists())
+        pages.replace(layout(dir, "second layout"), nup, second)
+
+        assertTrue(backup.restore())
+        assertEquals("first layout", nup.readText())
+        assertNull(pages.read(nup))
+        assertFalse(pages.file.exists())
+    }
+
+    @Test
+    fun aBackupFirstFinishesAStopBetweenTheTwoRenames() {
+        val dir = temp.newFolder()
+        val nup = File(dir, "nup.pdf")
+        val pages = PageArraysFile(dir)
+        pages.replace(layout(dir, "first layout"), nup, first)
+        val next = layout(dir, "second layout")
+        pages.prepare(next, second)
+        WorkFiles.replace(next, nup)
+
+        backupWithPages(dir).backup()
+
+        assertFalse(pages.prepared.exists())
+        assertEquals(second, PageArraysFormat.decode(pages.file.readBytes())!!.arrays)
+        assertArrayEquals(pages.file.readBytes(), pages.copy.readBytes())
+        assertEquals(second, pages.read(nup))
+    }
+
+    @Test
+    fun aBackupDropsPageArraysThatBelongToAnotherLayout() {
+        val dir = temp.newFolder()
+        val nup = File(dir, "nup.pdf")
+        val pages = PageArraysFile(dir)
+        pages.replace(layout(dir, "first layout"), nup, first)
+        nup.writeText("layout of another workspace")
+
+        backupWithPages(dir).backup()
+
+        assertFalse(pages.file.exists())
+        assertFalse(pages.copy.exists())
+    }
+
+    @Test
+    fun everyStopInsideTheRestoreLeavesThePageArraysOfTheLayoutOnDisk() {
+        val dir = temp.newFolder()
+        val nup = File(dir, "nup.pdf")
+        val pages = PageArraysFile(dir)
+        pages.replace(layout(dir, "first layout"), nup, first)
+        backupWithPages(dir).backup()
+        pages.replace(layout(dir, "second layout"), nup, second)
+
+        assertTrue(pages.copy.renameTo(pages.prepared))
+        assertEquals(second, pages.read(nup))
+
+        assertTrue(nup.delete())
+        assertTrue(File(dir, "nup_copy.pdf").renameTo(nup))
+        assertEquals(first, pages.read(nup))
+
+        pages.settle(nup)
+        assertFalse(pages.prepared.exists())
+        assertEquals(first, PageArraysFormat.decode(pages.file.readBytes())!!.arrays)
     }
 }

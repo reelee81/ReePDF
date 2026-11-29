@@ -6,6 +6,8 @@ import com.itextpdf.kernel.pdf.PdfReader
 import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import hu.reelee81.reepdf.core.NupConfig
+import hu.reelee81.reepdf.core.PageArrays
+import hu.reelee81.reepdf.core.PageArraysFile
 import hu.reelee81.reepdf.core.PdfCropRect
 import hu.reelee81.reepdf.core.WorkFileBackup
 import java.io.File
@@ -146,6 +148,57 @@ class PdfViewerEditOperationTest {
         assertEquals(3, pageCount(source()))
     }
 
+    @Test
+    fun thePageArraysFileFollowsAProjectedEditAndComesBackOnRestore() {
+        writeMarked(source(), 3)
+        val pages = PageArraysFile(dir)
+        val part = File(dir, "nup_temp.pdf.part")
+        buildLayout(part, built)
+        val old = PageArrays(intArrayOf(1), intArrayOf(9), mapOf(1 to crop))
+        pages.replace(part, nup(), old)
+        val edited = File(dir, "edited_layout.pdf")
+        nup().copyTo(edited)
+        drawOnFirstPage(edited)
+        val operation = operation(copyEdited = { work -> edited.renameTo(work) }, crops = old.crops, rotation = old.rotation, position = old.position)
+
+        val result = runBlocking { operation.execute {} }
+
+        assertEquals(PageArrays(intArrayOf(0, 0, 0), intArrayOf(9, 5, 5), mapOf(1 to crop)), pages.read(nup()))
+        assertEquals(PageArrays(result.rotation, result.position, result.crops), pages.read(nup()))
+
+        runBlocking { operation.restoreIfBackedUp() }
+
+        assertEquals(old, pages.read(nup()))
+    }
+
+    @Test
+    fun anUnmarkedLayoutWritesThePageArraysFileWithIt() {
+        writeMarked(source(), 3)
+        nup().writeText("old layout")
+        val rotation = intArrayOf(1, 2, 3)
+
+        runBlocking { operation(copyEdited = { work -> writeMarked(work, 2) }, rotation = rotation).execute {} }
+
+        assertEquals(2, pageCount(nup()))
+        assertEquals(PageArrays(rotation, IntArray(0), emptyMap()), PageArraysFile(dir).read(nup()))
+    }
+
+    @Test
+    fun anUneditedLayoutKeepsItsPageArraysFile() {
+        writeMarked(source(), 3)
+        val pages = PageArraysFile(dir)
+        val part = File(dir, "nup_temp.pdf.part")
+        buildLayout(part, built)
+        val arrays = PageArrays(intArrayOf(0, 1, 0), intArrayOf(5, 5, 5), emptyMap())
+        pages.replace(part, nup(), arrays)
+        val before = pages.file.readBytes()
+
+        runBlocking { operation(copyEdited = { work -> nup().copyTo(work) }).execute {} }
+
+        assertArrayEquals(before, pages.file.readBytes())
+        assertEquals(arrays, pages.read(nup()))
+    }
+
     private fun sourceDir() = File(dir, "source_temp")
 
     private fun source() = File(sourceDir(), "0001.pdf")
@@ -205,7 +258,7 @@ class PdfViewerEditOperationTest {
             dir,
             sourceDir(),
             nup(),
-            WorkFileBackup(dir, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf")
+            WorkFileBackup(dir, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf", PageArraysFile(dir))
         ),
         saveSelection = { events += "selection saved" },
         input = PdfViewerEditOperation.Input(

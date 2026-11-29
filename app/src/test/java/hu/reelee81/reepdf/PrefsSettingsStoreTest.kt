@@ -5,6 +5,7 @@ import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.SettingsProfile
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -48,7 +49,8 @@ class PrefsSettingsStoreTest {
     fun theFirstRunStoresTheTableWithTheTypesTheOldCodeUsed() {
         MainSettings.initialize(store, templates)
 
-        assertEquals(58, prefs.values.size)
+        assertEquals(57, prefs.values.size)
+        assertFalse("key_restore_lock_until_reload" in prefs.values)
         assertEquals("1", prefs.values["rows"])
         assertEquals("2", prefs.values["reeprofile2_margin"])
         assertEquals(5, prefs.values["reeprofile2_position"])

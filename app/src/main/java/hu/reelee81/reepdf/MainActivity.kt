@@ -109,6 +109,7 @@ import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.IncomingFileKind
 import hu.reelee81.reepdf.core.IncomingFileKind.isSupportedImageFileName
 import hu.reelee81.reepdf.core.IncomingFileKind.isSupportedImageMime
+import hu.reelee81.reepdf.core.MainScreenRestore
 import hu.reelee81.reepdf.core.MainSetting
 import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.MainValues
@@ -117,6 +118,7 @@ import hu.reelee81.reepdf.core.NupGeometry.DEFAULT_POSITION
 import hu.reelee81.reepdf.core.NupGeometry.maxMarginMm
 import hu.reelee81.reepdf.core.NupGeometry.validPosition
 import hu.reelee81.reepdf.core.OutputFileName
+import hu.reelee81.reepdf.core.PageArraysFile
 import hu.reelee81.reepdf.core.PageBatch
 import hu.reelee81.reepdf.core.PageSizes
 import hu.reelee81.reepdf.core.PdfCropRect
@@ -184,14 +186,10 @@ class MainActivity : AppCompatActivity() {
 
     private companion object {
         const val PREFS_NAME_FRAGMENT = EditorProfiles.APP_PREFS
-        const val KEY_RESTORE_LOCK_UNTIL_RELOAD = MainSettings.RESTORE_LOCK
-        const val KEY_THEME_RESTORE_FIRST = "key_theme_restore_first"
-        const val KEY_THEME_RESTORE_OFFSET = "key_theme_restore_offset"
-        const val KEY_THEME_RESTORE_SELECTED_CSV = "key_theme_restore_selected_csv"
-        const val KEY_THEME_RESTORE_NSV_Y = "key_theme_restore_nsv_y"
-        const val KEY_THEME_RESTORE_ROTATION_CSV = "key_theme_restore_rotation_csv"
-        const val KEY_THEME_RESTORE_POSITION_CSV = "key_theme_restore_position_csv"
-        const val KEY_THEME_RESTORE_CROP = "key_theme_restore_crop"
+        const val STATE_LIST_FIRST = "state_list_first"
+        const val STATE_LIST_OFFSET = "state_list_offset"
+        const val STATE_ROOT_SCROLL = "state_root_scroll"
+        const val STATE_LOCK_UNTIL_RELOAD = "state_lock_until_reload"
 
         private const val SOURCE_TEMP_NAME = "source_temp"
         private const val NUP_TEMP_NAME = "nup_temp.pdf"
@@ -303,6 +301,7 @@ class MainActivity : AppCompatActivity() {
     private var operationOverlay = false
     private var operationId: Long? = null
     private var operationRestore: ThumbRestore? = null
+    private var pageArraysLoad: Job? = null
     private var discardOperation = false
     private var handoverId: Long? = null
     private var thumbnailsReloading = false
@@ -915,181 +914,61 @@ class MainActivity : AppCompatActivity() {
             }
             ?.takeIf { it.isNotEmpty() }
 
-        savedInstanceState
-            ?.getIntArray("state_source_rotation")
-            ?.let { sourceRotation = it }
-
-        savedInstanceState
-            ?.getIntArray("state_source_position")
-            ?.let { sourcePosition = it }
-
         val operationPending = PdfOperationScreen.isPending(PdfOperations.runner(this).state.value)
 
-        runCatching {
-            val sp = appPrefs
+        if (savedInstanceState == null) {
+            removeObsoleteSettings()
+        } else {
+            loadPageArrays()
+        }
 
-            if (savedInstanceState == null) {
-                synchronized(prefsBackupLock) {
-                    sp.edit {
-                        remove(KEY_THEME_RESTORE_FIRST)
-                        remove(KEY_THEME_RESTORE_OFFSET)
-                        remove(KEY_THEME_RESTORE_SELECTED_CSV)
-                        remove(KEY_THEME_RESTORE_ROTATION_CSV)
-                        remove(KEY_THEME_RESTORE_POSITION_CSV)
-                        remove(KEY_THEME_RESTORE_CROP)
-                        remove(KEY_THEME_RESTORE_NSV_Y)
-                        putBoolean(KEY_RESTORE_LOCK_UNTIL_RELOAD, false)
-                    }
-                }
+        val saved = savedInstanceState?.let { state ->
+            MainScreenRestore.Saved(
+                firstVisible = state.getInt(STATE_LIST_FIRST, RecyclerView.NO_POSITION).takeIf { it != RecyclerView.NO_POSITION },
+                firstOffset = state.getInt(STATE_LIST_OFFSET),
+                selected = bundleIndicesToSelect,
+                hasPageArrays = state.containsKey(STATE_LIST_FIRST),
+                rootScroll = state.getInt(STATE_ROOT_SCROLL, -1).takeIf { it >= 0 },
+                lockUntilReload = state.getBoolean(STATE_LOCK_UNTIL_RELOAD)
+            )
+        }
+        val plan = MainScreenRestore.plan(saved, operationPending)
+
+        when (plan) {
+            is MainScreenRestore.Plan.AwaitOperation -> {
+                dropPendingResults()
+                operationRestore = ThumbRestore(plan.firstVisible, plan.firstOffset, plan.selected)
             }
-
-            val restFirst: Int
-            val restOffset: Int
-            val csv: String
-            val nsvY: Int
-            val needLockAtStart: Boolean
-
-            synchronized(prefsBackupLock) {
-                restFirst = sp.getInt(KEY_THEME_RESTORE_FIRST, RecyclerView.NO_POSITION)
-                restOffset = sp.getInt(KEY_THEME_RESTORE_OFFSET, 0)
-                csv = sp.getString(KEY_THEME_RESTORE_SELECTED_CSV, "") ?: ""
-                nsvY = sp.getInt(KEY_THEME_RESTORE_NSV_Y, -1)
-                needLockAtStart = sp.getBoolean(KEY_RESTORE_LOCK_UNTIL_RELOAD, false)
-            }
-
-            val hasRotationRestore = sp.contains(KEY_THEME_RESTORE_ROTATION_CSV)
-            val rotationCsv = sp.getString(KEY_THEME_RESTORE_ROTATION_CSV, "") ?: ""
-            val restoredRotation: IntArray? = if (hasRotationRestore) {
-                if (rotationCsv.isNotEmpty()) {
-                    rotationCsv.split(',').mapNotNull { it.toIntOrNull() }.toIntArray()
-                } else {
-                    IntArray(0)
-                }
-            } else null
-
-            restoredRotation?.let { sourceRotation = it }
-
-            if (sp.contains(KEY_THEME_RESTORE_POSITION_CSV)) {
-                val positionCsv = sp.getString(KEY_THEME_RESTORE_POSITION_CSV, "") ?: ""
-                sourcePosition = positionCsv.split(',').mapNotNull { it.toIntOrNull() }.toIntArray()
-            }
-
-            if (sp.contains(KEY_THEME_RESTORE_CROP)) {
-                sourceCrop = PdfCrops.decode(sp.getString(KEY_THEME_RESTORE_CROP, "") ?: "")
-            }
-
-            val indicesToSelectPrefs: Set<Int>? = csv.split(',')
-                .mapNotNull { it.toIntOrNull() }
-                .toSet()
-                .takeIf { it.isNotEmpty() }
-
-            val indicesToSelect: Set<Int>? = indicesToSelectPrefs ?: bundleIndicesToSelect
-
-            if (restFirst != RecyclerView.NO_POSITION || indicesToSelect != null || hasRotationRestore || nsvY >= 0) {
-                synchronized(prefsBackupLock) {
-                    sp.edit {
-                        remove(KEY_THEME_RESTORE_FIRST)
-                        remove(KEY_THEME_RESTORE_OFFSET)
-                        remove(KEY_THEME_RESTORE_SELECTED_CSV)
-                        remove(KEY_THEME_RESTORE_ROTATION_CSV)
-                        remove(KEY_THEME_RESTORE_POSITION_CSV)
-                        remove(KEY_THEME_RESTORE_CROP)
-                        remove(KEY_THEME_RESTORE_NSV_Y)
-                    }
+            is MainScreenRestore.Plan.Reload -> {
+                if (plan.lockUntilReload) {
+                    showInProgressUpdateUI(getString(R.string.in_progress_ui))
+                    lockScreenOrientation()
                 }
 
-                if (operationPending) {
-                    dropPendingResults()
-                    operationRestore = ThumbRestore(restFirst.takeIf { it != RecyclerView.NO_POSITION }, restOffset, indicesToSelect)
-                    synchronized(prefsBackupLock) {
-                        sp.edit { putBoolean(KEY_RESTORE_LOCK_UNTIL_RELOAD, false) }
-                    }
-                } else {
-                    if (needLockAtStart) {
-                        showInProgressUpdateUI(getString(R.string.in_progress_ui))
-                        lockScreenOrientation()
-                    }
-
-                    reloadThumbnailsFromNup(
-                        targetIndex = restFirst.takeIf { it != RecyclerView.NO_POSITION },
-                        targetOffsetPx = restOffset,
-                        restorePrevious = false,
-                        indicesToSelect = indicesToSelect,
-                        releaseUiAtStart = false,
-                        thumbnailsFrom = 0,
-                        onStarted = {
+                reloadThumbnailsFromNup(
+                    targetIndex = plan.firstVisible,
+                    targetOffsetPx = plan.firstOffset,
+                    restorePrevious = plan.restorePrevious,
+                    indicesToSelect = plan.selected,
+                    releaseUiAtStart = false,
+                    thumbnailsFrom = 0,
+                    onStarted = {
+                        afterPageArrays {
                             hideInProgressIfShownUpdateUI()
                             unlockScreenOrientation()
-                            synchronized(prefsBackupLock) {
-                                val spLock = appPrefs
-                                spLock.edit { putBoolean(KEY_RESTORE_LOCK_UNTIL_RELOAD, false) }
-                            }
                             finishStartupRestore()
                         }
-                    )
-                }
-
-                if (nsvY >= 0) {
-                    val nsv = findViewById<NestedScrollView>(R.id.root_scroll)
-                    nsv?.post { nsv.scrollTo(0, nsvY) }
-                }
-            } else if (operationPending) {
-                dropPendingResults()
-                operationRestore = ThumbRestore(null, 0, null)
-                synchronized(prefsBackupLock) {
-                    sp.edit { putBoolean(KEY_RESTORE_LOCK_UNTIL_RELOAD, false) }
-                }
-            } else {
-                if (needLockAtStart) {
-                    showInProgressUpdateUI(getString(R.string.in_progress_ui))
-                    lockScreenOrientation()
-                }
-
-                reloadThumbnailsFromNup(
-                    thumbnailsFrom = 0,
-                    onStarted = {
-                        hideInProgressIfShownUpdateUI()
-                        unlockScreenOrientation()
-                        synchronized(prefsBackupLock) {
-                            val spLock = appPrefs
-                            spLock.edit { putBoolean(KEY_RESTORE_LOCK_UNTIL_RELOAD, false) }
-                        }
-                        finishStartupRestore()
-                    }
-                )
-            }
-        }.onFailure {
-            val spLock = appPrefs
-            if (operationPending) {
-                dropPendingResults()
-                operationRestore = ThumbRestore(null, 0, null)
-                synchronized(prefsBackupLock) {
-                    spLock.edit { putBoolean(KEY_RESTORE_LOCK_UNTIL_RELOAD, false) }
-                }
-            } else {
-                val needLock = synchronized(prefsBackupLock) {
-                    spLock.getBoolean(KEY_RESTORE_LOCK_UNTIL_RELOAD, false)
-                }
-                if (needLock) {
-                    showInProgressUpdateUI(getString(R.string.in_progress_ui))
-                    lockScreenOrientation()
-                }
-
-                reloadThumbnailsFromNup(
-                    thumbnailsFrom = 0,
-                    onStarted = {
-                        hideInProgressIfShownUpdateUI()
-                        unlockScreenOrientation()
-                        synchronized(prefsBackupLock) {
-                            spLock.edit { putBoolean(KEY_RESTORE_LOCK_UNTIL_RELOAD, false) }
-                        }
-                        finishStartupRestore()
                     }
                 )
             }
         }
 
-        observeOperations()
+        plan.rootScroll?.let { y ->
+            val nsv = findViewById<NestedScrollView>(R.id.root_scroll)
+            nsv?.post { nsv.scrollTo(0, y) }
+        }
+
+        afterPageArrays { observeOperations() }
 
         updateButtonsState()
 
@@ -1219,8 +1098,55 @@ class MainActivity : AppCompatActivity() {
     private fun hasNupTemp(): Boolean = pendingWorkspaceClears.get() == 0 && nupTempFile().exists()
     private fun hasSourceParts(): Boolean = pendingWorkspaceClears.get() == 0 && PdfSourceParts.exists(sourceDir())
 
+    private fun pageArrays(): PageArraysFile = PageArraysFile(cacheRoot)
+
+    private fun loadPageArrays() {
+        val pages = pageArrays()
+        val nup = nupTempFile()
+        pageArraysLoad = lifecycleScope.launch {
+            withContext(Dispatchers.IO) { pages.read(nup) }?.let { arrays ->
+                sourceRotation = arrays.rotation
+                sourcePosition = arrays.position
+                sourceCrop = arrays.crops
+            }
+            pageArraysLoad = null
+        }
+    }
+
+    private fun afterPageArrays(block: () -> Unit) {
+        val load = pageArraysLoad
+        if (load == null) {
+            block()
+        } else {
+            lifecycleScope.launch {
+                load.join()
+                block()
+            }
+        }
+    }
+
+    private fun removeObsoleteSettings() {
+        val prefs = appPrefs
+        lifecycleScope.launch(Dispatchers.IO) {
+            synchronized(prefsBackupLock) {
+                if (MainSettings.OBSOLETE_KEYS.any(prefs::contains)) {
+                    prefs.edit(commit = true) { MainSettings.OBSOLETE_KEYS.forEach(::remove) }
+                }
+            }
+        }
+    }
+
+    private fun thumbnailListSpot(): Pair<Int, Int> {
+        val list = binding.rvThumbnails
+        val lm = list.layoutManager as? LinearLayoutManager ?: return RecyclerView.NO_POSITION to 0
+        val first = lm.findFirstVisibleItemPosition()
+        val view = lm.findViewByPosition(first) ?: return first to 0
+        val margin = (view.layoutParams as? RecyclerView.LayoutParams)?.topMargin ?: 0
+        return first to (lm.getDecoratedTop(view) - margin - list.paddingTop)
+    }
+
     private fun workFileBackup(): WorkFileBackup =
-        WorkFileBackup(cacheRoot, SOURCE_TEMP_NAME, NUP_TEMP_NAME, SOURCE_TEMP_COPY_NAME, NUP_TEMP_COPY_NAME) { f ->
+        WorkFileBackup(cacheRoot, SOURCE_TEMP_NAME, NUP_TEMP_NAME, SOURCE_TEMP_COPY_NAME, NUP_TEMP_COPY_NAME, pageArrays()) { f ->
             synchronized(pendingIncomingFiles) { f.name in pendingIncomingFiles }
         }
 
@@ -1463,33 +1389,12 @@ class MainActivity : AppCompatActivity() {
         cropResult?.saveTo(outState)
         viewerResult?.let { outState.putString("state_viewer_result", it.toString()) }
 
-        runCatching {
-            val lm = binding.rvThumbnails.layoutManager as? LinearLayoutManager
-            val first = lm?.findFirstVisibleItemPosition() ?: RecyclerView.NO_POSITION
-            val offset = if (first != RecyclerView.NO_POSITION) {
-                lm?.findViewByPosition(first)?.top ?: 0
-            } else 0
-
-            val nsv = findViewById<NestedScrollView>(R.id.root_scroll)
-            val nsvY = nsv?.scrollY ?: -1
-
-            val csv = selectedIdx.joinToString(",")
-            val rotationCsv = sourceRotation.joinToString(",")
-
-            val sp = appPrefs
-            synchronized(prefsBackupLock) {
-                sp.edit {
-                    putInt(KEY_THEME_RESTORE_FIRST, first)
-                    putInt(KEY_THEME_RESTORE_OFFSET, offset)
-                    putString(KEY_THEME_RESTORE_SELECTED_CSV, csv)
-                    putString(KEY_THEME_RESTORE_ROTATION_CSV, rotationCsv)
-                    putString(KEY_THEME_RESTORE_POSITION_CSV, sourcePosition.joinToString(","))
-                    putString(KEY_THEME_RESTORE_CROP, PdfCrops.encode(sourceCrop))
-                    putInt(KEY_THEME_RESTORE_NSV_Y, nsvY)
-                    putBoolean(KEY_RESTORE_LOCK_UNTIL_RELOAD, true)
-                }
-            }
-        }.onFailure {
+        if (::binding.isInitialized) {
+            val (first, offset) = thumbnailListSpot()
+            outState.putInt(STATE_LIST_FIRST, first)
+            outState.putInt(STATE_LIST_OFFSET, offset)
+            outState.putInt(STATE_ROOT_SCROLL, findViewById<NestedScrollView>(R.id.root_scroll)?.scrollY ?: -1)
+            outState.putBoolean(STATE_LOCK_UNTIL_RELOAD, true)
         }
     }
 
@@ -3264,61 +3169,49 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun backupSelectionState() {
-        val selectedCsv: String
-        val firstPos: Int
-        val topOffset: Int
+        val selected: List<Int>
+        val spot: Pair<Int, Int>
 
         withContext(Dispatchers.Main.immediate) {
-            selectedCsv = viewModel.pageItems
+            selected = viewModel.pageItems
                 .mapIndexedNotNull { idx, item -> if (item.isSelected) idx else null }
-                .joinToString(",")
-
-            val lm = binding.rvThumbnails.layoutManager as? LinearLayoutManager
-            firstPos = lm?.findFirstVisibleItemPosition() ?: RecyclerView.NO_POSITION
-            topOffset = if (firstPos != RecyclerView.NO_POSITION) {
-                lm?.findViewByPosition(firstPos)?.top ?: 0
-            } else 0
+            spot = thumbnailListSpot()
         }
 
-        withContext(Dispatchers.IO) {
-            longOperationStateBackup().saveSelection(selectedCsv, firstPos, topOffset)
-        }
+        PdfOperations.stateBackup.saveSelection(selected, spot.first, spot.second)
     }
-
-    private fun longOperationStateBackup(): LongOperationStateBackup =
-        LongOperationStateBackup(appPrefs, prefsBackupLock)
 
     private fun backupUiStateBeforeLongOperation() {
         runCatching {
-            val cfg = lastBuiltNupConfig ?: currentNupConfigFromInputs()
-
-            val backup = longOperationStateBackup()
-            val rotationCsv = sourceRotation.joinToString(",")
-
-            backup.saveLayout(
-                cfg,
-                rotationCsv,
-                sourcePosition.joinToString(","),
-                defaultPosition,
-                PdfCrops.encode(sourceCrop)
-            )
+            PdfOperations.stateBackup.saveLayout(lastBuiltNupConfig ?: currentNupConfigFromInputs(), defaultPosition)
         }.onFailure {
         }
     }
 
-    private fun clearBackupStateKeysFromPrefs() {
-        runCatching {
-            longOperationStateBackup().clear()
-        }.onFailure {
-        }
+    private fun clearOperationStateBackup() {
+        PdfOperations.stateBackup.clear()
     }
 
     private suspend fun restoreAfterCancel(restoreNupBackup: () -> Boolean) {
-        val saved = withContext(Dispatchers.IO) {
-            longOperationStateBackup().read(defaultPosition)
-        }
+        val saved = PdfOperations.stateBackup.read(defaultPosition)
+        val pages = pageArrays()
+        val nup = nupTempFile()
+        val (restoredArrays, workspaceLeft) = withContext(Dispatchers.IO) { pages.read(nup) to nup.exists() }
 
-        clearBackupStateKeysFromPrefs()
+        clearOperationStateBackup()
+
+        when {
+            restoredArrays != null -> {
+                sourceRotation = restoredArrays.rotation
+                sourcePosition = restoredArrays.position
+                sourceCrop = restoredArrays.crops
+            }
+            !workspaceLeft -> {
+                sourceRotation = IntArray(0)
+                sourcePosition = IntArray(0)
+                sourceCrop = emptyMap()
+            }
+        }
 
         val restoredNupBackup = restoreNupBackup()
 
@@ -3348,15 +3241,7 @@ class MainActivity : AppCompatActivity() {
                     saved.fit
                 )
 
-                sourceRotation = if (saved.rotationCsv.isNotEmpty()) {
-                    saved.rotationCsv.split(',').mapNotNull { it.toIntOrNull() }.toIntArray()
-                } else {
-                    IntArray(0)
-                }
-
-                sourcePosition = saved.positionCsv.split(',').mapNotNull { it.toIntOrNull() }.toIntArray()
                 defaultPosition = validPosition(saved.defaultPosition)
-                sourceCrop = PdfCrops.decode(saved.crop)
 
                 suppressNup = prevSuppressNup
             }.onFailure {
@@ -4210,9 +4095,7 @@ class MainActivity : AppCompatActivity() {
             deferredOrientationUnlockRequested = false
         }
 
-        val lm = binding.rvThumbnails.layoutManager as LinearLayoutManager
-        val firstVisiblePosition = lm.findFirstVisibleItemPosition()
-        val offset = lm.findViewByPosition(firstVisiblePosition)?.top ?: 0
+        val (firstVisiblePosition, offset) = thumbnailListSpot()
 
         clearThumbnails()
         thumbnailsReloading = true
@@ -4285,7 +4168,7 @@ class MainActivity : AppCompatActivity() {
             runCatching {
                 binding.overlayProgressDialog.findViewById<MaterialButton>(R.id.progress_bar_cancel)?.isEnabled = false
 
-                clearBackupStateKeysFromPrefs()
+                clearOperationStateBackup()
             }
 
             binding.overlayProgressDialog.post {
@@ -4293,7 +4176,7 @@ class MainActivity : AppCompatActivity() {
                 if (isSigningCancelled) return@post
 
                 val app = applicationContext
-                PdfOperations.cleaner.delete({ app.cacheDir }, listOf(SOURCE_TEMP_COPY_NAME, NUP_TEMP_COPY_NAME))
+                PdfOperations.cleaner.delete({ app.cacheDir }, listOf(SOURCE_TEMP_COPY_NAME, NUP_TEMP_COPY_NAME, PageArraysFile.COPY_NAME))
             }
 
             if (shouldDeferUnlock && deferredOrientationUnlockRequested) {
@@ -4859,19 +4742,13 @@ class MainActivity : AppCompatActivity() {
         viewModel.pageItems.mapIndexedNotNull { idx, it -> if (it.isSelected) idx else null }
 
     private fun selectionSaver(selected: List<Int>): () -> Unit {
-        val lm = binding.rvThumbnails.layoutManager as? LinearLayoutManager
-        val firstPos = lm?.findFirstVisibleItemPosition() ?: RecyclerView.NO_POSITION
-        val topOffset = if (firstPos != RecyclerView.NO_POSITION) {
-            lm?.findViewByPosition(firstPos)?.top ?: 0
-        } else 0
-
-        val stateBackup = longOperationStateBackup()
-        val selectedCsv = selected.joinToString(",")
-        return { stateBackup.saveSelection(selectedCsv, firstPos, topOffset) }
+        val (firstPos, topOffset) = thumbnailListSpot()
+        val stateBackup = PdfOperations.stateBackup
+        return { stateBackup.saveSelection(selected, firstPos, topOffset) }
     }
 
     private fun operationFiles(): PdfLayoutChangeOperation.Files =
-        PdfLayoutChangeOperation.Files(cacheRoot, sourceDir(), nupTempFile(), workFileBackup())
+        PdfLayoutChangeOperation.Files(cacheRoot, sourceDir(), nupTempFile(), workFileBackup(), pageArrays())
 
     private fun operationProgress(share: Int = 100): PdfLayoutChangeOperation.Progress =
         PdfLayoutChangeOperation.Progress(SystemClock::uptimeMillis, PROGRESS_TICK_MS, PROGRESS_IDLE_MS, share)
@@ -5370,7 +5247,7 @@ class MainActivity : AppCompatActivity() {
     private fun cleanupCacheExceptTemps() {
         val app = applicationContext
         val runner = PdfOperations.runner(this)
-        val keep = setOf(SOURCE_TEMP_NAME, NUP_TEMP_NAME)
+        val keep = setOf(SOURCE_TEMP_NAME, NUP_TEMP_NAME, PageArraysFile.NAME, PageArraysFile.PREPARED_NAME)
         PdfOperations.cleaner.clear({ app.cacheDir }, { it.name in keep || isPendingIncoming(it) }, { !runner.state.value.isBusy })
     }
 
@@ -6360,44 +6237,6 @@ class MainActivity : AppCompatActivity() {
             "light" -> AppCompatDelegate.MODE_NIGHT_NO
             "dark" -> AppCompatDelegate.MODE_NIGHT_YES
             else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-        }
-
-        runCatching {
-            val lm = binding.rvThumbnails.layoutManager as? LinearLayoutManager
-            val first = lm?.findFirstVisibleItemPosition() ?: RecyclerView.NO_POSITION
-            val offset = if (first != RecyclerView.NO_POSITION) {
-                lm?.findViewByPosition(first)?.top ?: 0
-            } else 0
-            val selectedIdx = viewModel.pageItems
-                .mapIndexedNotNull { idx, it -> if (it.isSelected) idx else null }
-
-            val nsv = findViewById<NestedScrollView>(R.id.root_scroll)
-            val nsvY = nsv?.scrollY ?: -1
-
-            val csv = selectedIdx.joinToString(",")
-            val rotationCsv = sourceRotation.joinToString(",")
-
-            val sp = appPrefs
-            synchronized(prefsBackupLock) {
-                sp.edit {
-                    putInt(KEY_THEME_RESTORE_FIRST, first)
-                    putInt(KEY_THEME_RESTORE_OFFSET, offset)
-                    putString(KEY_THEME_RESTORE_SELECTED_CSV, csv)
-                    putString(KEY_THEME_RESTORE_ROTATION_CSV, rotationCsv)
-                    putString(KEY_THEME_RESTORE_POSITION_CSV, sourcePosition.joinToString(","))
-                    putString(KEY_THEME_RESTORE_CROP, PdfCrops.encode(sourceCrop))
-                    putInt(KEY_THEME_RESTORE_NSV_Y, nsvY)
-                }
-            }
-        }
-
-        runCatching {
-            val sp2 = appPrefs
-            synchronized(prefsBackupLock) {
-                sp2.edit { putBoolean(KEY_RESTORE_LOCK_UNTIL_RELOAD, true) }
-            }
-        }.onFailure {
-
         }
 
         if (Build.VERSION.SDK_INT >= VERSION_CODES.S) {

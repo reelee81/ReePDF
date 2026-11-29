@@ -114,7 +114,6 @@ object MainSettings {
     const val THEME_MODE = "theme_mode"
     const val THEME_SYSTEM = "system"
     const val LAST_LOADED_PROFILE = "key_last_loaded_profile"
-    const val RESTORE_LOCK = "key_restore_lock_until_reload"
     const val FIRST_RUN = "key_first_run_initialized"
     const val EDITOR = "reeprofile_editor"
 
@@ -151,13 +150,21 @@ object MainSettings {
 
     val SIGNATURE_DIALOG: List<MainSetting<*>> = listOf(SIGNATURE_DPI, SCAN_EFFECT, GRAYSCALE)
 
+    val OBSOLETE_KEYS: List<String> = listOf(
+        "key_restore_lock_until_reload",
+        "key_theme_restore_first", "key_theme_restore_offset", "key_theme_restore_selected_csv", "key_theme_restore_nsv_y",
+        "key_theme_restore_rotation_csv", "key_theme_restore_position_csv", "key_theme_restore_crop",
+        "backup_selected", "backup_thumb_first", "backup_thumb_offset",
+        "backup_rows", "backup_columns", "backup_margin", "backup_orientation", "backup_draw_frame", "backup_scale", "backup_fit",
+        "backup_rotation", "backup_position", "backup_default_position", "backup_crop"
+    )
+
     private val xmlRules: Map<String, (String, String) -> EditorTransfer.Value?> = buildMap {
         for (setting in ALL) {
             for (profile in SettingsProfile.entries) put(profile.key(setting), setting::fromXml)
             if (setting.currentInXml) put(setting.current, setting::fromXml)
         }
         put(LAST_LOADED_PROFILE, ::textFromXml)
-        put(RESTORE_LOCK, ::flagFromXml)
         put(FIRST_RUN, ::flagFromXml)
     }
 
@@ -175,7 +182,6 @@ object MainSettings {
         }
         put(LAST_LOADED_PROFILE, EditorTransfer.Value.Text(SettingsProfile.ONE.id))
         put(THEME_MODE, EditorTransfer.Value.Text(THEME_SYSTEM))
-        put(RESTORE_LOCK, EditorTransfer.Value.Flag(false))
         put(FIRST_RUN, EditorTransfer.Value.Flag(true))
     }
 

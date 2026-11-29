@@ -6,6 +6,8 @@ import com.itextpdf.kernel.pdf.PdfReader
 import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import hu.reelee81.reepdf.core.NupConfig
+import hu.reelee81.reepdf.core.PageArrays
+import hu.reelee81.reepdf.core.PageArraysFile
 import hu.reelee81.reepdf.core.PdfCropRect
 import hu.reelee81.reepdf.core.WorkFileBackup
 import java.io.File
@@ -218,6 +220,25 @@ class PdfSignOperationTest {
         assertEquals(listOf(listOf(200f, 201f, PageSize.A4.height), listOf(204f)), partWidths())
     }
 
+    @Test
+    fun thePageArraysFileFollowsTheMerge() {
+        writeMarkedSource(5)
+
+        val result = runBlocking {
+            operation(
+                FakeRenderer(pageCount = 3),
+                nupIndices = listOf(0, 2),
+                crops = mapOf(0 to crop, 1 to crop, 3 to crop),
+                rotation = intArrayOf(1, 2, 3, 0, 1),
+                position = intArrayOf(9, 1, 2, 3, 4)
+            ).execute {}
+        }
+
+        val written = PageArraysFile(dir).read(nup())
+        assertEquals(PageArrays(intArrayOf(0, 3, 0, 0), intArrayOf(9, 2, 3, 4), mapOf(2 to crop)), written)
+        assertEquals(PageArrays(result.rotation, result.position, result.crops), written)
+    }
+
     private fun writeMarkedParts(vararg sizes: Int) {
         sourceDir().mkdirs()
         var index = 0
@@ -300,7 +321,7 @@ class PdfSignOperationTest {
             dir,
             sourceDir(),
             nup(),
-            WorkFileBackup(dir, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf")
+            WorkFileBackup(dir, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf", PageArraysFile(dir))
         ),
         saveSelection = { events += "selection saved" },
         input = PdfSignOperation.Input(

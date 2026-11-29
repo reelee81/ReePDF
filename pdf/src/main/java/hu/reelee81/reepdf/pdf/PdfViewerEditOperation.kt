@@ -2,11 +2,11 @@ package hu.reelee81.reepdf.pdf
 
 import com.itextpdf.kernel.pdf.PdfDocument
 import hu.reelee81.reepdf.core.NupConfig
+import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PdfCropRect
 import hu.reelee81.reepdf.core.ProgressMath
 import hu.reelee81.reepdf.core.ProgressTicker
 import hu.reelee81.reepdf.core.SourcePageArrays
-import hu.reelee81.reepdf.core.WorkFiles
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.milliseconds
@@ -84,8 +84,7 @@ class PdfViewerEditOperation(
                         rebuilt(tracker, projected.source)
                     } else {
                         if (projected == null) {
-                            if (files.nup.exists()) files.nup.delete()
-                            if (!work.renameTo(files.nup)) work.copyTo(files.nup, overwrite = true)
+                            files.pages.replace(work, files.nup, PageArrays(input.rotation, input.position, input.crops))
                         }
                         val sizesConfig = input.builtConfig ?: input.config
                         val pageSizes = PdfPageSizes.forThumbnails(source, sourcePages, sizesConfig, input.batchSize, tracker::stage)
@@ -132,7 +131,7 @@ class PdfViewerEditOperation(
             progressStage = tracker::stage,
             warn = warn
         )
-        WorkFiles.replace(work, files.nup)
+        files.pages.replace(work, files.nup, PageArrays(rotation, position, input.crops))
 
         return PdfLayoutChangeOperation.Result(
             input.crops, rotation, position, input.defaultPosition, input.config,

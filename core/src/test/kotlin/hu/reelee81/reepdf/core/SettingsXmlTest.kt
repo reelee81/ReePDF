@@ -28,7 +28,7 @@ class SettingsXmlTest {
         "reeprofile1_scan_effect", "reeprofile2_scan_effect",
         "reeprofile1_grayscale", "reeprofile2_grayscale",
         "key_last_scan_effect", "key_last_grayscale_page",
-        "key_restore_lock_until_reload", "key_first_run_initialized"
+        "key_first_run_initialized"
     )
     private val existingPositionKeys = setOf("reeprofile1_position", "reeprofile2_position")
     private val existingDpiIndexKeys = setOf("reeprofile1_sig_dpi_index", "reeprofile2_sig_dpi_index", "key_last_signature_dpi_index")
@@ -52,7 +52,7 @@ class SettingsXmlTest {
         "reeprofile1_grayscale", "reeprofile2_grayscale",
         "key_last_signature_dpi_index", "key_last_scan_effect", "key_last_grayscale_page",
         "key_last_loaded_profile",
-        "key_restore_lock_until_reload", "key_first_run_initialized"
+        "key_first_run_initialized"
     )
 
     private val editorSettings = "ReePDF editor settings 1\npen_color=#3D5FEC\n"
@@ -67,7 +67,7 @@ class SettingsXmlTest {
 
     @Test
     fun theXmlCarriesExactlyTheExistingKeys() {
-        assertEquals(42, existingAllowedKeys.size)
+        assertEquals(41, existingAllowedKeys.size)
         assertEquals(existingAllowedKeys, MainSettings.xmlKeys)
         assertEquals(existingAllowedKeys, existingStringKeys + existingBooleanKeys + existingPositionKeys + existingDpiIndexKeys)
     }
@@ -136,6 +136,19 @@ class SettingsXmlTest {
         assertTrue(imported.values.isEmpty())
         assertNull(imported.editor)
         assertEquals(listOf(null, null), imported.signatures)
+    }
+
+    @Test
+    fun theFormerRestoreLockOfAnOlderXmlIsSkippedAndNeverExported() {
+        val import = import()
+        import.entry("key_restore_lock_until_reload", "boolean", "true")
+
+        assertTrue(import.result(foundMap = true).values.isEmpty())
+        val stored = linkedMapOf<String, Any>("key_restore_lock_until_reload" to true, "key_first_run_initialized" to true)
+        assertEquals(
+            listOf("key_first_run_initialized"),
+            SettingsXml.exported(stored, null, listOf(null, null)).map { it.key }
+        )
     }
 
     @Test
@@ -256,8 +269,8 @@ class SettingsXmlTest {
         for (entry in entries) import.entry(entry.key, entry.type, entry.text.orEmpty())
         val imported = import.result(foundMap = true)
 
-        assertEquals(44, entries.size)
-        assertEquals(42, imported.values.size)
+        assertEquals(43, entries.size)
+        assertEquals(41, imported.values.size)
         assertEquals(store.writes.single().filterKeys { it in existingAllowedKeys }, imported.values)
         assertEquals(editorSettings, imported.editor)
         assertEquals(listOf("ReePDF signature 1\n", null), imported.signatures)

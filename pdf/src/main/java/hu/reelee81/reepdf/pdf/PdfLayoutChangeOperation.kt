@@ -2,6 +2,8 @@ package hu.reelee81.reepdf.pdf
 
 import com.itextpdf.kernel.geom.PageSize
 import hu.reelee81.reepdf.core.NupConfig
+import hu.reelee81.reepdf.core.PageArrays
+import hu.reelee81.reepdf.core.PageArraysFile
 import hu.reelee81.reepdf.core.PageGroups
 import hu.reelee81.reepdf.core.PageSizes
 import hu.reelee81.reepdf.core.PdfCropRect
@@ -14,7 +16,6 @@ import hu.reelee81.reepdf.core.SourcePageArrays
 import hu.reelee81.reepdf.core.SourcePageRuns
 import hu.reelee81.reepdf.core.SourcePartPlan
 import hu.reelee81.reepdf.core.WorkFileBackup
-import hu.reelee81.reepdf.core.WorkFiles
 import java.io.File
 import java.io.FileNotFoundException
 import kotlin.coroutines.cancellation.CancellationException
@@ -32,7 +33,13 @@ class PdfLayoutChangeOperation(
     private val progress: Progress,
     private val warn: (message: String, error: Throwable) -> Unit = { _, _ -> }
 ) {
-    class Files(val workDir: File, val sourceDir: File, val nup: File, val backup: WorkFileBackup)
+    class Files(
+        val workDir: File,
+        val sourceDir: File,
+        val nup: File,
+        val backup: WorkFileBackup,
+        val pages: PageArraysFile = PageArraysFile(workDir)
+    )
 
     sealed interface Change {
         class Crop(val nupIndex: Int, val crop: PdfCropRect?, val applyToAll: Boolean) : Change
@@ -128,7 +135,7 @@ class PdfLayoutChangeOperation(
                     progressStage = tracker::stage,
                     warn = warn
                 )
-                WorkFiles.replace(work, files.nup)
+                files.pages.replace(work, files.nup, PageArrays(rotation, position, crops))
 
                 Built(crops, rotation, position, pageSizes, selectedAfter(total))
             } catch (e: CancellationException) {
