@@ -6,6 +6,6 @@
     android:viewportHeight="960">
     <path
         android:pathData="m333,534 l222,222 -76,76 -351,-351 353,-353 76,76 -224,224h499v106L333,534Z"
-        android:fillColor="@color/ic_custom_icon_color"
+        android:fillColor="#ffffff"
         android:strokeColor="#00000000"/>
 </vector>

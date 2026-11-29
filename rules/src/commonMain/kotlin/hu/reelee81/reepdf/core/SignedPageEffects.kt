@@ -100,7 +100,8 @@ object SignedPageEffects {
             val sy = min(start + y * sampleSize, src.height - 1)
             for (x in 0 until width) {
                 val sx = min(start + x * sampleSize, src.width - 1)
-                System.arraycopy(src.premultiplied, (sy * src.width + sx) * 4, out, (y * width + x) * 4, 4)
+                val from = (sy * src.width + sx) * 4
+                src.premultiplied.copyInto(out, (y * width + x) * 4, from, from + 4)
             }
         }
         return Rgba(width, height, out)

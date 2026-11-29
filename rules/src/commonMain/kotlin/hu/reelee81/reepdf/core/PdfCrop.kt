@@ -74,7 +74,7 @@ object PdfCrops {
     }
 
     fun fromDisplay(left: Float, top: Float, right: Float, bottom: Float, quarterTurns: Int): PdfCropRect? {
-        val inverse = (4 - Math.floorMod(quarterTurns, 4)) % 4
+        val inverse = (4 - quarterTurns.mod(4)) % 4
         val first = rotate(left, 1f - bottom, inverse)
         val second = rotate(right, 1f - top, inverse)
         return PdfCropRect.of(
@@ -88,7 +88,7 @@ object PdfCrops {
     private fun rotate(x: Float, y: Float, quarterTurns: Int): FloatArray {
         var u = x
         var v = y
-        repeat(Math.floorMod(quarterTurns, 4)) {
+        repeat(quarterTurns.mod(4)) {
             val next = 1f - v
             v = u
             u = next

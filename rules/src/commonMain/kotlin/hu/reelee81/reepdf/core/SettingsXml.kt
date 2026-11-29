@@ -55,8 +55,8 @@ object SettingsXml {
         private val signature: (String) -> String?
     ) {
         private val values = LinkedHashMap<String, EditorTransfer.Value>()
-        private val signatures = arrayOfNulls<String>(VectorSignatureFiles.SLOTS)
-        private val slots = (0 until VectorSignatureFiles.SLOTS).associateBy(::signatureKey)
+        private val signatures = arrayOfNulls<String>(VectorSignatureSlots.COUNT)
+        private val slots = (0 until VectorSignatureSlots.COUNT).associateBy(::signatureKey)
         private var editor: String? = null
 
         fun entry(key: String?, type: String?, text: String) {

@@ -10,26 +10,6 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.zip.CRC32
 
-class EditorTransfer(
-    val target: Target,
-    val settings: String?,
-    val signatures: List<String?>,
-    val values: Map<String, Value> = emptyMap()
-) {
-    enum class Target { PROFILE, LIVE }
-
-    sealed interface Value {
-        data class Text(val text: String) : Value
-        data class Number(val number: Int) : Value
-        data class Flag(val flag: Boolean) : Value
-    }
-
-    init {
-        require(signatures.size == VectorSignatureFiles.SLOTS) { "A transfer needs every signature slot" }
-        require(target == Target.PROFILE || (settings != null && values.isEmpty())) { "The editor takes only its settings" }
-    }
-}
-
 object EditorTransferFile {
     private const val MAGIC = 0x52454554
     private const val VERSION = 1

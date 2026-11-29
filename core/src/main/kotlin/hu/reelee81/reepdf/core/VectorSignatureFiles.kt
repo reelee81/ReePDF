@@ -38,7 +38,7 @@ class VectorSignatureFiles(private val dir: File) {
     }
 
     companion object {
-        const val SLOTS = 2
+        const val SLOTS = VectorSignatureSlots.COUNT
         const val MAX_BYTES = 512L * 1024
         private const val PREFIX = "vector_signature_"
         private const val SUFFIX = ".txt"

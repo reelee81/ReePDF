@@ -1,6 +1,7 @@
 package hu.reelee81.reepdf
 
 import android.content.Context
+import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.text.method.PasswordTransformationMethod
 import android.util.AttributeSet
@@ -77,8 +78,6 @@ class PasswordToggleEditText @JvmOverloads constructor(
             compoundDrawablePadding = (8 * resources.displayMetrics.density).toInt()
         }
 
-        TextViewCompat.setCompoundDrawableTintList(this, null)
-
         updateIcon()
     }
 
@@ -96,19 +95,26 @@ class PasswordToggleEditText @JvmOverloads constructor(
     private fun updateIcon() {
         runCatching {
             val resId = if (passwordVisible) R.drawable.ic_visibility_on_24 else R.drawable.ic_visibility_off_24
+            val tintId = if (passwordVisible) R.color.ic_visibility_on_color else R.color.ic_visibility_off_color
             val d = AppCompatResources.getDrawable(context, resId)?.mutate()
-            TextViewCompat.setCompoundDrawableTintList(this, null)
             setCompoundDrawablesWithIntrinsicBounds(null, null, d, null)
+            tintIcon(tintId)
             refreshDrawableState()
             invalidate()
         }.onFailure {
             runCatching {
                 val fallback = AppCompatResources.getDrawable(context, R.drawable.ic_visibility_off_24)?.mutate()
                 setCompoundDrawablesWithIntrinsicBounds(null, null, fallback, null)
+                tintIcon(R.color.ic_visibility_off_color)
                 refreshDrawableState()
                 invalidate()
             }
         }
+    }
+
+    private fun tintIcon(colorId: Int) {
+        TextViewCompat.setCompoundDrawableTintList(this, AppCompatResources.getColorStateList(context, colorId))
+        TextViewCompat.setCompoundDrawableTintMode(this, PorterDuff.Mode.SRC_IN)
     }
 
     private fun iconArea(): Rect {

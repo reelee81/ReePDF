@@ -54,4 +54,5 @@ rootProject.name = "ReePDF"
 include(":app")
 include(":core")
 include(":pdf")
+include(":rules")
 include(":viewer")

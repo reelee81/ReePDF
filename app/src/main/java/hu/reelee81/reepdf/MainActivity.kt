@@ -15,6 +15,7 @@ import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
@@ -76,6 +77,7 @@ import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import androidx.core.view.isVisible
 import androidx.core.view.MenuCompat
+import androidx.core.widget.ImageViewCompat
 import androidx.core.widget.NestedScrollView
 import androidx.core.widget.TextViewCompat
 import androidx.lifecycle.Lifecycle
@@ -343,74 +345,80 @@ class MainActivity : AppCompatActivity() {
 
     private val savePrefsLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK && result.data?.data != null) {
-            val uri = result.data!!.data!!
-            val job = lifecycleScope.launch(Dispatchers.IO) {
-                try {
-                    val xml = exportAllSharedPreferencesXml(EditorProfiles.of(this@MainActivity).saved())
-                    contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(xml.toByteArray(Charsets.UTF_8))
-                        out.flush()
-                    } ?: throw IOException(getString(R.string.output_stream_is_null))
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_saved_success), Toast.LENGTH_LONG).show()
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_save_failed, e.message), Toast.LENGTH_LONG).show()
-                    }
+            writeSettingsXml(result.data!!.data!!)
+        }
+    }
+
+    internal fun writeSettingsXml(uri: Uri) {
+        val job = lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val xml = exportAllSharedPreferencesXml(EditorProfiles.of(this@MainActivity).saved())
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(xml.toByteArray(Charsets.UTF_8))
+                    out.flush()
+                } ?: throw IOException(getString(R.string.output_stream_is_null))
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_saved_success), Toast.LENGTH_LONG).show()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_save_failed, e.message), Toast.LENGTH_LONG).show()
                 }
             }
-            activeJobs.add(job)
-            job.invokeOnCompletion { activeJobs.remove(job) }
         }
+        activeJobs.add(job)
+        job.invokeOnCompletion { activeJobs.remove(job) }
     }
 
     private val loadPrefsLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK && result.data?.data != null) {
-            val uri = result.data!!.data!!
-            val job = lifecycleScope.launch(Dispatchers.IO) {
-                try {
-                    val xml = contentResolver.openInputStream(uri)?.use { inp ->
-                        val bytes = PrefsXmlFile.read(inp) ?: throw IOException(getString(R.string.error_prefs_file_too_large))
-                        bytes.toString(Charsets.UTF_8)
-                    } ?: throw IOException(getString(R.string.input_stream_is_null))
+            readSettingsXml(result.data!!.data!!)
+        }
+    }
 
-                    importAllSharedPreferencesFromXml(xml, EditorProfiles.of(this@MainActivity))
+    internal fun readSettingsXml(uri: Uri) {
+        val job = lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val xml = contentResolver.openInputStream(uri)?.use { inp ->
+                    val bytes = PrefsXmlFile.read(inp) ?: throw IOException(getString(R.string.error_prefs_file_too_large))
+                    bytes.toString(Charsets.UTF_8)
+                } ?: throw IOException(getString(R.string.input_stream_is_null))
 
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_loaded_success), Toast.LENGTH_LONG).show()
+                importAllSharedPreferencesFromXml(xml, EditorProfiles.of(this@MainActivity))
 
-                        val profile = synchronized(prefsBackupLock) {
-                            settings.text(MainSettings.LAST_LOADED_PROFILE) ?: ""
-                        }
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_loaded_success), Toast.LENGTH_LONG).show()
 
-                        when (profile) {
-                            SettingsProfile.ONE.id -> {
-                                findViewById<Button>(R.id.load_reeprofile1_pages)?.performClick()
-                            }
-                            SettingsProfile.TWO.id -> {
-                                findViewById<Button>(R.id.load_reeprofile2_pages)?.performClick()
-                            }
-                            else -> {
-
-                            }
-                        }
-
-                        invalidateOptionsMenu()
+                    val profile = synchronized(prefsBackupLock) {
+                        settings.text(MainSettings.LAST_LOADED_PROFILE) ?: ""
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_load_failed, e.message), Toast.LENGTH_LONG).show()
+
+                    when (profile) {
+                        SettingsProfile.ONE.id -> {
+                            findViewById<Button>(R.id.load_reeprofile1_pages)?.performClick()
+                        }
+                        SettingsProfile.TWO.id -> {
+                            findViewById<Button>(R.id.load_reeprofile2_pages)?.performClick()
+                        }
+                        else -> {
+
+                        }
                     }
+
+                    invalidateOptionsMenu()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_load_failed, e.message), Toast.LENGTH_LONG).show()
                 }
             }
-            activeJobs.add(job)
-            job.invokeOnCompletion { activeJobs.remove(job) }
         }
+        activeJobs.add(job)
+        job.invokeOnCompletion { activeJobs.remove(job) }
     }
 
     private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -2147,6 +2155,11 @@ class MainActivity : AppCompatActivity() {
                                         gravity = Gravity.CENTER_VERTICAL
                                     }
                                     setImageDrawable(AppCompatResources.getDrawable(context, R.drawable.ic_edit_24))
+                                    ImageViewCompat.setImageTintList(
+                                        this,
+                                        AppCompatResources.getColorStateList(context, R.color.ic_edit_color)
+                                    )
+                                    ImageViewCompat.setImageTintMode(this, PorterDuff.Mode.SRC_IN)
                                     contentDescription = context.getString(R.string.signature_position)
                                     background = null
                                     isFocusable = false

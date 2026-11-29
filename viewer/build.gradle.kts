@@ -23,6 +23,7 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            implementation(project(":rules"))
             api(libs.compose.runtime)
             implementation(libs.compose.foundation)
             api(libs.compose.ui)

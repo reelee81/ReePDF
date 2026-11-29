@@ -1,7 +1,5 @@
 package hu.reelee81.reepdf.core
 
-import java.util.Locale
-
 interface SettingsStore {
     fun text(key: String): String?
     fun number(key: String): Int?
@@ -87,7 +85,7 @@ private fun textFromXml(type: String, text: String): EditorTransfer.Value? =
     if (type == SettingsXml.STRING) EditorTransfer.Value.Text(text) else null
 
 private fun flagFromXml(type: String, text: String): EditorTransfer.Value? {
-    val value = text.lowercase(Locale.ROOT).toBooleanStrictOrNull()
+    val value = text.lowercase().toBooleanStrictOrNull()
     return if (type == SettingsXml.BOOLEAN && value != null) EditorTransfer.Value.Flag(value) else null
 }
 
