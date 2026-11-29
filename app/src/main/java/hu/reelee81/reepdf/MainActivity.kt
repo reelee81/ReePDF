@@ -138,6 +138,7 @@ import hu.reelee81.reepdf.core.SettingsXml
 import hu.reelee81.reepdf.core.SignatureGeometry
 import hu.reelee81.reepdf.core.SignatureGeometry.refPxForSignatureDpi
 import hu.reelee81.reepdf.core.WorkFileBackup
+import hu.reelee81.reepdf.core.WorkspacePresence
 import hu.reelee81.reepdf.databinding.ActivityMainBinding
 import hu.reelee81.reepdf.pdf.MuPdfSignedPageRenderer
 import hu.reelee81.reepdf.pdf.PdfImportOperation
@@ -204,11 +205,14 @@ class MainActivity : AppCompatActivity() {
 
         private val pendingIncomingFiles = HashSet<String>()
         private var incomingSequence = 0L
-        private val pendingWorkspaceClears = AtomicInteger()
         private val sessions = AtomicInteger()
 
         private fun isPendingIncoming(file: File): Boolean =
             synchronized(pendingIncomingFiles) { file.name in pendingIncomingFiles }
+
+        @WorkerThread
+        private fun workspaceFiles(nup: File, parts: File): WorkspacePresence.Files =
+            WorkspacePresence.Files(nup.exists(), PdfSourceParts.exists(parts))
     }
 
     private class ThumbRestore(val targetIndex: Int?, val offsetPx: Int, val selected: Set<Int>?)
@@ -302,6 +306,7 @@ class MainActivity : AppCompatActivity() {
     private var operationId: Long? = null
     private var operationRestore: ThumbRestore? = null
     private var pageArraysLoad: Job? = null
+    private var workspaceFilesRead: Job? = null
     private var discardOperation = false
     private var handoverId: Long? = null
     private var thumbnailsReloading = false
@@ -1086,29 +1091,32 @@ class MainActivity : AppCompatActivity() {
 
     private fun clearCacheDir(ready: suspend () -> Boolean = { true }) {
         val app = applicationContext
-        pendingWorkspaceClears.incrementAndGet()
-        PdfOperations.cleaner.clear({ app.cacheDir }, { isPendingIncoming(it) }, ready) {
-            pendingWorkspaceClears.decrementAndGet()
-        }
+        PdfOperations.workspace.cleared()
+        PdfOperations.cleaner.clear({ app.cacheDir }, { isPendingIncoming(it) }, ready)
     }
 
     private fun sourceDir(): File = File(cacheRoot, SOURCE_TEMP_NAME)
     private fun nupTempFile(): File = File(cacheRoot, NUP_TEMP_NAME)
 
-    private fun hasNupTemp(): Boolean = pendingWorkspaceClears.get() == 0 && nupTempFile().exists()
-    private fun hasSourceParts(): Boolean = pendingWorkspaceClears.get() == 0 && PdfSourceParts.exists(sourceDir())
+    private fun hasNupTemp(): Boolean = PdfOperations.workspace.nup
+    private fun hasSourceParts(): Boolean = PdfOperations.workspace.parts
 
     private fun pageArrays(): PageArraysFile = PageArraysFile(cacheRoot)
 
     private fun loadPageArrays() {
         val pages = pageArrays()
         val nup = nupTempFile()
+        val parts = sourceDir()
+        val workspace = PdfOperations.workspace
+        val workspaceRead = workspace.mark()
         pageArraysLoad = lifecycleScope.launch {
-            withContext(Dispatchers.IO) { pages.read(nup) }?.let { arrays ->
-                sourceRotation = arrays.rotation
-                sourcePosition = arrays.position
-                sourceCrop = arrays.crops
+            val (arrays, found) = withContext(Dispatchers.IO) { pages.read(nup) to workspaceFiles(nup, parts) }
+            arrays?.let {
+                sourceRotation = it.rotation
+                sourcePosition = it.position
+                sourceCrop = it.crops
             }
+            workspace.confirm(workspaceRead, found)
             pageArraysLoad = null
         }
     }
@@ -1442,22 +1450,35 @@ class MainActivity : AppCompatActivity() {
 
     private fun checkWorkspaceFiles() {
         binding.root.removeCallbacks(workspaceFilesCheck)
-        if (isFinishing || isDestroyed || viewModel.pageItems.isEmpty()) return
+        if (!readyForWorkspaceCheck()) return
+        val workspace = PdfOperations.workspace
+        val read = workspace.mark()
+        val nup = nupTempFile()
+        val parts = sourceDir()
+        workspaceFilesRead?.cancel()
+        workspaceFilesRead = lifecycleScope.launch {
+            val found = withContext(Dispatchers.IO) { workspaceFiles(nup, parts) }
+            if ((found.nup && found.parts) || !workspace.isCurrent(read) || !readyForWorkspaceCheck()) return@launch
+
+            clearCacheDir()
+            sourceRotation = IntArray(0)
+            sourcePosition = IntArray(0)
+            sourceCrop = emptyMap()
+            lastBuiltNupConfig = null
+            resetThumbDocKey("workspaceFilesCleared")
+            clearThumbnails()
+            updateButtonsState()
+            Toast.makeText(this@MainActivity, getString(R.string.workspace_files_cleared), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun readyForWorkspaceCheck(): Boolean {
+        if (isFinishing || isDestroyed || viewModel.pageItems.isEmpty()) return false
         if (isBusyForIncomingIntent() || isNupRebuilding || isLoadingSettingsProfile) {
             binding.root.postDelayed(workspaceFilesCheck, PENDING_INTENT_RETRY_MS)
-            return
+            return false
         }
-        if (PdfSourceParts.exists(sourceDir()) && nupTempFile().exists()) return
-
-        clearCacheDir()
-        sourceRotation = IntArray(0)
-        sourcePosition = IntArray(0)
-        sourceCrop = emptyMap()
-        lastBuiltNupConfig = null
-        resetThumbDocKey("workspaceFilesCleared")
-        clearThumbnails()
-        updateButtonsState()
-        Toast.makeText(this, getString(R.string.workspace_files_cleared), Toast.LENGTH_LONG).show()
+        return true
     }
 
     private fun processPendingIncomingIntents() {
@@ -4764,11 +4785,42 @@ class MainActivity : AppCompatActivity() {
         if (::adapter.isInitialized) runCatching { adapter.pausePrefetchAndCancel() }
 
         val app = applicationContext
-        val id =PdfOperations.runner(this).start(kind, message, onCancelled) { report ->
+        val workspace = PdfOperations.workspace.takeUnless { kind.isOutput }
+        val nup = nupTempFile()
+        val parts = sourceDir()
+        var started: WorkspacePresence.Mark? = null
+        suspend fun readWorkspace() {
+            val mark = started ?: return
+            val found = withContext(Dispatchers.IO) { workspaceFiles(nup, parts) }
+            workspace?.update(mark, found)
+        }
+        val id =PdfOperations.runner(this).start(kind, message, onCancelled = {
+            try {
+                onCancelled()
+            } finally {
+                readWorkspace()
+            }
+        }) { report ->
+            started = workspace?.operationStarted()
             OpenViewerDocuments.awaitClosing()
             PdfOperations.cleaner.awaitIdle()
             withContext(Dispatchers.IO) { app.cacheDir }
-            work(report)
+            val result = try {
+                work(report)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                readWorkspace()
+                throw e
+            }
+            val mark = started
+            val changed = result as? PdfLayoutChangeOperation.Result
+            when {
+                mark == null -> Unit
+                changed == null -> readWorkspace()
+                else -> workspace?.update(mark, if (changed.cleared) WorkspacePresence.Files.NONE else WorkspacePresence.Files.BOTH)
+            }
+            result
         }
         if (id == null) {
             isNupRebuilding = false
