@@ -17,6 +17,8 @@ object SwitchStep {
         return Next(target, up)
     }
 
+    fun risingAfter(from: Int, to: Int, rising: Boolean): Boolean = if (to == from) rising else to > from
+
     fun nearest(offset: Float, last: Int): Int = offset.roundToInt().coerceIn(0, last.coerceAtLeast(0))
 
     fun detent(raw: Float, last: Int, band: Float): Float {

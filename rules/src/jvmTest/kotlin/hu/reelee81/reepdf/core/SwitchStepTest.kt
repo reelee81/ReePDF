@@ -39,6 +39,17 @@ class SwitchStepTest {
     }
 
     @Test
+    fun aSetPositionTakesTheDirectionOfItsMoveAndAStayKeepsTheOldOne() {
+        assertFalse(SwitchStep.risingAfter(2, 1, rising = true))
+        assertTrue(SwitchStep.risingAfter(0, 1, rising = false))
+        assertTrue(SwitchStep.risingAfter(1, 1, rising = true))
+        assertFalse(SwitchStep.risingAfter(1, 1, rising = false))
+        assertEquals(0, SwitchStep.next(1, 2, SwitchStep.risingAfter(1, 1, rising = false)).position)
+        assertEquals(0, SwitchStep.next(1, 2, SwitchStep.risingAfter(2, 1, rising = true)).position)
+        assertEquals(2, SwitchStep.next(1, 2, SwitchStep.risingAfter(0, 1, rising = false)).position)
+    }
+
+    @Test
     fun twoPositionsToggle() {
         assertEquals(listOf(1, 0, 1, 0), clicksFromOff(last = 1, count = 4))
     }

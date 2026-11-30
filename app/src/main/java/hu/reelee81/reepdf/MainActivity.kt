@@ -77,6 +77,7 @@ import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import androidx.core.view.isVisible
 import androidx.core.view.MenuCompat
+import androidx.core.widget.doAfterTextChanged
 import androidx.core.widget.ImageViewCompat
 import androidx.core.widget.NestedScrollView
 import androidx.core.widget.TextViewCompat
@@ -107,17 +108,20 @@ import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.WriterProperties
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import hu.reelee81.reepdf.core.EditorTransfer
+import hu.reelee81.reepdf.core.FieldEdit
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.IncomingFileKind
 import hu.reelee81.reepdf.core.IncomingFileKind.isSupportedImageFileName
 import hu.reelee81.reepdf.core.IncomingFileKind.isSupportedImageMime
+import hu.reelee81.reepdf.core.MainField
+import hu.reelee81.reepdf.core.MainFieldError
+import hu.reelee81.reepdf.core.MainFields
 import hu.reelee81.reepdf.core.MainScreenRestore
 import hu.reelee81.reepdf.core.MainSetting
 import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.MainValues
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.NupGeometry.DEFAULT_POSITION
-import hu.reelee81.reepdf.core.NupGeometry.maxMarginMm
 import hu.reelee81.reepdf.core.NupGeometry.validPosition
 import hu.reelee81.reepdf.core.OutputFileName
 import hu.reelee81.reepdf.core.PageArraysFile
@@ -131,11 +135,11 @@ import hu.reelee81.reepdf.core.PdfOperationRunner
 import hu.reelee81.reepdf.core.PdfOperationScreen
 import hu.reelee81.reepdf.core.PdfOperationState
 import hu.reelee81.reepdf.core.PrefsXmlFile
-import hu.reelee81.reepdf.core.ProfileLoadRebuild
 import hu.reelee81.reepdf.core.ProgressMath
 import hu.reelee81.reepdf.core.ProgressNotifyPacing
 import hu.reelee81.reepdf.core.ScaleMode
 import hu.reelee81.reepdf.core.SettingsProfile
+import hu.reelee81.reepdf.core.SettingsStore
 import hu.reelee81.reepdf.core.SettingsXml
 import hu.reelee81.reepdf.core.SignatureGeometry
 import hu.reelee81.reepdf.core.SignatureGeometry.refPxForSignatureDpi
@@ -155,6 +159,12 @@ import hu.reelee81.reepdf.pdf.PdfSourceParts
 import hu.reelee81.reepdf.pdf.PdfViewerEditOperation
 import hu.reelee81.reepdf.pdf.ProgressTracker
 import hu.reelee81.reepdf.pdf.SignedPageRenderer
+import hu.reelee81.reepdf.viewer.MainScreenMessage
+import hu.reelee81.reepdf.viewer.MainScreenPages
+import hu.reelee81.reepdf.viewer.MainScreenProfiles
+import hu.reelee81.reepdf.viewer.MainScreenSettings
+import hu.reelee81.reepdf.viewer.MainScreenShell
+import hu.reelee81.reepdf.viewer.MainScreenState
 import hu.reelee81.reepdf.viewer.ViewerEditSettings
 import hu.reelee81.reepdf.viewer.ViewerEditSettingsFormat
 import hu.reelee81.reepdf.viewer.ViewerSignatureFormat
@@ -180,7 +190,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -198,12 +207,12 @@ class MainActivity : AppCompatActivity() {
         private const val NUP_TEMP_NAME = "nup_temp.pdf"
         private const val SOURCE_TEMP_COPY_NAME = "source_temp_copy"
         private const val NUP_TEMP_COPY_NAME = "nup_temp_copy.pdf"
-        private const val MAX_INPUT = 100
         private const val MAX_IMG_W = 8411
         private const val MAX_IMG_H = 8411
         private const val PROGRESS_TICK_MS = 500L
         private const val PROGRESS_IDLE_MS = 5_000L
         private const val PENDING_INTENT_RETRY_MS = 500L
+        private val NUMBER_FIELDS = listOf(MainField.ROWS, MainField.COLUMNS, MainField.MARGIN, MainField.X, MainField.Y)
 
         private val pendingIncomingFiles = HashSet<String>()
         private var incomingSequence = 0L
@@ -260,14 +269,7 @@ class MainActivity : AppCompatActivity() {
 
     private var pendingSaveNamedPath: String? = null
     private var pendingSaveNamedDisplayName: String? = null
-    private var isLoadingSettingsProfile = false
-    private var regenRequestedDuringProfileLoad = false
-    private var nbColumnsValid = true
-    private var nbRowsValid = true
-    private var marginValid = true
-    private var sigXValid = true
-    private var sigYValid = true
-    private var suppressSigPosSwap = false
+    private lateinit var fileNameField: TextInputEditText
     private var currentSigFile: File? = null
     private var selectedSigIndex = -1
     private var fastScroller: AlwaysVisibleFastScroller? = null
@@ -292,7 +294,6 @@ class MainActivity : AppCompatActivity() {
     private var thumbnailLabelPressed = false
     private var hasWindowFocusFlag: Boolean = true
     private var pendingRvUpdate: Boolean = false
-    private var suppressNup: Boolean = true
     private var lastBuiltNupConfig: NupConfig? = null
     private var isUiBlockedByProgress: Boolean = false
     private var lastNightMask: Int = -1
@@ -342,6 +343,99 @@ class MainActivity : AppCompatActivity() {
     private val pendingIncomingIntents = ArrayDeque<Intent>()
     private val pendingIncomingIntentRetry = Runnable { processPendingIncomingIntents() }
     private val workspaceFilesCheck = Runnable { checkWorkspaceFiles() }
+
+    private val screenSettings: MainScreenSettings = object : MainScreenSettings {
+        override fun <T> locked(block: (SettingsStore) -> T): T = synchronized(prefsBackupLock) { block(settings) }
+    }
+
+    private val screenProfiles: MainScreenProfiles = object : MainScreenProfiles {
+        override suspend fun loadEditor() {
+            EditorProfiles.of(this@MainActivity).loadProfile()
+        }
+
+        override suspend fun read(profile: SettingsProfile): MainValues =
+            EditorProfiles.of(this@MainActivity).readProfiles {
+                localizeDefaultFileNameTemplatesInPrefs()
+                val templates = fileNameTemplates()
+                synchronized(prefsBackupLock) {
+                    MainSettings.readProfile(settings, profile, templates)
+                }
+            }
+
+        override suspend fun save(values: Map<String, EditorTransfer.Value>) {
+            EditorProfiles.of(this@MainActivity).saveProfile(values)
+        }
+    }
+
+    private val screenShell: MainScreenShell = object : MainScreenShell {
+        override val templates: FileNameTemplates
+            get() = fileNameTemplates()
+
+        override val hasWorkFile: Boolean
+            get() = hasNupTemp()
+
+        override suspend fun awaitFree() {
+            val runner = PdfOperations.runner(this@MainActivity)
+            while (true) {
+                runner.state.first { it is PdfOperationState.Idle }
+                if (!isUiBlockedByProgress) return
+                delay(PENDING_INTENT_RETRY_MS.milliseconds)
+            }
+        }
+
+        override fun show(texts: List<MainField>) = showFields(texts)
+
+        override fun showSwitches() = showFieldSwitches()
+
+        override fun refresh(field: MainField) {
+            if (field == MainField.NAME) showFieldError(fileNameField, screen.fields.error(field)) else showFieldChecks()
+        }
+
+        override fun clearFocus(fields: List<MainField>) {
+            for (field in fields) fieldView(field).clearFocus()
+        }
+
+        override fun tell(message: MainScreenMessage) {
+            when (message) {
+                MainScreenMessage.ProfileSaved ->
+                    Toast.makeText(this@MainActivity, getString(R.string.settings_saved), Toast.LENGTH_SHORT).show()
+                is MainScreenMessage.ProfileSaveFailed ->
+                    Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_save_failed, message.reason), Toast.LENGTH_LONG).show()
+                is MainScreenMessage.ProfileLoadFailed ->
+                    Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_load_failed, message.reason), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private val screenPages: MainScreenPages = object : MainScreenPages {
+        override val built: NupConfig?
+            get() = lastBuiltNupConfig
+
+        override var defaultPosition: Int
+            get() = this@MainActivity.defaultPosition
+            set(value) {
+                this@MainActivity.defaultPosition = value
+            }
+
+        override var cropAllPages: Boolean
+            get() = this@MainActivity.cropAllPages
+            set(value) {
+                this@MainActivity.cropAllPages = value
+            }
+
+        override val positions: IntArray
+            get() = sourcePosition
+
+        override fun resetPositions(position: Int) {
+            this@MainActivity.defaultPosition = position
+            sourcePosition.fill(position)
+            updateButtonsState()
+        }
+
+        override fun rebuild(profilePosition: Int?): Boolean = regenerateNupAsyncAndReloadThumbnails(profilePosition)
+    }
+
+    private val screen: MainScreenState = MainScreenState(lifecycleScope, screenSettings, screenProfiles, screenShell, screenPages)
 
     private val savePrefsLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK && result.data?.data != null) {
@@ -395,17 +489,7 @@ class MainActivity : AppCompatActivity() {
                         settings.text(MainSettings.LAST_LOADED_PROFILE) ?: ""
                     }
 
-                    when (profile) {
-                        SettingsProfile.ONE.id -> {
-                            findViewById<Button>(R.id.load_reeprofile1_pages)?.performClick()
-                        }
-                        SettingsProfile.TWO.id -> {
-                            findViewById<Button>(R.id.load_reeprofile2_pages)?.performClick()
-                        }
-                        else -> {
-
-                        }
-                    }
+                    SettingsProfile.of(profile)?.let(screen.fields::loadProfile)
 
                     invalidateOptionsMenu()
                 }
@@ -577,6 +661,7 @@ class MainActivity : AppCompatActivity() {
 
         signaturePosX = findViewById(R.id.signature_position_x)
         signaturePosY = findViewById(R.id.signature_position_y)
+        fileNameField = findViewById(R.id.file_name)
 
         labelTooltip.attach(
             listOf(
@@ -593,33 +678,28 @@ class MainActivity : AppCompatActivity() {
 
         val addTimeBtn: ImageButton = findViewById(R.id.add_time)
 
-        numberOfRows.filters    = arrayOf(InputFilter.LengthFilter(3), numberRangeFilterNoOp(1..100))
-        numberOfColumns.filters = arrayOf(InputFilter.LengthFilter(3), numberRangeFilterNoOp(1..100))
-        margin.filters          = arrayOf(InputFilter.LengthFilter(3), numberRangeFilterNoOp(0..100))
+        setupNumberField(numberOfRows, MainField.ROWS)
+        setupNumberField(numberOfColumns, MainField.COLUMNS)
+        setupNumberField(margin, MainField.MARGIN)
+        setupNumberField(signaturePosX, MainField.X)
+        setupNumberField(signaturePosY, MainField.Y)
+        setupField(fileNameField, MainField.NAME)
 
-        landscape.setOnCheckedChangeListener { _, checked ->
-            if (!suppressSigPosSwap) swapSignaturePositionFields(checked)
-            updateSignatureInputFilters()
-            maybeRegenerateNupOnSettingChange(isLandscape = checked)
-        }
-
-        drawFrameSwitch.setOnCheckedChangeListener { _, _ ->
-            maybeRegenerateNupOnSettingChange()
-        }
-
-        scaleSwitch.onPositionChanged = {
-            maybeRegenerateNupOnSettingChange()
-        }
-
-        setupRegenerateOnBlur(numberOfRows)
-        setupRegenerateOnBlur(numberOfColumns)
-        setupRegenerateOnBlur(margin)
+        landscape.setOnCheckedChangeListener { _, checked -> screen.fields.onLandscape(checked) }
+        drawFrameSwitch.setOnCheckedChangeListener { _, checked -> screen.fields.onFrame(checked) }
+        scaleSwitch.onPositionChanged = { screen.fields.onScale(ScaleMode.at(it)) }
+        passwordOutCb.setOnCheckedChangeListener { _, checked -> screen.fields.onPassword(checked) }
 
         viewModel = ViewModelProvider(this)[PageItemsViewModel::class.java]
         val pageItems = viewModel.pageItems
 
         localizeDefaultFileNameTemplatesInPrefs()
-        loadSettings()
+        setupEnterClosesEditTextAndHidesKeyboard(numberOfRows)
+        setupEnterClosesEditTextAndHidesKeyboard(numberOfColumns)
+        setupEnterClosesEditTextAndHidesKeyboard(margin)
+        setupEnterClosesEditTextAndHidesKeyboard(signaturePosX)
+        setupEnterClosesEditTextAndHidesKeyboard(signaturePosY)
+        screen.fields.loadCurrent()
 
         timeStamp = System.currentTimeMillis().toString()
 
@@ -692,7 +772,7 @@ class MainActivity : AppCompatActivity() {
             positionIconFor = { pos -> positionIcon(positionsOfNupIndices(listOf(pos))) },
             cropListener = { pos -> openPageCropper(pos) },
             isCroppedAt = { pos -> isNupGroupCropped(pos) },
-            isLandscape = { landscape.isChecked },
+            isLandscape = { screen.fields.landscape },
             clickListener = { position -> openNupPdf(position) },
             selectionChanged = { _, _ -> updateButtonsState() },
             labelViewsCreated = labelTooltip::attach
@@ -838,12 +918,6 @@ class MainActivity : AppCompatActivity() {
             }
         }).attachToRecyclerView(rvThumbnails)
 
-        numberOfColumns.addTextChangedListener(SimpleTextWatcher { validateInputs() })
-        numberOfRows.addTextChangedListener(SimpleTextWatcher { validateInputs() })
-        margin.addTextChangedListener(SimpleTextWatcher { validateInputs() })
-        signaturePosX.addTextChangedListener(SimpleTextWatcher { validateInputs() })
-        signaturePosY.addTextChangedListener(SimpleTextWatcher { validateInputs() })
-
         emptyPage.setOnClickListener { addEmptyPageToSource() }
         selectPdf.setOnClickListener { launchSelectPdf() }
         printPdf.setOnClickListener { printNupPdf() }
@@ -855,35 +929,13 @@ class MainActivity : AppCompatActivity() {
 
         val saveReeProfile1Pages: Button = findViewById(R.id.save_reeprofile1_pages)
         val saveReeProfile2Pages: Button = findViewById(R.id.save_reeprofile2_pages)
-        saveReeProfile1Pages.setOnClickListener {
-            saveSettings(SettingsProfile.ONE)
-            numberOfRows.clearFocus()
-            numberOfColumns.clearFocus()
-            margin.clearFocus()
-            signaturePosX.clearFocus()
-            signaturePosY.clearFocus()
-            if (nupConfigChanged()) maybeRegenerateNupOnSettingChange()
-        }
-        saveReeProfile2Pages.setOnClickListener {
-            saveSettings(SettingsProfile.TWO)
-            numberOfRows.clearFocus()
-            numberOfColumns.clearFocus()
-            margin.clearFocus()
-            signaturePosX.clearFocus()
-            signaturePosY.clearFocus()
-            if (nupConfigChanged()) maybeRegenerateNupOnSettingChange()
-        }
+        saveReeProfile1Pages.setOnClickListener { screen.fields.saveProfile(SettingsProfile.ONE) }
+        saveReeProfile2Pages.setOnClickListener { screen.fields.saveProfile(SettingsProfile.TWO) }
 
         val reeProfile1Pages: Button = findViewById(R.id.load_reeprofile1_pages)
         val reeProfile2Pages: Button = findViewById(R.id.load_reeprofile2_pages)
-        reeProfile1Pages.setOnClickListener {
-            loadSettings(SettingsProfile.ONE)
-            maybeRegenerateNupOnSettingChange()
-        }
-        reeProfile2Pages.setOnClickListener {
-            loadSettings(SettingsProfile.TWO)
-            maybeRegenerateNupOnSettingChange()
-        }
+        reeProfile1Pages.setOnClickListener { screen.fields.loadProfile(SettingsProfile.ONE) }
+        reeProfile2Pages.setOnClickListener { screen.fields.loadProfile(SettingsProfile.TWO) }
 
         val intent = intent
         val launchedFromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
@@ -1454,6 +1506,7 @@ class MainActivity : AppCompatActivity() {
             binding.overlayProgressDialogUpdateUi.isVisible ||
             binding.overlayDialogPassword.isVisible ||
             activeJobs.any { it.isActive } ||
+            screen.isBusy ||
             PdfOperationScreen.isPending(PdfOperations.runner(this).state.value)
 
     private fun checkWorkspaceFiles() {
@@ -1482,7 +1535,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun readyForWorkspaceCheck(): Boolean {
         if (isFinishing || isDestroyed || viewModel.pageItems.isEmpty()) return false
-        if (isBusyForIncomingIntent() || isNupRebuilding || isLoadingSettingsProfile) {
+        if (isBusyForIncomingIntent() || isNupRebuilding) {
             binding.root.postDelayed(workspaceFilesCheck, PENDING_INTENT_RETRY_MS)
             return false
         }
@@ -1807,10 +1860,9 @@ class MainActivity : AppCompatActivity() {
     override fun onRestoreInstanceState(savedInstanceState: Bundle) {
         super.onRestoreInstanceState(savedInstanceState)
 
-        val fileNameEt: EditText = findViewById(R.id.file_name)
-        val restored = fileNameEt.text?.toString().orEmpty()
+        val restored = fileNameField.text?.toString().orEmpty()
         val localized = MainSettings.localizedTemplate(restored, defaultFileNameTemplatesOfAllLanguages(), fileNameTemplates())
-        if (localized != restored) fileNameEt.setText(localized)
+        if (localized != restored) fileNameField.setText(localized)
 
         window?.decorView?.post {
             try {
@@ -1819,18 +1871,54 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun numberRangeFilterNoOp(range: IntRange) = InputFilter { src, start, end, dest, dStart, dEnd ->
-        val newText = dest.take(dStart).toString() + src.subSequence(start, end) + dest.drop(dEnd).toString()
-        if (newText.isEmpty()) return@InputFilter null
-        val v = newText.toIntOrNull()
-        if (v != null && v in range) null else dest.subSequence(dStart, dEnd)
+    private fun setupNumberField(et: EditText, field: MainField) {
+        et.filters = arrayOf(InputFilter { source, start, end, dest, dStart, dEnd ->
+            when (val edit = MainFields.typed(field, dest, dStart, dEnd, source.subSequence(start, end))) {
+                FieldEdit.Kept -> null
+                is FieldEdit.Cut -> source.subSequence(start, start + edit.length)
+                FieldEdit.Refused -> dest.subSequence(dStart, dEnd)
+            }
+        })
+        et.doAfterTextChanged { text ->
+            val zeros = text?.let { MainFields.leadingZeros(field, it) } ?: 0
+            if (zeros > 0) text?.delete(0, zeros)
+        }
+        setupField(et, field)
     }
 
-    private fun updateSignatureInputFilters() {
-        signaturePosX.filters = arrayOf(InputFilter.LengthFilter(3))
-        signaturePosY.filters = arrayOf(InputFilter.LengthFilter(3))
+    private fun setupField(et: EditText, field: MainField) {
+        et.doAfterTextChanged { screen.fields.onText(field, it?.toString().orEmpty()) }
+        et.setOnFocusChangeListener { _, hasFocus -> screen.fields.onFocus(field, hasFocus) }
+    }
 
-        validateInputs()
+    private fun fieldView(field: MainField): EditText = when (field) {
+        MainField.ROWS -> numberOfRows
+        MainField.COLUMNS -> numberOfColumns
+        MainField.MARGIN -> margin
+        MainField.X -> signaturePosX
+        MainField.Y -> signaturePosY
+        MainField.NAME -> fileNameField
+    }
+
+    private fun showFields(texts: List<MainField>) {
+        val fields = screen.fields
+        for (field in texts) fieldView(field).setText(fields.text(field))
+        showFieldChecks()
+    }
+
+    private fun showFieldSwitches() {
+        val fields = screen.fields
+        landscape.isChecked = fields.landscape
+        drawFrameSwitch.isChecked = fields.frame
+        scaleSwitch.position = fields.scale.ordinal
+        passwordOutCb.isChecked = fields.password
+    }
+
+    private fun showFieldChecks() {
+        val fields = screen.fields
+        for (field in NUMBER_FIELDS) showFieldError(fieldView(field), fields.error(field))
+        fileNameField.hint = fields.hint
+        updateButtonsState()
     }
 
     private fun fileNameTemplates(): FileNameTemplates =
@@ -1843,29 +1931,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun storeSettings(values: Map<String, EditorTransfer.Value>) {
         synchronized(prefsBackupLock) { settings.write(values) }
-    }
-
-    private fun storedSignaturePosition(isLand: Boolean): Pair<String, String> {
-        val (x, y) = MainSettings.signaturePosition(isLand)
-        return storedSetting(x) to storedSetting(y)
-    }
-
-    private fun currentSignaturePosition(isLand: Boolean): Pair<String, String> =
-        if (isLand == landscape.isChecked) {
-            signaturePosX.text.toString() to signaturePosY.text.toString()
-        } else {
-            storedSignaturePosition(isLand)
-        }
-
-    private fun swapSignaturePositionFields(isLand: Boolean) {
-        val (shownX, shownY) = MainSettings.signaturePosition(!isLand)
-        val shown = MainValues()
-        shown[shownX] = signaturePosX.text.toString()
-        shown[shownY] = signaturePosY.text.toString()
-        storeSettings(MainSettings.currentValues(shown))
-        val (x, y) = storedSignaturePosition(isLand)
-        signaturePosX.setText(x)
-        signaturePosY.setText(y)
     }
 
     private fun showMaxCoordinatesAlert(maxXi: Int, maxYi: Int, imageTooLarge: Boolean) {
@@ -2230,7 +2295,7 @@ class MainActivity : AppCompatActivity() {
                                             return@launch
                                         }
 
-                                        val isLand = landscape.isChecked
+                                        val isLand = screen.fields.landscape
                                         val (maxXf, maxYf) = SignatureGeometry.maxPositionMm(
                                             pxW, pxH, refPxForSignatureDpi(dpiSelectedIndex), isLand
                                         )
@@ -2335,8 +2400,8 @@ class MainActivity : AppCompatActivity() {
 
                 val sigFile = signatureFiles[pos - 4]
 
-                val xStr = signaturePosX.text?.toString()?.trim().orEmpty()
-                val yStr = signaturePosY.text?.toString()?.trim().orEmpty()
+                val xStr = screen.fields.x.trim()
+                val yStr = screen.fields.y.trim()
                 val inputXmm = if (xStr.isEmpty()) 0f else xStr.toFloatOrNull()
                 val inputYmm = if (yStr.isEmpty()) 0f else yStr.toFloatOrNull()
 
@@ -2356,16 +2421,6 @@ class MainActivity : AppCompatActivity() {
 
                 lifecycleScope.launch(Dispatchers.Main) {
                     if (position >= 4) {
-                        val file = currentSigFile
-                        val (pxW, pxH) = withContext(Dispatchers.IO) {
-                            readImageBounds(file!!.absolutePath)
-                        }
-
-                        if (pxW > 0 && pxH > 0) {
-                            signaturePosX.filters = arrayOf(InputFilter.LengthFilter(3))
-                            signaturePosY.filters = arrayOf(InputFilter.LengthFilter(3))
-                        }
-
                         btnOk.isEnabled = true
 
                         (listView.adapter as? BaseAdapter)?.notifyDataSetChanged()
@@ -2412,7 +2467,7 @@ class MainActivity : AppCompatActivity() {
                 return@launch
             }
 
-            val isLand = landscape.isChecked
+            val isLand = screen.fields.landscape
             val (maxXf, maxYf) = SignatureGeometry.maxPositionMm(
                 pxW, pxH, refPxForSignatureDpi(dpiIndex), isLand
             )
@@ -2421,9 +2476,6 @@ class MainActivity : AppCompatActivity() {
 
             if (inputXmm !in 0f..maxXf || inputYmm !in 0f..maxYf) {
                 currentSigFile = null
-
-                signaturePosX.filters = arrayOf(InputFilter.LengthFilter(3))
-                signaturePosY.filters = arrayOf(InputFilter.LengthFilter(3))
 
                 overlay.visibility = View.GONE
                 overlay.setOnClickListener(null)
@@ -2463,7 +2515,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, getString(R.string.temporary_pdf_not_found), Toast.LENGTH_LONG).show()
             return
         }
-        val isLand = landscape.isChecked
+        val isLand = screen.fields.landscape
         val refPx = refPxForSignatureDpi(dpiIndex)
         val (signatureWidthMm, signatureHeightMm) = SignatureGeometry.signatureSizeMm(pxW, pxH, refPx, isLand)
         val (maxXmm, maxYmm) = SignatureGeometry.maxPositionMm(pxW, pxH, refPx, isLand)
@@ -2479,8 +2531,8 @@ class MainActivity : AppCompatActivity() {
                 .putExtra(SignaturePlacer.EXTRA_SIGNATURE_HEIGHT_MM, signatureHeightMm)
                 .putExtra(SignaturePlacer.EXTRA_MAX_X_MM, floor(maxXmm))
                 .putExtra(SignaturePlacer.EXTRA_MAX_Y_MM, floor(maxYmm))
-                .putExtra(SignaturePlacer.EXTRA_START_X_MM, signaturePosX.text?.toString()?.trim()?.toFloatOrNull() ?: 0f)
-                .putExtra(SignaturePlacer.EXTRA_START_Y_MM, signaturePosY.text?.toString()?.trim()?.toFloatOrNull() ?: 0f)
+                .putExtra(SignaturePlacer.EXTRA_START_X_MM, screen.fields.x.trim().toFloatOrNull() ?: 0f)
+                .putExtra(SignaturePlacer.EXTRA_START_Y_MM, screen.fields.y.trim().toFloatOrNull() ?: 0f)
                 .putExtra(SignaturePlacer.EXTRA_DPI_INDEX, dpiIndex)
                 .putExtra(SignaturePlacer.EXTRA_SCAN_EFFECT, applyScanEffect)
                 .putExtra(SignaturePlacer.EXTRA_GRAYSCALE, applyGrayscalePage)
@@ -2660,7 +2712,7 @@ class MainActivity : AppCompatActivity() {
         }.getOrDefault(false)
 
         if (!longOpRunning) {
-            saveCurrentSettings()
+            screen.fields.storeCurrent()
         }
 
         if (pendingCacheCleanupAfterExternalReturn) {
@@ -2726,7 +2778,7 @@ class MainActivity : AppCompatActivity() {
         }.onFailure {
         }
 
-        saveCurrentSettings()
+        screen.fields.storeCurrent()
         (findViewById<RecyclerView>(R.id.rv_thumbnails).adapter as? ThumbnailAdapter)?.close()
         handoverId?.let { PdfOperations.runner(this).abandon(it) }
         if (isFinishing && !isChangingConfigurations && session == sessions.get()) {
@@ -2748,178 +2800,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun shownSettings(bothOrientations: Boolean): MainValues {
-        val fileNameEt: EditText = findViewById(R.id.file_name)
-        val mode = scaleMode()
-        val values = MainValues()
-        values[MainSettings.ROWS] = numberOfRows.text.toString()
-        values[MainSettings.COLUMNS] = numberOfColumns.text.toString()
-        values[MainSettings.MARGIN] = margin.text.toString()
-        values[MainSettings.PORTRAIT] = !landscape.isChecked
-        values[MainSettings.DRAW_FRAME] = drawFrameSwitch.isChecked
-        for (isLand in if (bothOrientations) listOf(false, true) else listOf(landscape.isChecked)) {
-            val (x, y) = MainSettings.signaturePosition(isLand)
-            val (shownX, shownY) = currentSignaturePosition(isLand)
-            values[x] = shownX
-            values[y] = shownY
-        }
-        values[MainSettings.SCALE] = mode.scale
-        values[MainSettings.FIT] = mode.fit
-        values[MainSettings.POSITION] = defaultPosition
-        values[MainSettings.CROP] = cropAllPages
-        values[MainSettings.PASSWORD_OUT] = passwordOutCb.isChecked
-        values[MainSettings.FILE_NAME_TEMPLATE] = fileNameEt.text?.toString() ?: ""
-        return values
-    }
-
-    private fun showSettings(values: MainValues) {
-        numberOfRows.setText(values[MainSettings.ROWS])
-        numberOfColumns.setText(values[MainSettings.COLUMNS])
-        margin.setText(values[MainSettings.MARGIN])
-        val isPortrait = values[MainSettings.PORTRAIT]
-        suppressSigPosSwap = true
-        landscape.isChecked = !isPortrait
-        suppressSigPosSwap = false
-        drawFrameSwitch.isChecked = values[MainSettings.DRAW_FRAME]
-        val (x, y) = MainSettings.signaturePosition(!isPortrait)
-        signaturePosX.setText(values[x])
-        signaturePosY.setText(values[y])
-    }
-
-    private fun saveSettings(profile: SettingsProfile) {
-        val shown = shownSettings(bothOrientations = true)
-        val templates = fileNameTemplates()
-
-        val profileValues = synchronized(prefsBackupLock) {
-            val stored = MainSettings.readCurrent(settings, templates)
-            settings.write(MainSettings.currentValues(shown))
-            shown.take(stored, MainSettings.SIGNATURE_DIALOG)
-            MainSettings.profileValues(profile, shown)
-        }
-        lifecycleScope.launch {
-            try {
-                withContext(NonCancellable) { EditorProfiles.of(this@MainActivity).saveProfile(profileValues) }
-                Toast.makeText(this@MainActivity, getString(R.string.settings_saved), Toast.LENGTH_SHORT).show()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_save_failed, e.message), Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
-    private fun saveCurrentSettings() {
-        storeSettings(MainSettings.currentValues(shownSettings(bothOrientations = false)))
-    }
-
-    private fun loadSettings() {
-        val templates = fileNameTemplates()
-        val stored = synchronized(prefsBackupLock) {
-            MainSettings.readCurrent(settings, templates).also {
-                defaultPosition = validPosition(it[MainSettings.POSITION])
-                cropAllPages = it[MainSettings.CROP]
-            }
-        }
-
-        showSettings(stored)
-        passwordOutCb.isChecked = stored[MainSettings.PASSWORD_OUT]
-        setScaleMode(stored[MainSettings.SCALE], stored[MainSettings.FIT])
-
-        setupEnterClosesEditTextAndHidesKeyboard(numberOfRows)
-        setupEnterClosesEditTextAndHidesKeyboard(numberOfColumns)
-        setupEnterClosesEditTextAndHidesKeyboard(margin)
-        setupEnterClosesEditTextAndHidesKeyboard(signaturePosX)
-        setupEnterClosesEditTextAndHidesKeyboard(signaturePosY)
-
-        val fileNameEt: EditText = findViewById(R.id.file_name)
-        fileNameEt.setText(stored[MainSettings.FILE_NAME_TEMPLATE])
-
-        if (fileNameEt.getTag(R.id.file_name) != true) {
-            fileNameEt.addTextChangedListener(SimpleTextWatcher {
-                val sNow = fileNameEt.text?.toString()?.trim().orEmpty()
-                validateIntField(
-                    fileNameEt,
-                    getString(R.string.file_name_optional),
-                    isValid = sNow.isNotBlank()
-                )
-            })
-            fileNameEt.setTag(R.id.file_name, true)
-        }
-        val sInit = fileNameEt.text?.toString()?.trim().orEmpty()
-        validateIntField(
-            fileNameEt,
-            getString(R.string.file_name_optional),
-            isValid = sInit.isNotBlank()
-        )
-
-        updateFileNameHintBasedOnRowsCols()
-        validateInputs()
-    }
-
-    private fun loadSettings(profile: SettingsProfile) {
-        isLoadingSettingsProfile = true
-        regenRequestedDuringProfileLoad = false
-
-        lifecycleScope.launch {
-            val profiles = EditorProfiles.of(this@MainActivity)
-            val editorError = try {
-                profiles.loadProfile()
-                null
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                e
-            }
-            val data = profiles.readProfiles {
-                localizeDefaultFileNameTemplatesInPrefs()
-                val templates = fileNameTemplates()
-                synchronized(prefsBackupLock) {
-                    MainSettings.readProfile(settings, profile, templates)
-                }
-            }
-
-            showSettings(data)
-            setScaleMode(data[MainSettings.SCALE], data[MainSettings.FIT])
-            val profilePosition = validPosition(data[MainSettings.POSITION])
-            cropAllPages = data[MainSettings.CROP]
-            passwordOutCb.isChecked = data[MainSettings.PASSWORD_OUT]
-
-            val fileNameEt: EditText = findViewById(R.id.file_name)
-            fileNameEt.setText(data[MainSettings.FILE_NAME_TEMPLATE])
-
-            data[MainSettings.FILE_NAME_TEMPLATE] = fileNameEt.text?.toString() ?: ""
-            storeSettings(MainSettings.afterProfileLoad(profile, data))
-
-            updateFileNameHintBasedOnRowsCols()
-            validateInputs()
-            editorError?.let {
-                Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_load_failed, it.message), Toast.LENGTH_LONG).show()
-            }
-
-            isLoadingSettingsProfile = false
-
-            var positionsGoWithRebuild = false
-            if (regenRequestedDuringProfileLoad && hasNupTemp()) {
-                regenRequestedDuringProfileLoad = false
-                val rebuildNeeded = ProfileLoadRebuild.isNeeded(
-                    built = lastBuiltNupConfig,
-                    loaded = currentNupConfigFromInputs(),
-                    positions = sourcePosition,
-                    oldDefaultPosition = defaultPosition,
-                    newDefaultPosition = profilePosition
-                )
-                if (rebuildNeeded) {
-                    positionsGoWithRebuild = regenerateNupAsyncAndReloadThumbnails(profilePosition = profilePosition)
-                }
-            }
-            if (!positionsGoWithRebuild) {
-                defaultPosition = profilePosition
-                sourcePosition.fill(defaultPosition)
-                updateButtonsState()
-            }
-        }
-    }
-
     private fun defaultFileNameTemplatesOfAllLanguages(): List<FileNameTemplates> =
         listOf(Locale.ENGLISH, Locale.forLanguageTag("hu")).map { locale ->
             val localized = createConfigurationContext(Configuration(resources.configuration).apply { setLocale(locale) })
@@ -2935,141 +2815,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateFileNameHintBasedOnRowsCols() {
-        val rowsStr = numberOfRows.text?.toString()?.trim().orEmpty()
-        val colsStr = numberOfColumns.text?.toString()?.trim().orEmpty()
-
-        val rows = rowsStr.toIntOrNull()
-        val cols = colsStr.toIntOrNull()
-
-        val isRowsEmpty = rowsStr.isEmpty()
-        val isColsEmpty = colsStr.isEmpty()
-
-        val isReeProfile1 =
-            (isRowsEmpty && isColsEmpty) ||
-                    (isRowsEmpty && cols == 1) ||
-                    (rows == 1 && isColsEmpty) ||
-                    (rows == 1 && cols == 1)
-
-        val fileNameEt: EditText = findViewById(R.id.file_name)
-        val hintRes = if (isReeProfile1) R.string.default_tmpl_reeprofile1 else R.string.default_tmpl_reeprofile2
-        fileNameEt.hint = getString(hintRes)
-    }
-
-    private fun validateInputs() {
-        nbColumnsValid = validateIntField(numberOfColumns, 1, getString(R.string.enter_value_1_100))
-        nbRowsValid    = validateIntField(numberOfRows,    1, getString(R.string.enter_value_1_100))
-        marginValid    = validateIntField(margin,          0, getString(R.string.enter_value_0_100))
-        val isPortrait = !landscape.isChecked
-        val maxX = if (isPortrait) 210 else 297
-        val maxY = if (isPortrait) 297 else 210
-        sigXValid = checkUpToMax(signaturePosX.text.toString(), maxX)
-        sigYValid = checkUpToMax(signaturePosY.text.toString(), maxY)
-
-        validateIntFieldX(signaturePosX, isPortrait)
-        validateIntFieldY(signaturePosY, isPortrait)
-
-        updateFileNameHintBasedOnRowsCols()
-        updateButtonsState()
-    }
-
-    private fun checkUpToMax(s: String, max: Int): Boolean {
-        return try { val v = s.toInt(); v in 0..max } catch (_: Exception) { false }
-    }
-
-    private fun buildErrorTextFromDimen(et: EditText, msg: String, dimenRes: Int): CharSequence {
-        val sizePx = et.resources.getDimensionPixelSize(dimenRes)
-        return SpannableString(msg).apply {
-            setSpan(AbsoluteSizeSpan(sizePx), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-    }
-
-    private fun validateIntField(
-        et: EditText,
-        min: Int,
-        errorMsg: String,
-        max: Int = 100
-    ): Boolean {
-        val s = et.text.toString()
-        val ok = s.isNotEmpty() && (s.toIntOrNull()?.let { it in min..max } == true)
-
-        et.error = if (ok) {
-            null
-        } else {
-            val sizePx = et.resources.getDimensionPixelSize(R.dimen.dp_14)
-            SpannableString(errorMsg).apply {
-                setSpan(
-                    AbsoluteSizeSpan(sizePx),
-                    0, length,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
+    private fun showFieldError(et: EditText, error: MainFieldError?) {
+        et.error = error?.let {
+            SpannableString(getString(errorText(it))).apply {
+                setSpan(AbsoluteSizeSpan(resources.getDimensionPixelSize(R.dimen.dp_14)), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
-        return ok
     }
 
-    private fun validateIntField(
-        et: EditText,
-        errorMsg: String,
-        isValid: Boolean
-    ): Boolean {
-        et.error = if (isValid) {
-            null
-        } else {
-            val sizePx = et.resources.getDimensionPixelSize(R.dimen.dp_14)
-            SpannableString(errorMsg).apply {
-                setSpan(
-                    AbsoluteSizeSpan(sizePx),
-                    0, length,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
-            }
-        }
-        return isValid
-    }
-
-    private fun validateIntFieldX(
-        et: EditText,
-        isPortrait: Boolean
-    ): Boolean {
-        val emptyMsg = if (isPortrait) {
-            et.context.getString(R.string.enter_value_0_209)
-        } else {
-            et.context.getString(R.string.enter_value_0_296)
-        }
-
-        val s = et.text?.toString()?.trim().orEmpty()
-        val ok = s.isNotEmpty()
-
-        et.error = if (ok) {
-            null
-        } else {
-            buildErrorTextFromDimen(et, emptyMsg, R.dimen.dp_14)
-        }
-
-        return ok
-    }
-
-    private fun validateIntFieldY(
-        et: EditText,
-        isPortrait: Boolean
-    ): Boolean {
-        val emptyMsg = if (isPortrait) {
-            et.context.getString(R.string.enter_value_0_296)
-        } else {
-            et.context.getString(R.string.enter_value_0_209)
-        }
-
-        val s = et.text?.toString()?.trim().orEmpty()
-        val ok = s.isNotEmpty()
-
-        et.error = if (ok) {
-            null
-        } else {
-            buildErrorTextFromDimen(et, emptyMsg, R.dimen.dp_14)
-        }
-
-        return ok
+    private fun errorText(error: MainFieldError): Int = when (error) {
+        MainFieldError.RANGE_1_100 -> R.string.enter_value_1_100
+        MainFieldError.RANGE_0_100 -> R.string.enter_value_0_100
+        MainFieldError.RANGE_0_209 -> R.string.enter_value_0_209
+        MainFieldError.RANGE_0_296 -> R.string.enter_value_0_296
+        MainFieldError.NO_FILE_NAME -> R.string.file_name_optional
     }
 
     private fun updateButtonsState() {
@@ -3252,18 +3011,15 @@ class MainActivity : AppCompatActivity() {
         resetThumbDocKey("cancelLongRunningWorkAndCleanup")
 
         if (restoredNupBackup) {
-            val prevSuppressNup = suppressNup
             runCatching {
-                suppressNup = true
-
-                numberOfRows.setText(saved.rows)
-                numberOfColumns.setText(saved.columns)
-                margin.setText(saved.margin)
-
-                landscape.isChecked = !saved.isPortrait
-
-                drawFrameSwitch.isChecked = saved.drawFrame
-                setScaleMode(saved.scale, saved.fit)
+                screen.fields.restore(
+                    saved.rows,
+                    saved.columns,
+                    saved.margin,
+                    landscape = !saved.isPortrait,
+                    frame = saved.drawFrame,
+                    scale = ScaleMode.of(saved.scale, saved.fit)
+                )
 
                 lastBuiltNupConfig = NupConfig(
                     saved.rows.toIntOrNull() ?: 1,
@@ -3276,10 +3032,6 @@ class MainActivity : AppCompatActivity() {
                 )
 
                 defaultPosition = validPosition(saved.defaultPosition)
-
-                suppressNup = prevSuppressNup
-            }.onFailure {
-                suppressNup = prevSuppressNup
             }
         }
 
@@ -3426,80 +3178,7 @@ class MainActivity : AppCompatActivity() {
         window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    private fun readIntOr(et: EditText, min: Int, def: Int): Int {
-        val v = et.text?.toString()?.trim()?.toIntOrNull()
-        return (v ?: def).coerceIn(min, MAX_INPUT)
-    }
-
-    private fun currentNupConfigFromInputs(isLand: Boolean = landscape.isChecked): NupConfig {
-        val rows     = readIntOr(numberOfRows,    min = 1, def = 1)
-        val cols     = readIntOr(numberOfColumns, min = 1, def = 1)
-        val marginMm = min(readIntOr(margin, min = 0, def = 0), maxMarginMm(rows, cols, isLand))
-        val drawFrame = drawFrameSwitch.isChecked
-        val scaleInd = scaleMode().scale
-        val fitInd = scaleMode().fit
-        return NupConfig(rows, cols, marginMm, isLand, drawFrame, scaleInd, fitInd)
-    }
-
-    private fun scaleMode(): ScaleMode = ScaleMode.at(scaleSwitch.position)
-
-    private fun setScaleMode(scale: Boolean, fit: Boolean) {
-        scaleSwitch.position = ScaleMode.of(scale, fit).ordinal
-    }
-
-    private fun nupConfigChanged(): Boolean {
-        val cur = currentNupConfigFromInputs()
-        val last = lastBuiltNupConfig
-        return last == null || last != cur
-    }
-
-    private fun maybeRegenerateNupOnSettingChange(isLandscape: Boolean = landscape.isChecked) {
-        if (suppressNup) {
-            return
-        }
-
-        if (hasNupTemp()) {
-            if (isLoadingSettingsProfile) {
-                regenRequestedDuringProfileLoad = true
-                return
-            }
-            regenerateNupAsyncAndReloadThumbnails(isLandscape)
-        }
-    }
-
-    private fun setupRegenerateOnBlur(et: EditText) {
-
-        et.setOnFocusChangeListener { _, hasFocus ->if (hasFocus) {
-            et.setTag(et.id, et.text?.toString())
-        } else {
-            if (suppressNup || !hasNupTemp()) {
-                return@setOnFocusChangeListener
-            }
-
-            val valueOnBlur = et.text?.toString()
-
-            val valueOnFocus = et.getTag(et.id) as? String
-
-            val normalizedValueOnFocus = when (et.id) {
-                R.id.number_of_rows, R.id.number_of_columns -> if (valueOnFocus.isNullOrEmpty()) "1" else valueOnFocus
-                R.id.margin -> if (valueOnFocus.isNullOrEmpty()) "0" else valueOnFocus
-                else -> valueOnFocus
-            }
-
-            val normalizedValueOnBlur = when (et.id) {
-                R.id.number_of_rows, R.id.number_of_columns -> if (valueOnBlur.isNullOrEmpty()) "1" else valueOnBlur
-                R.id.margin -> if (valueOnBlur.isNullOrEmpty()) "0" else valueOnBlur
-                else -> valueOnBlur
-            }
-
-            if (normalizedValueOnFocus != normalizedValueOnBlur) {
-                if (nupConfigChanged()) {
-                    regenerateNupAsyncAndReloadThumbnails()
-                }
-            }
-        }
-        }
-    }
+    private fun currentNupConfigFromInputs(): NupConfig = screen.fields.layout()
 
     private fun launchSelectPdf() {
         val i = Intent(Intent.ACTION_GET_CONTENT).apply {
@@ -3555,7 +3234,7 @@ class MainActivity : AppCompatActivity() {
         while (true) {
             runner.state.first { it is PdfOperationState.Idle }
             val started = withStarted {
-                !isUiBlockedByProgress && runner.state.value is PdfOperationState.Idle && startImport(sources)
+                !isUiBlockedByProgress && !screen.isBusy && runner.state.value is PdfOperationState.Idle && startImport(sources)
             }
             if (started) return
             delay(PENDING_INTENT_RETRY_MS.milliseconds)
@@ -4069,12 +3748,7 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun regenerateNupAsyncAndReloadThumbnails(
-        isLandscape: Boolean = landscape.isChecked,
-        profilePosition: Int? = null
-    ): Boolean {
-        if (suppressNup) return false
-
+    private fun regenerateNupAsyncAndReloadThumbnails(profilePosition: Int?): Boolean {
         if (isNupRebuilding) return false
         isNupRebuilding = true
 
@@ -4087,8 +3761,7 @@ class MainActivity : AppCompatActivity() {
             PdfOperationKind.LAYOUT,
             getString(R.string.in_progress_page_layout),
             PdfLayoutChangeOperation.Change.Rebuild(oldPer, resetPositions = profilePosition != null),
-            newDefaultPosition = profilePosition ?: defaultPosition,
-            config = currentNupConfigFromInputs(isLandscape)
+            newDefaultPosition = profilePosition ?: defaultPosition
         )
     }
 
@@ -4968,7 +4641,7 @@ class MainActivity : AppCompatActivity() {
 
         if (kind == PdfOperationKind.SIGN) {
             currentSigFile = null
-            updateSignatureInputFilters()
+            showFieldChecks()
         }
 
         if (kind == PdfOperationKind.DELETE_SELECTED) {
@@ -5078,7 +4751,6 @@ class MainActivity : AppCompatActivity() {
         progressTracker.cancel()
         reloadThumbnailsGeneration++
         isNupRebuilding = false
-        isLoadingSettingsProfile = false
 
         lifecycleScope.launch {
             restoreAfterCancel { kind == PdfOperationKind.LAYOUT }
@@ -5472,7 +5144,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveNupPdf() {
-        if (!passwordOutCb.isChecked) {
+        if (!screen.fields.password) {
             startOutput(PdfOperationKind.SAVE_EXPORT, getString(R.string.in_progress_save), password = null)
             return
         }
@@ -5551,7 +5223,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun shareNupPdf() {
-        if (!passwordOutCb.isChecked) {
+        if (!screen.fields.password) {
             startOutput(PdfOperationKind.SEND, getString(R.string.in_progress_share), password = null)
             return
         }
@@ -5817,19 +5489,17 @@ class MainActivity : AppCompatActivity() {
         val btnOk     = dialogView.findViewById<Button>(R.id.dts_btn_ok)
         val btnCancel = dialogView.findViewById<Button>(R.id.dts_btn_cancel)
 
-        val fileNameEt: EditText = findViewById(R.id.file_name)
-
         btnOk?.setOnClickListener {
             val tokens = buildList {
                 for (i in labels.indices) if (checked[i]) add(options[i].second)
             }
             if (tokens.isNotEmpty()) {
                 val insert = tokens.joinToString(separator = "")
-                val editable = fileNameEt.text ?: Editable.Factory.getInstance().newEditable("")
-                val start = fileNameEt.selectionStart.coerceAtLeast(0).coerceAtMost(editable.length)
+                val editable = fileNameField.text ?: Editable.Factory.getInstance().newEditable("")
+                val start = fileNameField.selectionStart.coerceAtLeast(0).coerceAtMost(editable.length)
                 editable.insert(start, insert)
-                fileNameEt.text = editable
-                fileNameEt.setSelection((start + insert.length).coerceAtMost(editable.length))
+                fileNameField.text = editable
+                fileNameField.setSelection((start + insert.length).coerceAtMost(editable.length))
             }
 
             overlay.visibility = View.GONE
@@ -5842,26 +5512,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun buildOutputFileName(): String {
-        val fileNameEt: EditText = findViewById(R.id.file_name)
-        val tmpl = fileNameEt.text?.toString().orEmpty().trim()
-
-        if (tmpl.isNotBlank()) return OutputFileName.replaceTimeTokens(tmpl)
-
-        val rowsStr = numberOfRows.text?.toString()?.trim().orEmpty()
-        val colsStr = numberOfColumns.text?.toString()?.trim().orEmpty()
-        val rows = rowsStr.toIntOrNull() ?: 1
-        val cols = colsStr.toIntOrNull() ?: 1
-        val isReeProfile1ByRowsCols = (rows in 0..1) && (cols in 0..1)
-
-        val defTemplate = if (isReeProfile1ByRowsCols) {
-            getString(R.string.default_tmpl_reeprofile1)
-        } else {
-            getString(R.string.default_tmpl_reeprofile2)
-        }
-
-        return OutputFileName.replaceTimeTokens(defTemplate)
-    }
+    private fun buildOutputFileName(): String = OutputFileName.replaceTimeTokens(screen.fields.outputTemplate())
 
     private fun sharePdfWithViewOptions(uri: Uri) {
         val chooserTitle = getString(R.string.share_pdf_file)
@@ -5928,7 +5579,7 @@ class MainActivity : AppCompatActivity() {
                     refPx = currentSignatureRefPx(),
                     xMm = inputXMM,
                     yMm = inputYMM,
-                    isLandscape = landscape.isChecked,
+                    isLandscape = screen.fields.landscape,
                     scanEffect = applyScanEffect,
                     grayscale = applyGrayscalePage
                 ),
@@ -5955,12 +5606,6 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private class SimpleTextWatcher(private val cb: () -> Unit) : TextWatcher {
-        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-        override fun afterTextChanged(s: Editable?) { cb() }
-    }
-
     private fun attachToolbarTooltips() {
         val toolbar = binding.toolbar
         val children = (0 until toolbar.childCount).map(toolbar::getChildAt)
@@ -5983,7 +5628,7 @@ class MainActivity : AppCompatActivity() {
         resumeProcessingService()
         updateNotificationsMenuItem()
         setThemedBackArrow()
-        suppressNup = false
+        screen.resumed()
         runCatching { snapshotInitialPrefsIfNeeded() }
 
         runCatching {

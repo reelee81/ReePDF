@@ -43,8 +43,9 @@ class TriStateSwitch @JvmOverloads constructor(
     var position: Int
         get() = committed
         set(value) {
-            rising = true
-            commit(value.coerceIn(0, lastPosition), animate = isAttachedToWindow && isLaidOut)
+            val target = value.coerceIn(0, lastPosition)
+            rising = SwitchStep.risingAfter(committed, target, rising)
+            commit(target, animate = isAttachedToWindow && isLaidOut)
         }
 
     private val probe = SwitchMaterial(context)
@@ -214,7 +215,7 @@ class TriStateSwitch @JvmOverloads constructor(
                     dragging = false
                     parent?.requestDisallowInterceptTouchEvent(false)
                     val target = SwitchStep.nearest(offset, lastPosition)
-                    if (target != committed) rising = target > committed
+                    rising = SwitchStep.risingAfter(committed, target, rising)
                     commit(target, animate = true)
                 } else if (!longPressed && abs(event.x - downX) <= touchSlop) {
                     performClick()
