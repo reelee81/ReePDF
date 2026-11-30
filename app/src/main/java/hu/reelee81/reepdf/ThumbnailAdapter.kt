@@ -25,18 +25,19 @@ import androidx.recyclerview.widget.RecyclerView
 import hu.reelee81.reepdf.pdf.MuPdfViewerEngine
 import hu.reelee81.reepdf.pdf.PdfThumbnailScheduler
 import hu.reelee81.reepdf.pdf.PdfViewerDocument
+import hu.reelee81.reepdf.viewer.MainScreenList
 import java.lang.ref.WeakReference
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 class ThumbnailAdapter(
-    private val items: MutableList<PageItem>,
+    private val list: MainScreenList,
+    private val documentPath: String,
     private val deleteListener: (Int) -> Unit,
     private val rotateLeftListener: (Int) -> Unit,
     private val positionListener: (Int) -> Unit,
-    private val positionIconFor: (Int) -> Int,
+    private val positionIcon: (Int) -> Int,
     private val cropListener: (Int) -> Unit,
-    private val isCroppedAt: (Int) -> Boolean,
     private val isLandscape: () -> Boolean,
     private val clickListener: (Int) -> Unit,
     private val selectionChanged: (Int, Boolean) -> Unit,
@@ -79,11 +80,11 @@ class ThumbnailAdapter(
         return ViewHolder(v).also { labelViewsCreated(it.labelViews) }
     }
 
-    override fun getItemCount(): Int = items.size
+    override fun getItemCount(): Int = list.count
 
     override fun getItemId(position: Int): Long {
-        if (position < 0 || position >= items.size) return RecyclerView.NO_ID
-        return ("$docKey|${items[position].pageIndex}").hashCode().toLong()
+        if (position < 0 || position >= list.count) return RecyclerView.NO_ID
+        return ("$docKey|${list.group(position)}").hashCode().toLong()
     }
 
     fun setOnThumbnailFinishedListener(listener: ((String) -> Unit)?) {
@@ -91,8 +92,8 @@ class ThumbnailAdapter(
     }
 
     fun getCacheKeyForPosition(position: Int): String? {
-        if (position < 0 || position >= items.size) return null
-        return "$docKey|${items[position].pageIndex}"
+        if (position < 0 || position >= list.count) return null
+        return "$docKey|${list.group(position)}"
     }
 
     fun isThumbnailCachedByKey(key: String): Boolean {
@@ -168,14 +169,15 @@ class ThumbnailAdapter(
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val safePos = holder.bindingAdapterPosition
-        if (safePos == RecyclerView.NO_POSITION || safePos < 0 || safePos >= items.size) return
-        val item = items[safePos]
+        if (safePos == RecyclerView.NO_POSITION || safePos < 0 || safePos >= list.count) return
+        val cell = list.cell(safePos)
+        val group = cell.group
 
-        holder.tvPageNumber.text = item.pageNumberText
+        holder.tvPageNumber.text = cell.label
         holder.iv.safeSetBitmap(null)
 
-        val wCm = item.widthPts / 72f * 2.54f
-        val hCm = item.heightPts / 72f * 2.54f
+        val wCm = cell.width / 72f * 2.54f
+        val hCm = cell.height / 72f * 2.54f
         holder.tvSize.text = String.format(
             Locale.getDefault(),
             holder.itemView.context.getString(R.string.page_size_cm_by_cm),
@@ -183,42 +185,41 @@ class ThumbnailAdapter(
         )
 
         holder.cbSel.setOnCheckedChangeListener(null)
-        holder.cbSel.isChecked = item.isSelected
+        holder.cbSel.isChecked = group in list.selection
         holder.cbSel.setOnCheckedChangeListener { _, checked ->
             val posNow = holder.bindingAdapterPosition
-            if (posNow != RecyclerView.NO_POSITION && posNow in items.indices) {
-                items[posNow].isSelected = checked
+            if (posNow != RecyclerView.NO_POSITION && posNow in 0 until list.count) {
                 selectionChanged(posNow, checked)
             }
         }
         holder.btnDelete.setOnClickListener {
             val posNow = holder.bindingAdapterPosition
-            if (posNow != RecyclerView.NO_POSITION && posNow in items.indices) {
+            if (posNow != RecyclerView.NO_POSITION && posNow in 0 until list.count) {
                 deleteListener(posNow)
             }
         }
         holder.btnRotateLeft.setOnClickListener {
             val posNow = holder.bindingAdapterPosition
-            if (posNow != RecyclerView.NO_POSITION && posNow in items.indices) {
+            if (posNow != RecyclerView.NO_POSITION && posNow in 0 until list.count) {
                 rotateLeftListener(posNow)
             }
         }
-        holder.btnPosition.setImageResource(positionIconFor(safePos))
+        holder.btnPosition.setImageResource(positionIcon(cell.mark))
         holder.btnPosition.setOnClickListener {
             val posNow = holder.bindingAdapterPosition
-            if (posNow != RecyclerView.NO_POSITION && posNow in items.indices) {
+            if (posNow != RecyclerView.NO_POSITION && posNow in 0 until list.count) {
                 positionListener(posNow)
             }
         }
         holder.btnCrop.setOnClickListener {
             val posNow = holder.bindingAdapterPosition
-            if (posNow != RecyclerView.NO_POSITION && posNow in items.indices) {
+            if (posNow != RecyclerView.NO_POSITION && posNow in 0 until list.count) {
                 cropListener(posNow)
             }
         }
         holder.itemView.setOnClickListener {
             val posNow = holder.bindingAdapterPosition
-            if (posNow != RecyclerView.NO_POSITION && posNow in items.indices) {
+            if (posNow != RecyclerView.NO_POSITION && posNow in 0 until list.count) {
                 clickListener(posNow)
             }
         }
@@ -240,7 +241,7 @@ class ThumbnailAdapter(
                 ImageViewCompat.setImageTintList(holder.btnDelete, csl)
                 ImageViewCompat.setImageTintList(holder.btnRotateLeft, csl)
                 ImageViewCompat.setImageTintList(holder.btnPosition, csl)
-                ImageViewCompat.setImageTintList(holder.btnCrop, croppedTint(ctx, csl, isCroppedAt(safePos)))
+                ImageViewCompat.setImageTintList(holder.btnCrop, croppedTint(ctx, csl, cell.cropped))
             } else {
                 val cbCsl  = AppCompatResources.getColorStateList(ctx, R.color.ic_checkbox_page_color)
                 val delCsl = AppCompatResources.getColorStateList(ctx, R.color.ic_delete_rotate_position_page_crop_color)
@@ -255,13 +256,12 @@ class ThumbnailAdapter(
                 if (rotCsl != null) {
                     ImageViewCompat.setImageTintList(holder.btnRotateLeft, rotCsl)
                     ImageViewCompat.setImageTintList(holder.btnPosition, rotCsl)
-                    ImageViewCompat.setImageTintList(holder.btnCrop, croppedTint(ctx, rotCsl, isCroppedAt(safePos)))
+                    ImageViewCompat.setImageTintList(holder.btnCrop, croppedTint(ctx, rotCsl, cell.cropped))
                 }
             }
         }
 
-        val filePath = item.filePath ?: return
-        val key = "$docKey|${item.pageIndex}"
+        val key = "$docKey|$group"
         holder.iv.tag = key
 
         val pending = scheduler.isPending(key)
@@ -279,7 +279,7 @@ class ThumbnailAdapter(
             return
         }
 
-        request(key, filePath, item.pageIndex, holder.iv.resources.displayMetrics.density)
+        request(key, documentPath, group, holder.iv.resources.displayMetrics.density)
     }
 
     override fun onViewRecycled(holder: ViewHolder) {
@@ -306,22 +306,6 @@ class ThumbnailAdapter(
     fun close() {
         prefetchPaused = true
         scheduler.shutdown()
-    }
-
-    fun clearAllSelections() {
-        val changed = mutableSetOf<Int>()
-        items.forEachIndexed { idx, it ->
-            if (it.isSelected) { it.isSelected = false; changed.add(idx) }
-        }
-        notifySelectionChanged(changed)
-    }
-
-    fun selectAll() {
-        val changed = mutableSetOf<Int>()
-        items.forEachIndexed { idx, it ->
-            if (!it.isSelected) { it.isSelected = true; changed.add(idx) }
-        }
-        notifySelectionChanged(changed)
     }
 
     fun notifySelectionChanged(indices: Set<Int>) {
@@ -354,23 +338,21 @@ class ThumbnailAdapter(
         val allowedEnd = (end + extraPad).coerceAtMost(itemCount - 1)
         val allowedKeys = HashSet<String>()
         for (i in allowedStart..allowedEnd) {
-            val it = items.getOrNull(i) ?: continue
-            allowedKeys += "$docKey|${it.pageIndex}"
+            allowedKeys += "$docKey|${list.group(i)}"
         }
 
         scheduler.retainOnly(allowedKeys)
-        scheduler.focus((start..end).mapNotNull { i -> items.getOrNull(i)?.let { "$docKey|${it.pageIndex}" } })
+        scheduler.focus((start..end).map { i -> "$docKey|${list.group(i)}" })
 
         val density = context.resources.displayMetrics.density
         for (i in start..end) {
             if (prefetchPaused) break
-            val it = items.getOrNull(i) ?: continue
-            val fp = it.filePath ?: continue
-            val key = "$docKey|${it.pageIndex}"
+            val group = list.group(i)
+            val key = "$docKey|$group"
             if (scheduler.isPending(key) || scheduler.hasFailed(key)) continue
             val inCache = cache.get(key)?.takeIf { b -> !b.isRecycled } != null
             if (inCache) continue
-            request(key, fp, it.pageIndex, density)
+            request(key, documentPath, group, density)
         }
     }
 

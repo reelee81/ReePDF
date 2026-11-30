@@ -82,7 +82,6 @@ import androidx.core.widget.ImageViewCompat
 import androidx.core.widget.NestedScrollView
 import androidx.core.widget.TextViewCompat
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.withStarted
@@ -116,14 +115,15 @@ import hu.reelee81.reepdf.core.IncomingFileKind.isSupportedImageMime
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainFieldError
 import hu.reelee81.reepdf.core.MainFields
+import hu.reelee81.reepdf.core.MainPages
 import hu.reelee81.reepdf.core.MainScreenRestore
 import hu.reelee81.reepdf.core.MainSetting
 import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.MainValues
 import hu.reelee81.reepdf.core.NupConfig
-import hu.reelee81.reepdf.core.NupGeometry.DEFAULT_POSITION
 import hu.reelee81.reepdf.core.NupGeometry.validPosition
 import hu.reelee81.reepdf.core.OutputFileName
+import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PageArraysFile
 import hu.reelee81.reepdf.core.PageBatch
 import hu.reelee81.reepdf.core.PageSizes
@@ -159,6 +159,7 @@ import hu.reelee81.reepdf.pdf.PdfSourceParts
 import hu.reelee81.reepdf.pdf.PdfViewerEditOperation
 import hu.reelee81.reepdf.pdf.ProgressTracker
 import hu.reelee81.reepdf.pdf.SignedPageRenderer
+import hu.reelee81.reepdf.viewer.MainListCells
 import hu.reelee81.reepdf.viewer.MainScreenMessage
 import hu.reelee81.reepdf.viewer.MainScreenPages
 import hu.reelee81.reepdf.viewer.MainScreenProfiles
@@ -234,7 +235,6 @@ class MainActivity : AppCompatActivity() {
     private var session = 0
 
     private lateinit var binding: ActivityMainBinding
-    private lateinit var viewModel: PageItemsViewModel
     private lateinit var adapter: ThumbnailAdapter
     private lateinit var timeStamp: String
     private lateinit var pdfPickerLauncher: ActivityResultLauncher<Intent>
@@ -273,14 +273,8 @@ class MainActivity : AppCompatActivity() {
     private var currentSigFile: File? = null
     private var selectedSigIndex = -1
     private var fastScroller: AlwaysVisibleFastScroller? = null
-    private var orderDirty = false
     private var lastGlobalAllSelected: Boolean? = null
     private var selectedDpiIndexForSignature = 0
-    private var sourceRotation: IntArray = IntArray(0)
-    private var sourcePosition: IntArray = IntArray(0)
-    private var defaultPosition: Int = DEFAULT_POSITION
-    private var sourceCrop: Map<Int, PdfCropRect> = emptyMap()
-    private var cropAllPages: Boolean = false
     private var restoreImeAfterBackground = false
     private var restoreImeAfterBackgroundEditTextId = View.NO_ID
     private var restoreImeAfterBackgroundWasActive = false
@@ -294,7 +288,6 @@ class MainActivity : AppCompatActivity() {
     private var thumbnailLabelPressed = false
     private var hasWindowFocusFlag: Boolean = true
     private var pendingRvUpdate: Boolean = false
-    private var lastBuiltNupConfig: NupConfig? = null
     private var isUiBlockedByProgress: Boolean = false
     private var lastNightMask: Int = -1
     private var pendingUiModeRecreate: Boolean = false
@@ -312,7 +305,6 @@ class MainActivity : AppCompatActivity() {
     private var workspaceFilesRead: Job? = null
     private var discardOperation = false
     private var handoverId: Long? = null
-    private var thumbnailsReloading = false
 
     @Volatile private var isSigningCancelled: Boolean = false
     @Volatile private var isNupRebuilding = false
@@ -395,6 +387,8 @@ class MainActivity : AppCompatActivity() {
             for (field in fields) fieldView(field).clearFocus()
         }
 
+        override fun showButtons() = updateButtonsState()
+
         override fun tell(message: MainScreenMessage) {
             when (message) {
                 MainScreenMessage.ProfileSaved ->
@@ -408,34 +402,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val screenPages: MainScreenPages = object : MainScreenPages {
-        override val built: NupConfig?
-            get() = lastBuiltNupConfig
-
-        override var defaultPosition: Int
-            get() = this@MainActivity.defaultPosition
-            set(value) {
-                this@MainActivity.defaultPosition = value
-            }
-
-        override var cropAllPages: Boolean
-            get() = this@MainActivity.cropAllPages
-            set(value) {
-                this@MainActivity.cropAllPages = value
-            }
-
-        override val positions: IntArray
-            get() = sourcePosition
-
-        override fun resetPositions(position: Int) {
-            this@MainActivity.defaultPosition = position
-            sourcePosition.fill(position)
-            updateButtonsState()
-        }
-
         override fun rebuild(profilePosition: Int?): Boolean = regenerateNupAsyncAndReloadThumbnails(profilePosition)
     }
 
-    private val screen: MainScreenState = MainScreenState(lifecycleScope, screenSettings, screenProfiles, screenShell, screenPages)
+    internal val screen: MainScreenState = MainScreenState(lifecycleScope, screenSettings, screenProfiles, screenShell, screenPages)
 
     private val savePrefsLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK && result.data?.data != null) {
@@ -651,8 +621,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         listEndButton.setOnClickListener {
-            if (viewModel.pageItems.isNotEmpty()) {
-                binding.rvThumbnails.scrollToPosition(viewModel.pageItems.size - 1)
+            if (screen.list.count > 0) {
+                binding.rvThumbnails.scrollToPosition(screen.list.count - 1)
             }
         }
 
@@ -690,8 +660,6 @@ class MainActivity : AppCompatActivity() {
         scaleSwitch.onPositionChanged = { screen.fields.onScale(ScaleMode.at(it)) }
         passwordOutCb.setOnCheckedChangeListener { _, checked -> screen.fields.onPassword(checked) }
 
-        viewModel = ViewModelProvider(this)[PageItemsViewModel::class.java]
-        val pageItems = viewModel.pageItems
 
         localizeDefaultFileNameTemplatesInPrefs()
         setupEnterClosesEditTextAndHidesKeyboard(numberOfRows)
@@ -765,16 +733,19 @@ class MainActivity : AppCompatActivity() {
 
         rvThumbnails.layoutManager = GridLayoutManager(this, 2)
         adapter = ThumbnailAdapter(
-            pageItems,
+            screen.list,
+            nupTempFile().absolutePath,
             deleteListener = { pos -> deleteNupPageGroupAndMirrorSource(pos) },
             rotateLeftListener = { pos -> rotateLeftNupPageGroupAndMirrorSource(pos) },
             positionListener = { pos -> showPositionDialog(listOf(pos), fromMainWindow = false) },
-            positionIconFor = { pos -> positionIcon(positionsOfNupIndices(listOf(pos))) },
+            positionIcon = { mark -> positionIcons[mark] },
             cropListener = { pos -> openPageCropper(pos) },
-            isCroppedAt = { pos -> isNupGroupCropped(pos) },
             isLandscape = { screen.fields.landscape },
-            clickListener = { position -> openNupPdf(position) },
-            selectionChanged = { _, _ -> updateButtonsState() },
+            clickListener = { position -> openNupPdf(screen.list.group(position)) },
+            selectionChanged = { pos, checked ->
+                screen.list.select(pos, checked)
+                updateButtonsState()
+            },
             labelViewsCreated = labelTooltip::attach
         )
         rvThumbnails.adapter = adapter
@@ -809,7 +780,7 @@ class MainActivity : AppCompatActivity() {
         binding.rvThumbnails.itemAnimator = null
 
         fastScroller = AlwaysVisibleFastScroller(binding.rvThumbnails, this)
-        fastScroller?.setEnabledWhen(viewModel.pageItems.isNotEmpty())
+        fastScroller?.setEnabledWhen(screen.list.count > 0)
 
         rvThumbnails.addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
             override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
@@ -829,8 +800,6 @@ class MainActivity : AppCompatActivity() {
 
             override fun isLongPressDragEnabled(): Boolean = !thumbnailLabelPressed
 
-            private var originalOrder: List<PageItem>? = null
-
             override fun onMove(
                 recyclerView: RecyclerView,
                 viewHolder: RecyclerView.ViewHolder,
@@ -844,10 +813,8 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 if (from != to) {
-                    val moved = pageItems.removeAt(from)
-                    pageItems.add(to, moved)
+                    screen.list.dragMoved(from, to)
                     adapter.notifyItemMoved(from, to)
-                    orderDirty = true
                 }
                 return true
             }
@@ -867,9 +834,7 @@ class MainActivity : AppCompatActivity() {
 
                     try { fastScroller?.setTemporarilyDisabled(true) } catch (_: Exception) {}
 
-                    if (originalOrder == null) {
-                        originalOrder = ArrayList(pageItems)
-                    }
+                    screen.list.dragStarted()
                 }
 
                 try {
@@ -882,14 +847,10 @@ class MainActivity : AppCompatActivity() {
                 super.clearView(recyclerView, viewHolder)
                 try { recyclerView.parent?.requestDisallowInterceptTouchEvent(false) } catch (_: Exception) {}
 
-                val hasOrderActuallyChanged = orderDirty && originalOrder?.equals(pageItems) == false
-
-                if (hasOrderActuallyChanged) {
+                if (screen.list.dragEnded()) {
                     val doPersist = {
-                        if (orderDirty) {
-                            persistNupOrderToSourceTemp()
-                            orderDirty = false
-                        }
+                        screen.list.takeReorder()?.let(::persistNupOrderToSourceTemp)
+                        screen.list.dragFinished()
                         try { fastScroller?.setTemporarilyDisabled(false) } catch (_: Exception) {}
                         updateButtonsState()
                     }
@@ -909,12 +870,9 @@ class MainActivity : AppCompatActivity() {
                     recyclerView.post(settleCheck)
 
                 } else {
-                    orderDirty = false
                     try { fastScroller?.setTemporarilyDisabled(false) } catch (_: Exception) {}
                     updateButtonsState()
                 }
-
-                originalOrder = null
             }
         }).attachToRecyclerView(rvThumbnails)
 
@@ -948,7 +906,7 @@ class MainActivity : AppCompatActivity() {
         savedInstanceState?.getIntArray("state_last_built_nup")
             ?.takeIf { it.size == 7 }
             ?.let { values ->
-                lastBuiltNupConfig = NupConfig(
+                screen.list.built = NupConfig(
                     rows = values[0],
                     cols = values[1],
                     marginMm = values[2],
@@ -1015,7 +973,6 @@ class MainActivity : AppCompatActivity() {
                     targetOffsetPx = plan.firstOffset,
                     restorePrevious = plan.restorePrevious,
                     indicesToSelect = plan.selected,
-                    releaseUiAtStart = false,
                     thumbnailsFrom = 0,
                     onStarted = {
                         afterPageArrays {
@@ -1106,7 +1063,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun requestExit() {
-        if (!::binding.isInitialized || (viewModel.pageItems.isEmpty() && !thumbnailsReloading)) {
+        if (!::binding.isInitialized || (screen.list.count == 0 && !screen.list.reloading)) {
             finishAndRemoveTask()
             return
         }
@@ -1171,11 +1128,7 @@ class MainActivity : AppCompatActivity() {
         val workspaceRead = workspace.mark()
         pageArraysLoad = lifecycleScope.launch {
             val (arrays, found) = withContext(Dispatchers.IO) { pages.read(nup) to workspaceFiles(nup, parts) }
-            arrays?.let {
-                sourceRotation = it.rotation
-                sourcePosition = it.position
-                sourceCrop = it.crops
-            }
+            arrays?.let(screen.list::arraysLoaded)
             workspace.confirm(workspaceRead, found)
             pageArraysLoad = null
         }
@@ -1429,14 +1382,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        val selectedIdx = viewModel.pageItems
-            .mapIndexedNotNull { idx, it -> if (it.isSelected) idx else null }
-        if (selectedIdx.isNotEmpty()) {
-            val selectedBits = BitSet()
-            for (idx in selectedIdx) selectedBits.set(idx)
+        val selectedBits = BitSet.valueOf(screen.list.selectedBits())
+        if (!selectedBits.isEmpty) {
             outState.putByteArray("state_selected_bits", selectedBits.toByteArray())
         }
-        lastBuiltNupConfig?.let { cfg ->
+        screen.list.built?.let { cfg ->
             outState.putIntArray(
                 "state_last_built_nup",
                 intArrayOf(
@@ -1522,10 +1472,7 @@ class MainActivity : AppCompatActivity() {
             if ((found.nup && found.parts) || !workspace.isCurrent(read) || !readyForWorkspaceCheck()) return@launch
 
             clearCacheDir()
-            sourceRotation = IntArray(0)
-            sourcePosition = IntArray(0)
-            sourceCrop = emptyMap()
-            lastBuiltNupConfig = null
+            screen.list.workspaceCleared()
             resetThumbDocKey("workspaceFilesCleared")
             clearThumbnails()
             updateButtonsState()
@@ -1534,7 +1481,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun readyForWorkspaceCheck(): Boolean {
-        if (isFinishing || isDestroyed || viewModel.pageItems.isEmpty()) return false
+        if (isFinishing || isDestroyed || screen.list.count == 0) return false
         if (isBusyForIncomingIntent() || isNupRebuilding) {
             binding.root.postDelayed(workspaceFilesCheck, PENDING_INTENT_RETRY_MS)
             return false
@@ -1967,7 +1914,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("RtlHardcoded")
     private fun showSignatureDialog(preselect: String? = null) {
         placerChooserSignature = null
-        if (viewModel.pageItems.none { it.isSelected }) {
+        if (screen.list.selectedCount == 0) {
             Toast.makeText(this, getString(R.string.select_a_page), Toast.LENGTH_SHORT).show()
             return
         }
@@ -2272,7 +2219,7 @@ class MainActivity : AppCompatActivity() {
                                 holder.radio?.isEnabled = true
 
                                 holder.radio?.isChecked = (position == checkedPos)
-                                val onePageSelected = (viewModel.pageItems.count { it.isSelected } == 1)
+                                val onePageSelected = (screen.list.selectedCount == 1)
                                 val isThisSigSelected = (position == checkedPos)
                                 val canEdit = onePageSelected && isThisSigSelected
                                 holder.edit?.isEnabled = canEdit
@@ -2280,9 +2227,8 @@ class MainActivity : AppCompatActivity() {
                                 holder.edit?.setOnClickListener {
                                     if (!canEdit) return@setOnClickListener
 
-                                    val singleIdx = viewModel.pageItems
-                                        .mapIndexedNotNull { idx, it -> if (it.isSelected) idx else null }
-                                        .firstOrNull() ?: return@setOnClickListener
+                                    val singleIdx = screen.list.selectedSlots().firstOrNull()?.let(screen.list::group)
+                                        ?: return@setOnClickListener
 
                                     lifecycleScope.launch(Dispatchers.Main) {
                                         val sigFile = signatureFiles[position - 4]
@@ -2832,15 +2778,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateButtonsState() {
-        val hasPages = viewModel.pageItems.isNotEmpty()
-        val hasSelection = viewModel.pageItems.any { it.isSelected }
+        val buttons = screen.list.buttons
+        val hasPages = buttons.hasPages
+        val hasSelection = buttons.hasSelection
 
         listStartButton.isEnabled = hasPages
         listEndButton.isEnabled = hasPages
 
         emptyPage.isEnabled = hasPages
 
-        addSignature.isEnabled = hasSelection && hasPages
+        addSignature.isEnabled = buttons.selectionActions
 
         printPdf.isEnabled = hasPages
         savePdf.isEnabled = hasPages
@@ -2849,18 +2796,13 @@ class MainActivity : AppCompatActivity() {
         val allSelect = findViewById<AppCompatCheckBox>(R.id.all_select)
         if (allSelect.getTag(R.id.all_select) != true) {
             allSelect.setOnClickListener {
-                val shouldSelectAll = allSelect.isChecked
-                if (shouldSelectAll) {
-                    adapter.selectAll()
-                } else {
-                    adapter.clearAllSelections()
-                }
+                adapter.notifySelectionChanged(screen.list.selectAll(allSelect.isChecked).toSet())
                 updateButtonsState()
             }
             allSelect.setTag(R.id.all_select, true)
         }
         allSelect.isEnabled = hasPages
-        val allChecked = hasPages && viewModel.pageItems.all { it.isSelected }
+        val allChecked = buttons.allSelected
         if (allSelect.isChecked != allChecked) {
             allSelect.isChecked = allChecked
         }
@@ -2872,7 +2814,7 @@ class MainActivity : AppCompatActivity() {
             }
             deleteBtn.setTag(R.id.delete_select, true)
         }
-        deleteBtn.isEnabled   = hasPages && hasSelection
+        deleteBtn.isEnabled   = buttons.selectionActions
         deleteBtn.isActivated = hasSelection
 
         val rotateLeftBtn = findViewById<AppCompatImageButton>(R.id.rotate_left_select)
@@ -2882,24 +2824,20 @@ class MainActivity : AppCompatActivity() {
             }
             rotateLeftBtn.setTag(R.id.rotate_left_select, true)
         }
-        rotateLeftBtn.isEnabled   = hasPages && hasSelection
+        rotateLeftBtn.isEnabled   = buttons.selectionActions
         rotateLeftBtn.isActivated = hasSelection
 
         val positionBtn = findViewById<AppCompatImageButton>(R.id.position_select)
         if (positionBtn.getTag(R.id.position_select) != true) {
             positionBtn.setOnClickListener {
-                val selectedIdx = viewModel.pageItems
-                    .mapIndexedNotNull { idx, it -> if (it.isSelected) idx else null }
+                val selectedIdx = screen.list.selectedSlots()
                 if (selectedIdx.isNotEmpty()) showPositionDialog(selectedIdx, fromMainWindow = true)
             }
             positionBtn.setTag(R.id.position_select, true)
         }
-        positionBtn.isEnabled   = hasPages && hasSelection
+        positionBtn.isEnabled   = buttons.selectionActions
         positionBtn.isActivated = hasSelection
-        val positionTargets = viewModel.pageItems
-            .mapIndexedNotNull { idx, it -> if (it.isSelected) idx else null }
-            .ifEmpty { viewModel.pageItems.indices.toList() }
-        positionBtn.setImageResource(positionIcon(positionsOfNupIndices(positionTargets)))
+        positionBtn.setImageResource(positionIcons[screen.list.mainMark])
 
         fastScroller?.setEnabledWhen(hasPages)
 
@@ -2966,8 +2904,7 @@ class MainActivity : AppCompatActivity() {
         val spot: Pair<Int, Int>
 
         withContext(Dispatchers.Main.immediate) {
-            selected = viewModel.pageItems
-                .mapIndexedNotNull { idx, item -> if (item.isSelected) idx else null }
+            selected = screen.list.selectedSlots()
             spot = thumbnailListSpot()
         }
 
@@ -2976,7 +2913,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun backupUiStateBeforeLongOperation() {
         runCatching {
-            PdfOperations.stateBackup.saveLayout(lastBuiltNupConfig ?: currentNupConfigFromInputs(), defaultPosition)
+            PdfOperations.stateBackup.saveLayout(screen.list.mapping, screen.list.defaultPosition)
         }.onFailure {
         }
     }
@@ -2986,7 +2923,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun restoreAfterCancel(restoreNupBackup: () -> Boolean) {
-        val saved = PdfOperations.stateBackup.read(defaultPosition)
+        val saved = PdfOperations.stateBackup.read(screen.list.defaultPosition)
         val pages = pageArrays()
         val nup = nupTempFile()
         val (restoredArrays, workspaceLeft) = withContext(Dispatchers.IO) { pages.read(nup) to nup.exists() }
@@ -2994,16 +2931,8 @@ class MainActivity : AppCompatActivity() {
         clearOperationStateBackup()
 
         when {
-            restoredArrays != null -> {
-                sourceRotation = restoredArrays.rotation
-                sourcePosition = restoredArrays.position
-                sourceCrop = restoredArrays.crops
-            }
-            !workspaceLeft -> {
-                sourceRotation = IntArray(0)
-                sourcePosition = IntArray(0)
-                sourceCrop = emptyMap()
-            }
+            restoredArrays != null -> screen.list.arraysLoaded(restoredArrays)
+            !workspaceLeft -> screen.list.arraysCleared()
         }
 
         val restoredNupBackup = restoreNupBackup()
@@ -3021,7 +2950,7 @@ class MainActivity : AppCompatActivity() {
                     scale = ScaleMode.of(saved.scale, saved.fit)
                 )
 
-                lastBuiltNupConfig = NupConfig(
+                screen.list.built = NupConfig(
                     saved.rows.toIntOrNull() ?: 1,
                     saved.columns.toIntOrNull() ?: 1,
                     saved.margin.toIntOrNull() ?: 0,
@@ -3031,7 +2960,7 @@ class MainActivity : AppCompatActivity() {
                     saved.fit
                 )
 
-                defaultPosition = validPosition(saved.defaultPosition)
+                screen.list.defaultPosition = validPosition(saved.defaultPosition)
             }
         }
 
@@ -3041,7 +2970,6 @@ class MainActivity : AppCompatActivity() {
             targetOffsetPx = saved.thumbOffset,
             restorePrevious = true,
             indicesToSelect = saved.selected,
-            releaseUiAtStart = false,
             thumbnailsFrom = 0,
             onStarted = {
                 unlockScreenOrientation()
@@ -3318,11 +3246,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startImport(sources: List<PdfImportOperation.Source>): Boolean {
-        val selected = selectedNupIndices()
-        val oldPer = run {
-            val last = lastBuiltNupConfig ?: currentNupConfigFromInputs()
-            (last.rows.coerceAtLeast(1)) * (last.cols.coerceAtLeast(1))
-        }
+        val selected = screen.list.selectedSlots()
+        val oldPer = screen.list.per
 
         val operation = PdfImportOperation(
             files = operationFiles(),
@@ -3331,10 +3256,10 @@ class MainActivity : AppCompatActivity() {
                 sources = sources,
                 oldPerGroup = oldPer,
                 config = currentNupConfigFromInputs(),
-                crops = sourceCrop,
-                rotation = sourceRotation.copyOf(),
-                position = sourcePosition.copyOf(),
-                defaultPosition = defaultPosition,
+                crops = screen.list.crops,
+                rotation = screen.list.rotation.copyOf(),
+                position = screen.list.positions.copyOf(),
+                defaultPosition = screen.list.defaultPosition,
                 batchSize = PageBatch.PAGES,
                 selected = selected
             ),
@@ -3752,28 +3677,20 @@ class MainActivity : AppCompatActivity() {
         if (isNupRebuilding) return false
         isNupRebuilding = true
 
-        val oldPer = run {
-            val last = lastBuiltNupConfig ?: currentNupConfigFromInputs()
-            (last.rows.coerceAtLeast(1)) * (last.cols.coerceAtLeast(1))
-        }
+        val oldPer = screen.list.per
 
         return startLayoutChange(
             PdfOperationKind.LAYOUT,
             getString(R.string.in_progress_page_layout),
             PdfLayoutChangeOperation.Change.Rebuild(oldPer, resetPositions = profilePosition != null),
-            newDefaultPosition = profilePosition ?: defaultPosition
+            newDefaultPosition = profilePosition ?: screen.list.defaultPosition
         )
     }
 
     private fun clearThumbnails() {
-        val oldCount = viewModel.pageItems.size
-        viewModel.pageItems.forEach { it.thumbnail?.recycle() }
-        if (oldCount > 0) {
-            viewModel.pageItems.clear()
-            adapter.notifyItemRangeRemoved(0, oldCount)
-        } else {
-            viewModel.pageItems.clear()
-        }
+        val oldCount = screen.list.count
+        screen.list.clear()
+        if (oldCount > 0) adapter.notifyItemRangeRemoved(0, oldCount)
     }
 
     private fun reloadThumbnailsFromNup(
@@ -3781,7 +3698,6 @@ class MainActivity : AppCompatActivity() {
         targetOffsetPx: Int = 0,
         restorePrevious: Boolean = true,
         indicesToSelect: Set<Int>? = null,
-        releaseUiAtStart: Boolean = false,
         onStarted: (() -> Unit)? = null,
         pageSizes: PageSizes? = null,
         thumbnailsFrom: Int? = null
@@ -3790,10 +3706,6 @@ class MainActivity : AppCompatActivity() {
         if (thumbnailsFrom != null) {
             thumbnailPercent = if (thumbnailsFrom > 0) thumbnailsFrom else null
             pageSizesShare = if (thumbnailsFrom > 0) null else ProgressMath.THUMBNAIL_PHASE_START
-        }
-
-        if (releaseUiAtStart) {
-            hideInProgressIfShown()
         }
 
         val shouldDeferUnlock = (orientationLockPrevRequested != null)
@@ -3805,7 +3717,9 @@ class MainActivity : AppCompatActivity() {
         val (firstVisiblePosition, offset) = thumbnailListSpot()
 
         clearThumbnails()
-        thumbnailsReloading = true
+        screen.list.reloadStarted()
+        val per = screen.list.per
+        val cfg = screen.list.mapping
 
         var releasedUiOnce = false
         var preDrawListener: ViewTreeObserver.OnPreDrawListener? = null
@@ -3898,44 +3812,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         val job = lifecycleScope.launch {
-            val items = withContext(Dispatchers.IO) {
+            val cells = withContext(Dispatchers.IO) {
                 try {
                     val nup = nupTempFile()
-                    if (!nup.exists() || !PdfSourceParts.exists(sourceDir())) return@withContext emptyList()
+                    if (!nup.exists() || !PdfSourceParts.exists(sourceDir())) return@withContext MainListCells.EMPTY
 
-                    val per = perGroup()
                     val source = readableSource()
                     val totalSrcPages = source.total
-                    if (totalSrcPages <= 0) return@withContext emptyList()
+                    if (totalSrcPages <= 0) return@withContext MainListCells.EMPTY
 
-                    val nupPages = (totalSrcPages + per - 1) / per
-                    val list = ArrayList<PageItem>(nupPages)
-
-                    val cfg = mappingConfig()
+                    val nupPages = MainPages.groupCount(totalSrcPages, per)
                     val (fallbackW, fallbackH) = PdfPageSizes.fallback(cfg)
 
                     val skipReadingAnyPdfSize = !PdfPageSizes.isNeeded(cfg)
 
                     if (skipReadingAnyPdfSize) {
-                        for (g in 0 until nupPages) {
-                            val pageNumberText = if (per == 1) {
-                                "${g + 1}/$totalSrcPages"
-                            } else {
-                                val totalGroups = (totalSrcPages + per - 1) / per
-                                "${g + 1}/$totalGroups"
-                            }
-
-                            list.add(
-                                PageItem(
-                                    thumbnail = null,
-                                    filePath = nup.absolutePath,
-                                    pageIndex = g,
-                                    widthPts = fallbackW,
-                                    heightPts = fallbackH,
-                                    pageNumberText = pageNumberText
-                                )
-                            )
-                        }
+                        MainListCells(nupPages, null, null, fallbackW, fallbackH)
                     } else {
                         val sizes = pageSizes?.takeIf { it.widths.size == totalSrcPages }
                             ?: PdfPageSizes.read(
@@ -3946,45 +3838,20 @@ class MainActivity : AppCompatActivity() {
                                 fallbackH,
                                 progressStage(totalSrcPages.toLong())
                             )
-                        val widths = sizes.widths
-                        val heights = sizes.heights
 
+                        val widths = FloatArray(nupPages)
+                        val heights = FloatArray(nupPages)
                         for (g in 0 until nupPages) {
-                            val pageNumberText = if (per == 1) {
-                                "${g + 1}/$totalSrcPages"
-                            } else {
-                                val totalGroups = (totalSrcPages + per - 1) / per
-                                "${g + 1}/$totalGroups"
-                            }
-
-                            val firstSrcPageZeroBased = g * per
-
-                            val wPtsForLabel =
-                                if (firstSrcPageZeroBased in 0 until totalSrcPages) widths[firstSrcPageZeroBased]
-                                else fallbackW
-
-                            val hPtsForLabel =
-                                if (firstSrcPageZeroBased in 0 until totalSrcPages) heights[firstSrcPageZeroBased]
-                                else fallbackH
-
-                            list.add(
-                                PageItem(
-                                    thumbnail = null,
-                                    filePath = nup.absolutePath,
-                                    pageIndex = g,
-                                    widthPts = wPtsForLabel,
-                                    heightPts = hPtsForLabel,
-                                    pageNumberText = pageNumberText
-                                )
-                            )
+                            val (wPtsForLabel, hPtsForLabel) = MainPages.cellSize(g, per, totalSrcPages, sizes, fallbackW, fallbackH)
+                            widths[g] = wPtsForLabel
+                            heights[g] = hPtsForLabel
                         }
+                        MainListCells(nupPages, widths, heights, fallbackW, fallbackH)
                     }
-
-                    list
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    emptyList()
+                    MainListCells.EMPTY
                 }
             }
 
@@ -3993,17 +3860,16 @@ class MainActivity : AppCompatActivity() {
                 return@launch
             }
 
-            thumbnailsReloading = false
+            screen.list.loaded(cells)
 
-            if (items.isEmpty()) {
+            if (cells.groups == 0) {
                 updateButtonsState()
 
                 releaseDeferredUnlockAndInvokeOnStarted()
                 return@launch
             }
 
-            viewModel.pageItems.addAll(items)
-            adapter.notifyItemRangeInserted(0, items.size)
+            adapter.notifyItemRangeInserted(0, cells.groups)
 
             binding.rvThumbnails.post {
                 val lm2 = binding.rvThumbnails.layoutManager as? LinearLayoutManager
@@ -4015,13 +3881,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 indicesToSelect?.let { set ->
-                    val max = viewModel.pageItems.size
-                    set.forEach { i ->
-                        if (i in 0 until max) {
-                            viewModel.pageItems[i].isSelected = true
-                            adapter.notifyItemChanged(i, "force")
-                        }
-                    }
+                    for (i in screen.list.restoreSelection(set)) adapter.notifyItemChanged(i, "force")
                     updateButtonsState()
                 }
 
@@ -4182,35 +4042,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun mappingConfig(): NupConfig {
-        return lastBuiltNupConfig ?: currentNupConfigFromInputs()
-    }
-
-    private fun perGroup(): Int {
-        val cfg = mappingConfig()
-        val r = max(1, min(100, cfg.rows))
-        val c = max(1, min(100, cfg.cols))
-        return r * c
-    }
-
-    private fun persistNupOrderToSourceTemp() {
-        if (viewModel.pageItems.isEmpty()) return
+    private fun persistNupOrderToSourceTemp(order: List<Int>) {
+        if (order.isEmpty()) return
 
         startLayoutChange(
             PdfOperationKind.REORDER,
             getString(R.string.in_progress_reordering),
-            PdfLayoutChangeOperation.Change.Reorder(viewModel.pageItems.map { it.pageIndex }),
+            PdfLayoutChangeOperation.Change.Reorder(order),
             savesSelection = false
         )
     }
 
-    private fun rotateLeftNupPageGroupAndMirrorSource(nupIndex: Int) {
-        updateRotationForNupIndices(listOf(nupIndex))
+    private fun rotateLeftNupPageGroupAndMirrorSource(slot: Int) {
+        updateRotationForNupIndices(listOf(screen.list.group(slot)))
     }
 
-    private fun rotateLeftSelectedNupGroups() {        val selectedIdx = viewModel.pageItems
-        .mapIndexedNotNull { idx, it -> if (it.isSelected) idx else null }
-        .sorted()
+    private fun rotateLeftSelectedNupGroups() {
+        val selectedIdx = screen.list.groups(screen.list.selectedSlots()).sorted()
 
         if (selectedIdx.isEmpty()) return
 
@@ -4235,33 +4083,12 @@ class MainActivity : AppCompatActivity() {
         R.drawable.ic_position_06_24,
         R.drawable.ic_position_07_24,
         R.drawable.ic_position_08_24,
-        R.drawable.ic_position_09_24
+        R.drawable.ic_position_09_24,
+        R.drawable.ic_position_10_24
     )
 
-    private fun positionsOfNupIndices(nupIndices: List<Int>): Set<Int> {
-        if (nupIndices.isEmpty()) return emptySet()
-        val per = perGroup()
-        val positions = HashSet<Int>()
-        for (nupIndex in nupIndices) {
-            val start = nupIndex * per
-            if (start >= sourcePosition.size) {
-                positions.add(defaultPosition)
-                continue
-            }
-            val end = min(sourcePosition.size, start + per)
-            for (i in start until end) positions.add(validPosition(sourcePosition[i]))
-        }
-        return positions
-    }
-
-    private fun positionIcon(positions: Set<Int>): Int = when {
-        positions.isEmpty() -> positionIcons[defaultPosition]
-        positions.size > 1 -> R.drawable.ic_position_10_24
-        else -> positionIcons[positions.first()]
-    }
-
-    private fun showPositionDialog(nupIndices: List<Int>, fromMainWindow: Boolean) {
-        if (nupIndices.isEmpty()) return
+    private fun showPositionDialog(slots: List<Int>, fromMainWindow: Boolean) {
+        if (slots.isEmpty()) return
 
         val overlay = binding.overlayDialogPositionOnPage
         val panel = binding.overlayDialogPositionOnPagePanel
@@ -4281,7 +4108,7 @@ class MainActivity : AppCompatActivity() {
         panel.setOnClickListener {
         }
 
-        val current = positionsOfNupIndices(nupIndices).singleOrNull()
+        val current = screen.list.currentPosition(slots)
         var selected = current
         val grid = dialogView.findViewById<AppCompatImageView>(R.id.ponp_grid)
         val btnOk = dialogView.findViewById<Button>(R.id.ponp_btn_ok)
@@ -4289,7 +4116,7 @@ class MainActivity : AppCompatActivity() {
 
         fun render() {
             grid.setImageResource(selected?.let { positionIcons[it] } ?: R.drawable.ic_position_00_24)
-            btnOk.isEnabled = selected != null && selected != current
+            btnOk.isEnabled = MainPages.positionAccepted(selected, current)
         }
 
         intArrayOf(
@@ -4309,7 +4136,11 @@ class MainActivity : AppCompatActivity() {
         btnOk.setOnClickListener {
             val target = selected ?: return@setOnClickListener
             close()
-            updatePositionForNupIndices(nupIndices, target, if (fromMainWindow) target else defaultPosition)
+            updatePositionForNupIndices(
+                screen.list.groups(slots),
+                target,
+                MainPages.defaultAfterPosition(fromMainWindow, target, screen.list.defaultPosition)
+            )
         }
     }
 
@@ -4322,32 +4153,24 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun isNupGroupCropped(nupIndex: Int): Boolean {
-        if (sourceCrop.isEmpty()) return false
-        val per = perGroup()
-        val start = nupIndex * per
-        return (start until start + per).any { it in sourceCrop }
-    }
-
-    private fun openPageCropper(nupIndex: Int) {
+    private fun openPageCropper(slot: Int) {
         if (pageCropperOpen) return
-        val firstSource = nupIndex * perGroup()
-        val rotation = sourceRotation.getOrElse(firstSource) { 0 }
+        val start = screen.list.cropperStart(slot)
         pageCropperOpen = true
         pageCropperLauncher.launch(
             Intent(this, PageCropper::class.java)
                 .putExtra(PageCropper.EXTRA_SOURCE_DIR, sourceDir().absolutePath)
-                .putExtra(PageCropper.EXTRA_SOURCE_PAGE, firstSource)
-                .putExtra(PageCropper.EXTRA_TURNS, rotation)
-                .putExtra(PageCropper.EXTRA_GROUP, nupIndex)
-                .putExtra(PageCropper.EXTRA_FRAME, PdfCrops.toDisplay(sourceCrop[firstSource], rotation))
-                .putExtra(PageCropper.EXTRA_ALL_PAGES, cropAllPages)
+                .putExtra(PageCropper.EXTRA_SOURCE_PAGE, start.firstPage)
+                .putExtra(PageCropper.EXTRA_TURNS, start.quarterTurns)
+                .putExtra(PageCropper.EXTRA_GROUP, screen.list.group(slot))
+                .putExtra(PageCropper.EXTRA_FRAME, start.frame)
+                .putExtra(PageCropper.EXTRA_ALL_PAGES, start.allPages)
         )
     }
 
     private fun receiveCropResult(result: CropResult?) {
         cropResult = result ?: return
-        cropAllPages = result.allPages
+        screen.list.cropAllPages = result.allPages
     }
 
     private fun applyCropResult() {
@@ -4410,13 +4233,13 @@ class MainActivity : AppCompatActivity() {
         kind: PdfOperationKind,
         message: String,
         change: PdfLayoutChangeOperation.Change,
-        newDefaultPosition: Int = defaultPosition,
+        newDefaultPosition: Int = screen.list.defaultPosition,
         config: NupConfig = currentNupConfigFromInputs(),
         savesSelection: Boolean = true
     ): Boolean {
         if (change !is PdfLayoutChangeOperation.Change.Rebuild && !hasSourceParts()) return false
 
-        val selectedIdxBefore = selectedNupIndices()
+        val selectedIdxBefore = screen.list.selectedSlots()
         val saveSelection = selectionSaver(selectedIdxBefore)
 
         val operation = PdfLayoutChangeOperation(
@@ -4424,11 +4247,11 @@ class MainActivity : AppCompatActivity() {
             saveSelection = { if (savesSelection) saveSelection() },
             input = PdfLayoutChangeOperation.Input(
                 change = change,
-                perGroup = perGroup(),
+                perGroup = screen.list.per,
                 config = config,
-                crops = sourceCrop,
-                rotation = sourceRotation.copyOf(),
-                position = sourcePosition.copyOf(),
+                crops = screen.list.crops,
+                rotation = screen.list.rotation.copyOf(),
+                position = screen.list.positions.copyOf(),
                 defaultPosition = newDefaultPosition,
                 batchSize = PageBatch.PAGES,
                 selected = selectedIdxBefore
@@ -4444,9 +4267,6 @@ class MainActivity : AppCompatActivity() {
             work = operation::execute
         )
     }
-
-    private fun selectedNupIndices(): List<Int> =
-        viewModel.pageItems.mapIndexedNotNull { idx, it -> if (it.isSelected) idx else null }
 
     private fun selectionSaver(selected: List<Int>): () -> Unit {
         val (firstPos, topOffset) = thumbnailListSpot()
@@ -4619,9 +4439,7 @@ class MainActivity : AppCompatActivity() {
 
         if (result.cleared) {
             clearCacheDir()
-            sourceRotation = IntArray(0)
-            sourcePosition = IntArray(0)
-            sourceCrop = emptyMap()
+            screen.list.arraysCleared()
 
             clearThumbnails()
             updateButtonsState()
@@ -4630,11 +4448,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        sourceCrop = result.crops
-        sourceRotation = result.rotation
-        sourcePosition = result.position
-        defaultPosition = result.defaultPosition
-        lastBuiltNupConfig = result.config
+        screen.list.applied(PageArrays(result.rotation, result.position, result.crops), result.defaultPosition, result.config)
         progressTracker.continueFrom(result.progress)
 
         resetThumbDocKey("layoutChange:$kind")
@@ -4645,13 +4459,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (kind == PdfOperationKind.DELETE_SELECTED) {
-            for (i in viewModel.pageItems.indices.reversed()) {
-                if (viewModel.pageItems[i].isSelected) {
-                    val removed = viewModel.pageItems.removeAt(i)
-                    removed.thumbnail = null
-                    adapter.notifyItemRemoved(i)
-                }
-            }
+            for (i in screen.list.removeSelected()) adapter.notifyItemRemoved(i)
         }
 
         val importWarnings = if (kind == PdfOperationKind.IMPORT) result.importWarnings else emptyList()
@@ -4667,7 +4475,6 @@ class MainActivity : AppCompatActivity() {
             targetOffsetPx = restore?.offsetPx ?: 0,
             restorePrevious = true,
             indicesToSelect = if (kind == PdfOperationKind.DELETE_SELECTED || kind == PdfOperationKind.SIGN) null else result.selected.toSet(),
-            releaseUiAtStart = false,
             onStarted = onReloadStarted,
             pageSizes = result.pageSizes,
             thumbnailsFrom = ProgressMath.THUMBNAIL_PHASE_START
@@ -4762,8 +4569,7 @@ class MainActivity : AppCompatActivity() {
             targetIndex = restore.targetIndex,
             targetOffsetPx = restore.offsetPx,
             restorePrevious = false,
-            indicesToSelect = restore.selected,
-            releaseUiAtStart = false
+            indicesToSelect = restore.selected
         )
     }
 
@@ -4775,18 +4581,16 @@ class MainActivity : AppCompatActivity() {
         get() = this == PdfOperationKind.DELETE_GROUP || this == PdfOperationKind.DELETE_SELECTED ||
             this == PdfOperationKind.EMPTY_PAGE || this == PdfOperationKind.REORDER || this == PdfOperationKind.SIGN
 
-    private fun deleteNupPageGroupAndMirrorSource(nupIndex: Int) {
+    private fun deleteNupPageGroupAndMirrorSource(slot: Int) {
         startLayoutChange(
             PdfOperationKind.DELETE_GROUP,
             getString(R.string.in_progress_delete),
-            PdfLayoutChangeOperation.Change.DeleteGroups(listOf(nupIndex))
+            PdfLayoutChangeOperation.Change.DeleteGroups(listOf(screen.list.group(slot)))
         )
     }
 
     private fun deleteSelectedNupGroups() {
-        val selectedNup = viewModel.pageItems
-            .mapIndexedNotNull { idx, it -> if (it.isSelected) idx else null }
-            .sorted()
+        val selectedNup = screen.list.groups(screen.list.selectedSlots()).sorted()
 
         if (selectedNup.isEmpty()) return
 
@@ -4989,18 +4793,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleEditedPdfFromViewer(uri: Uri) {
-        val selected = selectedNupIndices()
+        val selected = screen.list.selectedSlots()
 
         val operation = PdfViewerEditOperation(
             files = operationFiles(),
             saveSelection = selectionSaver(selected),
             input = PdfViewerEditOperation.Input(
                 config = currentNupConfigFromInputs(),
-                builtConfig = lastBuiltNupConfig,
-                crops = sourceCrop,
-                rotation = sourceRotation.copyOf(),
-                position = sourcePosition.copyOf(),
-                defaultPosition = defaultPosition,
+                builtConfig = screen.list.built,
+                crops = screen.list.crops,
+                rotation = screen.list.rotation.copyOf(),
+                position = screen.list.positions.copyOf(),
+                defaultPosition = screen.list.defaultPosition,
                 batchSize = PageBatch.PAGES,
                 selected = selected
             ),
@@ -5071,7 +4875,7 @@ class MainActivity : AppCompatActivity() {
                 nupTempFile(),
                 setOf(NUP_TEMP_NAME, SOURCE_TEMP_NAME, SOURCE_TEMP_COPY_NAME, NUP_TEMP_COPY_NAME)
             ),
-            saveSelection = selectionSaver(selectedNupIndices()),
+            saveSelection = selectionSaver(screen.list.selectedSlots()),
             input = PdfOutputOperation.Input(
                 baseName = buildOutputFileName().ifBlank { OutputFileName.defaultDate() },
                 password = password,
@@ -5183,7 +4987,7 @@ class MainActivity : AppCompatActivity() {
         val resolver = applicationContext.contentResolver
         val notFound = getString(R.string.temporary_pdf_not_found)
         val streamNull = getString(R.string.input_stream_is_null)
-        val saveSelection = selectionSaver(selectedNupIndices())
+        val saveSelection = selectionSaver(screen.list.selectedSlots())
         val discardTarget: suspend () -> Unit = {
             withContext(Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(resolver, uri) } }
         }
@@ -5560,7 +5364,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val selected = selectedNupIndices().sorted()
+        val selectedSlots = screen.list.selectedSlots()
+        val selected = screen.list.groups(selectedSlots).sorted()
         if (selected.isEmpty() || !hasNupTemp() || !hasSourceParts()) {
             Toast.makeText(this, getString(R.string.select_a_page), Toast.LENGTH_SHORT).show()
             return
@@ -5570,7 +5375,7 @@ class MainActivity : AppCompatActivity() {
 
         val operation = PdfSignOperation(
             files = operationFiles(),
-            saveSelection = selectionSaver(selected),
+            saveSelection = selectionSaver(selectedSlots.sorted()),
             input = PdfSignOperation.Input(
                 signature = SignedPageRenderer.Signature(
                     file = signatureFile,
@@ -5585,12 +5390,12 @@ class MainActivity : AppCompatActivity() {
                 ),
                 highDpi = selectedDpiIndexForSignature == 1,
                 nupIndices = selected,
-                perGroup = perGroup(),
+                perGroup = screen.list.per,
                 config = currentNupConfigFromInputs(),
-                crops = sourceCrop,
-                rotation = sourceRotation.copyOf(),
-                position = sourcePosition.copyOf(),
-                defaultPosition = defaultPosition,
+                crops = screen.list.crops,
+                rotation = screen.list.rotation.copyOf(),
+                position = screen.list.positions.copyOf(),
+                defaultPosition = screen.list.defaultPosition,
                 batchSize = PageBatch.PAGES
             ),
             progress = operationProgress(ProgressMath.THUMBNAIL_PHASE_START),

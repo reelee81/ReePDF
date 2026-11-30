@@ -17,13 +17,6 @@ import java.util.zip.CRC32
 import kotlin.concurrent.withLock
 import kotlin.math.min
 
-class PageArrays(val rotation: IntArray, val position: IntArray, val crops: Map<Int, PdfCropRect>) {
-    override fun equals(other: Any?): Boolean =
-        other is PageArrays && rotation.contentEquals(other.rotation) && position.contentEquals(other.position) && crops == other.crops
-
-    override fun hashCode(): Int = (rotation.contentHashCode() * 31 + position.contentHashCode()) * 31 + crops.hashCode()
-}
-
 class WorkFileIdentity internal constructor(val length: Long, internal val digest: ByteArray) {
     override fun equals(other: Any?): Boolean = other is WorkFileIdentity && length == other.length && digest.contentEquals(other.digest)
 

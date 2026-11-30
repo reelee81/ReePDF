@@ -7,7 +7,6 @@ import hu.reelee81.reepdf.core.EditorTransfer
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainValues
-import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.SettingsProfile
 import hu.reelee81.reepdf.core.SettingsStore
 import kotlinx.coroutines.CoroutineScope
@@ -37,14 +36,10 @@ interface MainScreenShell {
     fun refresh(field: MainField)
     fun clearFocus(fields: List<MainField>)
     fun tell(message: MainScreenMessage)
+    fun showButtons()
 }
 
 interface MainScreenPages {
-    val built: NupConfig?
-    var defaultPosition: Int
-    var cropAllPages: Boolean
-    val positions: IntArray
-    fun resetPositions(position: Int)
     fun rebuild(profilePosition: Int?): Boolean
 }
 
@@ -58,10 +53,12 @@ class MainScreenState(
     var isAlive by mutableStateOf(false)
         private set
 
-    val fields = MainScreenFields(scope, settings, profiles, shell, pages) { isAlive }
+    val list: MainScreenList = MainScreenList(shell) { fields.layout() }
+
+    val fields: MainScreenFields = MainScreenFields(scope, settings, profiles, shell, pages, list) { isAlive }
 
     val isBusy: Boolean
-        get() = fields.isProfileBusy
+        get() = fields.isProfileBusy || list.dragging
 
     fun resumed() {
         isAlive = true

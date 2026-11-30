@@ -8,6 +8,7 @@ import hu.reelee81.reepdf.core.MainSetting
 import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.MainValues
 import hu.reelee81.reepdf.core.NupConfig
+import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.ScaleMode
 import hu.reelee81.reepdf.core.SettingsProfile
 import hu.reelee81.reepdf.core.SettingsStore
@@ -30,10 +31,13 @@ class MainScreenFieldsTest {
     private val pages = FakePages()
     private val state = MainScreenState(scope, FakeSettings(store), profiles, shell, pages)
     private val fields = state.fields
+    private val list = state.list
 
     init {
         shell.screen = fields
         pages.screen = fields
+        pages.list = list
+        list.arraysLoaded(PageArrays(IntArray(4), IntArray(4) { 5 }, emptyMap()))
     }
 
     @After
@@ -50,7 +54,7 @@ class MainScreenFieldsTest {
         assertText(MainField.ROWS, "2")
         assertText(MainField.X, "5")
         assertText(MainField.NAME, TEMPLATES.first)
-        assertEquals(3, pages.defaultPosition)
+        assertEquals(3, list.defaultPosition)
         assertWrites(listOf(MainField.entries.toList()))
         assertStarted(0)
     }
@@ -141,12 +145,13 @@ class MainScreenFieldsTest {
     fun nothingRebuildsBeforeTheFirstResume() {
         current(MainSettings.ROWS, "3")
         fields.loadCurrent()
-        pages.built = fields.layout()
+        list.built = fields.layout()
         fields.onFrame(true)
         leave(MainField.COLUMNS, "2")
         fields.loadProfile(SettingsProfile.ONE)
         assertStarted(0)
-        assertResets(listOf(5))
+        assertButtonWrites(1)
+        assertEquals(5, list.defaultPosition)
     }
 
     @Test
@@ -208,15 +213,19 @@ class MainScreenFieldsTest {
         assertStored(MainSettings.SIGNATURE_PORTRAIT_X, "5")
         assertStarted(1)
         assertProfilePositions(listOf(5))
-        assertResets(emptyList())
+        assertButtonWrites(0)
     }
 
     @Test
     fun aProfileLoadWithoutChangesOnlyResetsThePositions() {
         startAlive()
+        val before = list.positions
         fields.loadProfile(SettingsProfile.ONE)
         assertStarted(0)
-        assertResets(listOf(5))
+        assertButtonWrites(1)
+        assertEquals(5, list.defaultPosition)
+        assertEquals(listOf(5, 5, 5, 5), list.positions.toList())
+        assertFalse(before === list.positions)
     }
 
     @Test
@@ -296,7 +305,7 @@ class MainScreenFieldsTest {
     private fun startAlive() {
         fields.loadCurrent()
         state.resumed()
-        pages.built = fields.layout()
+        list.built = fields.layout()
     }
 
     private fun leave(field: MainField, text: String) {
@@ -329,7 +338,7 @@ class MainScreenFieldsTest {
 
     private fun assertProfilePositions(expected: List<Int?>) = assertEquals(expected, pages.profilePositions)
 
-    private fun assertResets(expected: List<Int>) = assertEquals(expected, pages.resets)
+    private fun assertButtonWrites(expected: Int) = assertEquals(expected, shell.buttonWrites)
 
     private fun assertRefreshed(expected: List<MainField>) = assertEquals(expected, shell.refreshed)
 
@@ -385,6 +394,7 @@ class MainScreenFieldsTest {
         var switchWrites = 0
         val refreshed = mutableListOf<MainField>()
         val messages = mutableListOf<MainScreenMessage>()
+        var buttonWrites = 0
 
         override suspend fun awaitFree() {
             free?.await()
@@ -416,24 +426,18 @@ class MainScreenFieldsTest {
         override fun tell(message: MainScreenMessage) {
             messages += message
         }
+
+        override fun showButtons() {
+            buttonWrites++
+        }
     }
 
     private class FakePages : MainScreenPages {
         lateinit var screen: MainScreenFields
-        override var built: NupConfig? = null
-        override var defaultPosition = 5
-        override var cropAllPages = false
-        override var positions = IntArray(4) { 5 }
+        lateinit var list: MainScreenList
         val started = mutableListOf<NupConfig>()
         val profilePositions = mutableListOf<Int?>()
-        val resets = mutableListOf<Int>()
         private var running = false
-
-        override fun resetPositions(position: Int) {
-            defaultPosition = position
-            positions.fill(position)
-            resets += position
-        }
 
         override fun rebuild(profilePosition: Int?): Boolean {
             if (running) return false
@@ -445,8 +449,10 @@ class MainScreenFieldsTest {
 
         fun finish() {
             running = false
-            built = started.last()
-            profilePositions.last()?.let(::resetPositions)
+            val position = profilePositions.last()
+            val arrays = list.arrays
+            val positions = if (position == null) arrays.position else IntArray(arrays.position.size) { position }
+            list.applied(PageArrays(arrays.rotation, positions, arrays.crops), position ?: list.defaultPosition, started.last())
         }
     }
 

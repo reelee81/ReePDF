@@ -29,6 +29,7 @@ class MainScreenFields internal constructor(
     private val profiles: MainScreenProfiles,
     private val shell: MainScreenShell,
     private val pages: MainScreenPages,
+    private val list: MainScreenList,
     private val isAlive: () -> Boolean
 ) {
     private val entered = HashMap<MainField, String>()
@@ -82,8 +83,8 @@ class MainScreenFields internal constructor(
     fun loadCurrent() {
         val templates = shell.templates
         val stored = settings.locked { MainSettings.readCurrent(it, templates) }
-        pages.defaultPosition = NupGeometry.validPosition(stored[MainSettings.POSITION])
-        pages.cropAllPages = stored[MainSettings.CROP]
+        list.defaultPosition = NupGeometry.validPosition(stored[MainSettings.POSITION])
+        list.cropAllPages = stored[MainSettings.CROP]
         takeFields(stored)
         password = stored[MainSettings.PASSWORD_OUT]
         scale = ScaleMode.of(stored[MainSettings.SCALE], stored[MainSettings.FIT])
@@ -203,9 +204,9 @@ class MainScreenFields internal constructor(
             loading = false
         }
         val rebuilt = rebuildRequested && shell.hasWorkFile &&
-            ProfileLoadRebuild.isNeeded(pages.built, layout(), pages.positions, pages.defaultPosition, profilePosition) &&
+            ProfileLoadRebuild.isNeeded(list.built, layout(), list.positions, list.defaultPosition, profilePosition) &&
             pages.rebuild(profilePosition)
-        if (!rebuilt) pages.resetPositions(profilePosition)
+        if (!rebuilt) list.resetPositions(profilePosition)
     }
 
     private suspend fun readAndShow(profile: SettingsProfile): Int {
@@ -221,7 +222,7 @@ class MainScreenFields internal constructor(
         takeFields(data)
         scale = ScaleMode.of(data[MainSettings.SCALE], data[MainSettings.FIT])
         val profilePosition = NupGeometry.validPosition(data[MainSettings.POSITION])
-        pages.cropAllPages = data[MainSettings.CROP]
+        list.cropAllPages = data[MainSettings.CROP]
         password = data[MainSettings.PASSWORD_OUT]
         assign(MainField.NAME, data[MainSettings.FILE_NAME_TEMPLATE])
         val (shownX, shownY) = MainSettings.signaturePosition(landscape)
@@ -260,8 +261,8 @@ class MainScreenFields internal constructor(
         }
         values[MainSettings.SCALE] = scale.scale
         values[MainSettings.FIT] = scale.fit
-        values[MainSettings.POSITION] = pages.defaultPosition
-        values[MainSettings.CROP] = pages.cropAllPages
+        values[MainSettings.POSITION] = list.defaultPosition
+        values[MainSettings.CROP] = list.cropAllPages
         values[MainSettings.PASSWORD_OUT] = password
         values[MainSettings.FILE_NAME_TEMPLATE] = name
         return values
@@ -283,7 +284,7 @@ class MainScreenFields internal constructor(
         return settings.locked { MainSettings.readCurrent(it, setting, templates) }
     }
 
-    private fun layoutChanged(): Boolean = pages.built != layout()
+    private fun layoutChanged(): Boolean = list.built != layout()
 
     private fun settingChanged() {
         if (isAlive() && shell.hasWorkFile) rebuild()
