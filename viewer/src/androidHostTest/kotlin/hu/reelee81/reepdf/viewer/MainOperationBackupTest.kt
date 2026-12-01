@@ -1,13 +1,14 @@
-package hu.reelee81.reepdf
+package hu.reelee81.reepdf.viewer
 
 import hu.reelee81.reepdf.core.NupConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class LongOperationStateBackupTest {
-    private val backup = LongOperationStateBackup()
+class MainOperationBackupTest {
+    private val backup = MainOperationBackup()
 
     @Test
     fun aSavedStateIsReadBack() {
@@ -17,8 +18,8 @@ class LongOperationStateBackupTest {
         val saved = backup.read(defaultPosition = 6)
 
         assertEquals(setOf(1, 3), saved.selected)
-        assertEquals(7, saved.thumbFirst)
-        assertEquals(-12, saved.thumbOffset)
+        assertEquals(7, saved.first)
+        assertEquals(-12, saved.offset)
         assertEquals("2", saved.rows)
         assertEquals("3", saved.columns)
         assertEquals("5", saved.margin)
@@ -37,11 +38,12 @@ class LongOperationStateBackupTest {
     @Test
     fun theSelectionAndTheLayoutAreKeptApart() {
         backup.saveLayout(NupConfig(2, 1, 0, isLandscape = false, drawFrame = false, scaleIndividually = false, fitIndividually = false), 9)
-        backup.saveSelection(emptyList(), 0, 0)
+        backup.saveSelection(emptyList(), null, 0)
 
         val saved = backup.read(defaultPosition = 6)
 
         assertEquals(emptySet<Int>(), saved.selected)
+        assertNull(saved.first)
         assertEquals("2", saved.rows)
         assertTrue(saved.isPortrait)
         assertEquals(9, saved.defaultPosition)
@@ -57,10 +59,10 @@ class LongOperationStateBackupTest {
         assertDefaults(backup.read(defaultPosition = 6))
     }
 
-    private fun assertDefaults(saved: LongOperationStateBackup.Snapshot) {
+    private fun assertDefaults(saved: MainOperationBackup.Snapshot) {
         assertEquals(emptySet<Int>(), saved.selected)
-        assertEquals(-1, saved.thumbFirst)
-        assertEquals(0, saved.thumbOffset)
+        assertNull(saved.first)
+        assertEquals(0, saved.offset)
         assertEquals("1", saved.rows)
         assertEquals("1", saved.columns)
         assertEquals("0", saved.margin)

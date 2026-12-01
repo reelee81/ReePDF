@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import hu.reelee81.reepdf.core.MainOperations
 import hu.reelee81.reepdf.core.PdfOperationRunner
 import hu.reelee81.reepdf.core.PdfOperationState
 import hu.reelee81.reepdf.core.ProgressNotifyPacing
@@ -26,8 +27,8 @@ class PdfProcessingForegroundService : Service() {
         private const val EXTRA_MESSAGE = "EXTRA_MESSAGE"
         private const val EXTRA_PROGRESS = "EXTRA_PROGRESS"
         private const val ACTION_OPERATION = "hu.reelee81.reepdf.action.OPERATION"
-        const val PROGRESS_NONE = -2
-        const val PROGRESS_INDETERMINATE = -1
+        const val PROGRESS_NONE = MainOperations.PROGRESS_NONE
+        const val PROGRESS_INDETERMINATE = MainOperations.PROGRESS_INDETERMINATE
 
         private val screens = ShownScreens()
         @Volatile private var running = false

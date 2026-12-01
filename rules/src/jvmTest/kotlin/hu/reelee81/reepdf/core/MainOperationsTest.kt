@@ -1,0 +1,305 @@
+package hu.reelee81.reepdf.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MainOperationsTest {
+    @Test
+    fun everyKindKeepsTheExistingOutputAndSourceRewriteFlags() {
+        val outputs = setOf(
+            PdfOperationKind.PRINT,
+            PdfOperationKind.SEND,
+            PdfOperationKind.OPEN,
+            PdfOperationKind.SAVE_EXPORT,
+            PdfOperationKind.SAVE_WRITE
+        )
+        val rewrites = setOf(
+            PdfOperationKind.DELETE_GROUP,
+            PdfOperationKind.DELETE_SELECTED,
+            PdfOperationKind.EMPTY_PAGE,
+            PdfOperationKind.REORDER,
+            PdfOperationKind.SIGN
+        )
+        for (kind in KINDS) {
+            assertFlag(kind in outputs, kind, MainOperations::isOutput)
+            assertFlag(kind in rewrites, kind, MainOperations::rewritesSource)
+        }
+    }
+
+    @Test
+    fun everyKindKeepsTheExistingFailureMessage() {
+        val expected = mapOf(
+            PdfOperationKind.CROP to MainFailure.CROP,
+            PdfOperationKind.ROTATION to MainFailure.ROTATION,
+            PdfOperationKind.POSITION to MainFailure.POSITION,
+            PdfOperationKind.LAYOUT to MainFailure.LAYOUT,
+            PdfOperationKind.DELETE_GROUP to MainFailure.DELETE_GROUP,
+            PdfOperationKind.DELETE_SELECTED to MainFailure.DELETE_SELECTED,
+            PdfOperationKind.EMPTY_PAGE to MainFailure.EMPTY_PAGE,
+            PdfOperationKind.REORDER to MainFailure.REORDER,
+            PdfOperationKind.IMPORT to MainFailure.IMPORT,
+            PdfOperationKind.VIEWER_EDIT to MainFailure.VIEWER_EDIT,
+            PdfOperationKind.SIGN to MainFailure.SIGN,
+            PdfOperationKind.PRINT to MainFailure.GENERATE,
+            PdfOperationKind.SEND to MainFailure.SHARE,
+            PdfOperationKind.OPEN to MainFailure.OPEN,
+            PdfOperationKind.SAVE_EXPORT to MainFailure.GENERATE,
+            PdfOperationKind.SAVE_WRITE to MainFailure.GENERATE,
+            null to MainFailure.CROP
+        )
+        assertEquals(KINDS.toSet(), expected.keys)
+        for ((kind, failure) in expected) assertFailure(failure, kind)
+    }
+
+    @Test
+    fun everyKindKeepsTheExistingProgressText() {
+        val expected = mapOf(
+            PdfOperationKind.CROP to MainProgressText.CROP,
+            PdfOperationKind.ROTATION to MainProgressText.ROTATION,
+            PdfOperationKind.POSITION to MainProgressText.POSITION,
+            PdfOperationKind.LAYOUT to MainProgressText.PAGE_LAYOUT,
+            PdfOperationKind.DELETE_GROUP to MainProgressText.DELETE,
+            PdfOperationKind.DELETE_SELECTED to MainProgressText.DELETE,
+            PdfOperationKind.EMPTY_PAGE to MainProgressText.EMPTY_PAGE,
+            PdfOperationKind.REORDER to MainProgressText.REORDER,
+            PdfOperationKind.IMPORT to MainProgressText.OPENING,
+            PdfOperationKind.VIEWER_EDIT to MainProgressText.PAGE_LAYOUT,
+            PdfOperationKind.SIGN to MainProgressText.SIGNING,
+            PdfOperationKind.PRINT to MainProgressText.PRINT,
+            PdfOperationKind.SEND to MainProgressText.SHARE,
+            PdfOperationKind.OPEN to MainProgressText.PDF_READING,
+            PdfOperationKind.SAVE_EXPORT to MainProgressText.SAVE,
+            PdfOperationKind.SAVE_WRITE to MainProgressText.SAVE
+        )
+        assertEquals(PdfOperationKind.entries.toSet(), expected.keys)
+        for ((kind, text) in expected) assertEquals("$kind", text, MainOperations.progressText(kind))
+    }
+
+    @Test
+    fun anOperationStartsOnlyOnAFreeScreenAndATapAlsoWaitsForTheScreen() {
+        for (state in STATES) {
+            for (bits in 0 until 64) {
+                val flags = BooleanArray(6) { (bits shr it) and 1 == 1 }
+                val busy = MainBusy(
+                    operationShown = flags[0],
+                    updateShown = flags[1],
+                    blocked = flags[2],
+                    passwordShown = flags[3],
+                    backgroundWork = flags[4],
+                    screenBusy = flags[5],
+                    operation = state
+                )
+                val free = state is PdfOperationState.Idle && !flags[2]
+                assertEquals(free, busy.startsOperation(waitsForScreen = false))
+                assertEquals(free && !flags[5], busy.startsOperation(waitsForScreen = true))
+            }
+        }
+    }
+
+    @Test
+    fun theSelectionIsDroppedOnlyAfterDeletingTheSelectedAndSigning() {
+        for (kind in KINDS) {
+            val dropped = kind == PdfOperationKind.DELETE_SELECTED || kind == PdfOperationKind.SIGN
+            assertFlag(!dropped, kind, MainOperations::keepsSelection)
+        }
+    }
+
+    @Test
+    fun onlyAnEmptyPageWithoutResultAsksToSelectAPage() {
+        for (kind in KINDS) assertFlag(kind == PdfOperationKind.EMPTY_PAGE, kind, MainOperations::asksForPageWhenEmpty)
+    }
+
+    @Test
+    fun aFinishedOutputEndsAsOutputWhateverItReturned() {
+        for (kind in KINDS.filter(MainOperations::isOutput)) {
+            for (changed in BOOLEANS) {
+                for (cleared in BOOLEANS) assertEnding(MainEnding.OUTPUT, FINISH, kind, changed, cleared)
+            }
+        }
+    }
+
+    @Test
+    fun aFinishedLayoutChangeEndsByItsResult() {
+        for (kind in KINDS.filterNot(MainOperations::isOutput)) {
+            assertEnding(MainEnding.EMPTY, FINISH, kind, changed = false, cleared = false)
+            assertEnding(MainEnding.EMPTY, FINISH, kind, changed = false, cleared = true)
+            assertEnding(MainEnding.CLEARED, FINISH, kind, changed = true, cleared = true)
+            assertEnding(MainEnding.APPLIED, FINISH, kind, changed = true, cleared = false)
+        }
+    }
+
+    @Test
+    fun aFailureRestoresOnlyWhenTheKindRewroteTheSource() {
+        for (kind in KINDS) {
+            val expected = if (MainOperations.rewritesSource(kind)) MainEnding.FAILED_RESTORE else MainEnding.FAILED
+            for (changed in BOOLEANS) assertEnding(expected, FAIL, kind, changed, cleared = false)
+        }
+    }
+
+    @Test
+    fun aCancelRestoresAndADiscardDiscardsForEveryKind() {
+        for (kind in KINDS) {
+            assertEnding(MainEnding.RESTORE, RESTORE, kind, changed = false, cleared = false)
+            assertEnding(MainEnding.DISCARDED, DISCARDED, kind, changed = true, cleared = true)
+        }
+    }
+
+    @Test
+    fun onlyAnAppliedChangeAndACancelHandTheEndOverToTheReload() {
+        val handing = MainEnding.entries.filter { it.handsOver }
+        assertEquals(listOf(MainEnding.APPLIED, MainEnding.RESTORE), handing)
+    }
+
+    @Test
+    fun theBackButtonDoesNothingWhileAProgressWindowShows() {
+        for (open in allDialogSets()) assertBack(MainBack.Ignore, open, progressShown = true)
+    }
+
+    @Test
+    fun theBackButtonClosesTheFirstOpenDialogInTheExistingOrder() {
+        val order = listOf(
+            MainDialog.SIGNATURE_CHOOSER,
+            MainDialog.PASSWORD,
+            MainDialog.TIMESTAMP,
+            MainDialog.BATTERY_OPTIMIZATION,
+            MainDialog.NOTIFICATIONS,
+            MainDialog.ABOUT,
+            MainDialog.POSITION,
+            MainDialog.MAX_COORDINATES,
+            MainDialog.IMPORT_WARNINGS,
+            MainDialog.EXIT_APP
+        )
+        for (open in allDialogSets()) {
+            val expected = order.firstOrNull { it in open }?.let(MainBack::Close) ?: MainBack.Exit
+            assertBack(expected, open, progressShown = false)
+        }
+    }
+
+    @Test
+    fun theExitAsksWhenPagesAreShownOrReloading() {
+        assertExitAsks(false, pages = 0, reloading = false)
+        assertExitAsks(true, pages = 0, reloading = true)
+        assertExitAsks(true, pages = 1, reloading = false)
+        assertExitAsks(true, pages = 30_000, reloading = true)
+    }
+
+    @Test
+    fun theThreeBusyRulesKeepTheExistingFormulas() {
+        for (state in STATES) {
+            for (bits in 0 until 64) {
+                val flags = BooleanArray(6) { (bits shr it) and 1 == 1 }
+                val busy = MainBusy(
+                    operationShown = flags[0],
+                    updateShown = flags[1],
+                    blocked = flags[2],
+                    passwordShown = flags[3],
+                    backgroundWork = flags[4],
+                    screenBusy = flags[5],
+                    operation = state
+                )
+                val busyForIncoming = flags[0] || flags[1] || flags[3] || flags[4] || flags[5] || PdfOperationScreen.isPending(state)
+                assertEquals(!busyForIncoming, busy.takesIncoming)
+                assertEquals(!flags[2] && !flags[5] && state is PdfOperationState.Idle, busy.startsImport)
+                assertEquals(state is PdfOperationState.Idle && !flags[2], busy.isFree)
+            }
+        }
+    }
+
+    @Test
+    fun anOwnedOperationWindowShowsTheOperationsPercent() {
+        assertPercent(42, operationOwned = true, operation = 42, thumbnails = 95, tracker = 30, share = 90)
+        assertPercent(null, operationOwned = true, operation = null, thumbnails = 95, tracker = 30, share = 90)
+    }
+
+    @Test
+    fun theUpdateWindowShowsTheThumbnailsThenThePageSizes() {
+        assertPercent(95, operationOwned = false, operation = 42, thumbnails = 95, tracker = 30, share = 90)
+        assertPercent(27, operationOwned = false, operation = 42, thumbnails = null, tracker = 30, share = 90)
+        assertPercent(30, operationOwned = false, operation = 42, thumbnails = null, tracker = 30, share = null)
+        assertPercent(null, operationOwned = false, operation = 42, thumbnails = null, tracker = 100, share = null)
+        assertPercent(null, operationOwned = false, operation = null, thumbnails = null, tracker = null, share = 90)
+    }
+
+    @Test
+    fun theTrackerIsAskedOnlyWhenNeitherTheOperationNorTheThumbnailsGiveThePercent() {
+        assertTrackerAsked(false, operationOwned = true, thumbnails = null)
+        assertTrackerAsked(false, operationOwned = false, thumbnails = 95)
+        assertTrackerAsked(true, operationOwned = false, thumbnails = null)
+    }
+
+    @Test
+    fun theScreenNotifiesOnlyItsOwnProgressWhileNotHandedOverOrStillHolding() {
+        assertNotifies(true, operationOwned = false, handedOver = false, holding = false)
+        assertNotifies(true, operationOwned = false, handedOver = false, holding = true)
+        assertNotifies(false, operationOwned = false, handedOver = true, holding = false)
+        assertNotifies(true, operationOwned = false, handedOver = true, holding = true)
+        assertNotifies(false, operationOwned = true, handedOver = false, holding = true)
+        assertNotifies(false, operationOwned = true, handedOver = true, holding = true)
+    }
+
+    private fun assertFlag(expected: Boolean, kind: PdfOperationKind?, rule: (PdfOperationKind?) -> Boolean) {
+        assertEquals("$kind", expected, rule(kind))
+    }
+
+    private fun assertFailure(expected: MainFailure, kind: PdfOperationKind?) {
+        assertEquals("$kind", expected, MainOperations.failure(kind))
+    }
+
+    private fun assertEnding(
+        expected: MainEnding,
+        step: PdfOperationScreen.Step.Ended,
+        kind: PdfOperationKind?,
+        changed: Boolean,
+        cleared: Boolean
+    ) {
+        assertEquals("$step $kind changed=$changed cleared=$cleared", expected, MainOperations.ending(step, kind, changed, cleared))
+    }
+
+    private fun assertBack(expected: MainBack, open: Set<MainDialog>, progressShown: Boolean) {
+        assertEquals("$open", expected, MainOperations.back(open, progressShown))
+    }
+
+    private fun assertExitAsks(expected: Boolean, pages: Int, reloading: Boolean) {
+        if (expected) assertTrue(MainOperations.asksBeforeExit(pages, reloading))
+        else assertFalse(MainOperations.asksBeforeExit(pages, reloading))
+    }
+
+    private fun assertPercent(expected: Int?, operationOwned: Boolean, operation: Int?, thumbnails: Int?, tracker: Int?, share: Int?) {
+        assertEquals(expected, MainOperations.progressPercent(operationOwned, operation, thumbnails, { tracker }, share))
+    }
+
+    private fun assertTrackerAsked(expected: Boolean, operationOwned: Boolean, thumbnails: Int?) {
+        var asked = false
+        MainOperations.progressPercent(operationOwned, 42, thumbnails, { asked = true; 30 }, 90)
+        assertEquals(expected, asked)
+    }
+
+    private fun assertNotifies(expected: Boolean, operationOwned: Boolean, handedOver: Boolean, holding: Boolean) {
+        assertEquals(expected, MainOperations.notifiesScreenProgress(operationOwned, handedOver, holding))
+    }
+
+    private fun allDialogSets(): List<Set<MainDialog>> {
+        val dialogs = MainDialog.entries
+        return (0 until (1 shl dialogs.size)).map { bits -> dialogs.filterIndexed { i, _ -> (bits shr i) and 1 == 1 }.toSet() }
+    }
+
+    private companion object {
+        val KINDS: List<PdfOperationKind?> = PdfOperationKind.entries + listOf(null)
+        val BOOLEANS = listOf(false, true)
+        val REQUEST = PdfOperationRequest(7L, PdfOperationKind.LAYOUT, "Page layout")
+        val FINISH = PdfOperationScreen.Step.Finish(7L, null)
+        val FAIL = PdfOperationScreen.Step.Fail(7L, IllegalStateException("broken"))
+        val RESTORE = PdfOperationScreen.Step.Restore(7L)
+        val DISCARDED = PdfOperationScreen.Step.Discarded(7L)
+        val STATES = listOf(
+            PdfOperationState.Idle,
+            PdfOperationState.Running(REQUEST, 40),
+            PdfOperationState.Cancelling(REQUEST),
+            PdfOperationState.Done(REQUEST),
+            PdfOperationState.Cancelled(REQUEST),
+            PdfOperationState.Failed(REQUEST, IllegalStateException("broken"))
+        )
+    }
+}

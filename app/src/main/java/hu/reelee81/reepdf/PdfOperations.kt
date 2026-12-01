@@ -6,6 +6,7 @@ import hu.reelee81.reepdf.core.PdfOperationRequest
 import hu.reelee81.reepdf.core.PdfOperationRunner
 import hu.reelee81.reepdf.core.WorkFileCleaner
 import hu.reelee81.reepdf.core.WorkspacePresence
+import hu.reelee81.reepdf.viewer.MainOperationBackup
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,7 +16,7 @@ object PdfOperations {
 
     val cleaner = WorkFileCleaner(CoroutineScope(SupervisorJob() + Dispatchers.IO))
 
-    val stateBackup = LongOperationStateBackup()
+    val stateBackup = MainOperationBackup()
 
     val workspace = WorkspacePresence()
 

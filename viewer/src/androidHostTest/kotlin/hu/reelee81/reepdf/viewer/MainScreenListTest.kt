@@ -252,12 +252,16 @@ class MainScreenListTest {
 
     @Test
     fun theMainScreenIsBusyWhileADragWaitsForItsReorder() {
+        val calls = mutableListOf<String>()
+        val runner = FakeRunner(calls)
         val state = MainScreenState(
             CoroutineScope(Dispatchers.Unconfined),
             FakeSettings(),
             FakeProfiles(),
             shell,
-            FakePages()
+            runner,
+            FakeWork(runner, calls),
+            MainOperationBackup()
         )
         assertFalse(state.isBusy)
         state.list.dragStarted()
@@ -329,8 +333,6 @@ class MainScreenListTest {
         override val hasWorkFile = true
         var buttonWrites = 0
 
-        override suspend fun awaitFree() = Unit
-
         override fun show(texts: List<MainField>) = Unit
 
         override fun showSwitches() = Unit
@@ -356,10 +358,6 @@ class MainScreenListTest {
         override suspend fun read(profile: SettingsProfile): MainValues = throw UnsupportedOperationException()
 
         override suspend fun save(values: Map<String, EditorTransfer.Value>) = Unit
-    }
-
-    private class FakePages : MainScreenPages {
-        override fun rebuild(profilePosition: Int?): Boolean = false
     }
 
     private companion object {

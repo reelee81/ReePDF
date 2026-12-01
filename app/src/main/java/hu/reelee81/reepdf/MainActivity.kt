@@ -112,22 +112,25 @@ import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.IncomingFileKind
 import hu.reelee81.reepdf.core.IncomingFileKind.isSupportedImageFileName
 import hu.reelee81.reepdf.core.IncomingFileKind.isSupportedImageMime
+import hu.reelee81.reepdf.core.MainBack
+import hu.reelee81.reepdf.core.MainDialog
+import hu.reelee81.reepdf.core.MainFailure
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainFieldError
 import hu.reelee81.reepdf.core.MainFields
+import hu.reelee81.reepdf.core.MainOperations
 import hu.reelee81.reepdf.core.MainPages
+import hu.reelee81.reepdf.core.MainProgressText
 import hu.reelee81.reepdf.core.MainScreenRestore
 import hu.reelee81.reepdf.core.MainSetting
 import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.MainValues
 import hu.reelee81.reepdf.core.NupConfig
-import hu.reelee81.reepdf.core.NupGeometry.validPosition
 import hu.reelee81.reepdf.core.OutputFileName
 import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PageArraysFile
 import hu.reelee81.reepdf.core.PageBatch
 import hu.reelee81.reepdf.core.PageSizes
-import hu.reelee81.reepdf.core.PdfCropRect
 import hu.reelee81.reepdf.core.PdfCrops
 import hu.reelee81.reepdf.core.PdfOperationKind
 import hu.reelee81.reepdf.core.PdfOperationResult
@@ -136,7 +139,6 @@ import hu.reelee81.reepdf.core.PdfOperationScreen
 import hu.reelee81.reepdf.core.PdfOperationState
 import hu.reelee81.reepdf.core.PrefsXmlFile
 import hu.reelee81.reepdf.core.ProgressMath
-import hu.reelee81.reepdf.core.ProgressNotifyPacing
 import hu.reelee81.reepdf.core.ScaleMode
 import hu.reelee81.reepdf.core.SettingsProfile
 import hu.reelee81.reepdf.core.SettingsStore
@@ -159,13 +161,22 @@ import hu.reelee81.reepdf.pdf.PdfSourceParts
 import hu.reelee81.reepdf.pdf.PdfViewerEditOperation
 import hu.reelee81.reepdf.pdf.ProgressTracker
 import hu.reelee81.reepdf.pdf.SignedPageRenderer
+import hu.reelee81.reepdf.viewer.MainApplied
+import hu.reelee81.reepdf.viewer.MainArraysRead
+import hu.reelee81.reepdf.viewer.MainChange
 import hu.reelee81.reepdf.viewer.MainListCells
+import hu.reelee81.reepdf.viewer.MainListSpot
+import hu.reelee81.reepdf.viewer.MainOperationShell
+import hu.reelee81.reepdf.viewer.MainReload
 import hu.reelee81.reepdf.viewer.MainScreenMessage
-import hu.reelee81.reepdf.viewer.MainScreenPages
 import hu.reelee81.reepdf.viewer.MainScreenProfiles
+import hu.reelee81.reepdf.viewer.MainScreenRunner
 import hu.reelee81.reepdf.viewer.MainScreenSettings
 import hu.reelee81.reepdf.viewer.MainScreenShell
 import hu.reelee81.reepdf.viewer.MainScreenState
+import hu.reelee81.reepdf.viewer.MainStart
+import hu.reelee81.reepdf.viewer.MainStarter
+import hu.reelee81.reepdf.viewer.MainTick
 import hu.reelee81.reepdf.viewer.ViewerEditSettings
 import hu.reelee81.reepdf.viewer.ViewerEditSettingsFormat
 import hu.reelee81.reepdf.viewer.ViewerSignatureFormat
@@ -188,6 +199,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -227,8 +239,6 @@ class MainActivity : AppCompatActivity() {
             WorkspacePresence.Files(nup.exists(), PdfSourceParts.exists(parts))
     }
 
-    private class ThumbRestore(val targetIndex: Int?, val offsetPx: Int, val selected: Set<Int>?)
-
     private val cacheRoot: File by lazy { File(applicationInfo.dataDir, "cache") }
     private val appPrefs: SharedPreferences by lazy { applicationContext.getSharedPreferences(PREFS_NAME_FRAGMENT, MODE_PRIVATE) }
     private val settings by lazy { PrefsSettingsStore(appPrefs) }
@@ -267,11 +277,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var saveDocumentLauncher: ActivityResultLauncher<Intent>
     private lateinit var passwordOutCb: MaterialCheckBox
 
-    private var pendingSaveNamedPath: String? = null
-    private var pendingSaveNamedDisplayName: String? = null
     private lateinit var fileNameField: TextInputEditText
-    private var currentSigFile: File? = null
-    private var selectedSigIndex = -1
     private var fastScroller: AlwaysVisibleFastScroller? = null
     private var lastGlobalAllSelected: Boolean? = null
     private var selectedDpiIndexForSignature = 0
@@ -288,7 +294,6 @@ class MainActivity : AppCompatActivity() {
     private var thumbnailLabelPressed = false
     private var hasWindowFocusFlag: Boolean = true
     private var pendingRvUpdate: Boolean = false
-    private var isUiBlockedByProgress: Boolean = false
     private var lastNightMask: Int = -1
     private var pendingUiModeRecreate: Boolean = false
     private var savedSoftInputModeForOverlay: Int? = null
@@ -298,28 +303,15 @@ class MainActivity : AppCompatActivity() {
     private var orientationLockPrevRequested: Int? = null
     private var uiModeRecreateScheduled: Boolean = false
     private var lastConfigSnapshotForDiff: Configuration? = null
-    private var operationOverlay = false
-    private var operationId: Long? = null
-    private var operationRestore: ThumbRestore? = null
     private var pageArraysLoad: Job? = null
     private var workspaceFilesRead: Job? = null
-    private var discardOperation = false
-    private var handoverId: Long? = null
 
-    @Volatile private var isSigningCancelled: Boolean = false
-    @Volatile private var isNupRebuilding = false
     @Volatile private var isFoldableDevice: Boolean = false
     @Volatile private var deferOrientationUnlockUntilThumbnailsReady: Boolean = false
     @Volatile private var deferredOrientationUnlockRequested: Boolean = false
     @Volatile private var reloadThumbnailsGeneration: Long = 0L
 
     private val progressTracker = ProgressTracker(SystemClock::uptimeMillis)
-    private var progressMessage = ""
-    private var progressNotified = PdfProcessingForegroundService.PROGRESS_NONE
-    private var progressNotifiedAt = 0L
-    private var thumbnailPercent: Int? = null
-    private var pageSizesShare: Int? = null
-    private var percentShown = false
     private val progressTicker = object : Runnable {
         override fun run() {
             if (renderProgress()) binding.root.postDelayed(this, PROGRESS_TICK_MS)
@@ -332,7 +324,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val activeJobs = CopyOnWriteArrayList<Job>()
-    private val pendingIncomingIntents = ArrayDeque<Intent>()
     private val pendingIncomingIntentRetry = Runnable { processPendingIncomingIntents() }
     private val workspaceFilesCheck = Runnable { checkWorkspaceFiles() }
 
@@ -366,15 +357,6 @@ class MainActivity : AppCompatActivity() {
         override val hasWorkFile: Boolean
             get() = hasNupTemp()
 
-        override suspend fun awaitFree() {
-            val runner = PdfOperations.runner(this@MainActivity)
-            while (true) {
-                runner.state.first { it is PdfOperationState.Idle }
-                if (!isUiBlockedByProgress) return
-                delay(PENDING_INTENT_RETRY_MS.milliseconds)
-            }
-        }
-
         override fun show(texts: List<MainField>) = showFields(texts)
 
         override fun showSwitches() = showFieldSwitches()
@@ -397,15 +379,159 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_save_failed, message.reason), Toast.LENGTH_LONG).show()
                 is MainScreenMessage.ProfileLoadFailed ->
                     Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_load_failed, message.reason), Toast.LENGTH_LONG).show()
+                MainScreenMessage.SelectAPage ->
+                    Toast.makeText(this@MainActivity, getString(R.string.select_a_page), Toast.LENGTH_SHORT).show()
+                is MainScreenMessage.OperationFailed ->
+                    Toast.makeText(this@MainActivity, getString(failureText(message.failure), message.reason), Toast.LENGTH_LONG).show()
+                MainScreenMessage.PdfSaved ->
+                    Toast.makeText(this@MainActivity, getString(R.string.pdf_saved_successfully), Toast.LENGTH_LONG).show()
             }
         }
     }
 
-    private val screenPages: MainScreenPages = object : MainScreenPages {
-        override fun rebuild(profilePosition: Int?): Boolean = regenerateNupAsyncAndReloadThumbnails(profilePosition)
+    private val screenRunner: MainScreenRunner = object : MainScreenRunner {
+        private val runner: PdfOperationRunner
+            get() = PdfOperations.runner(this@MainActivity)
+
+        override val state: StateFlow<PdfOperationState>
+            get() = runner.state
+
+        override val isHolding: Boolean
+            get() = runner.isHolding
+
+        override fun cancel(id: Long) = runner.cancel(id)
+
+        override fun acknowledge(id: Long) = runner.acknowledge(id)
+
+        override fun handOver(id: Long) = runner.handOver(id)
+
+        override fun abandon(id: Long) = runner.abandon(id)
     }
 
-    internal val screen: MainScreenState = MainScreenState(lifecycleScope, screenSettings, screenProfiles, screenShell, screenPages)
+    private val screenWork: MainOperationShell = object : MainOperationShell {
+        override val hasSourceParts: Boolean
+            get() = hasSourceParts()
+
+        override val passwordShown: Boolean
+            get() = ::binding.isInitialized && binding.overlayDialogPassword.isVisible
+
+        override val backgroundWork: Boolean
+            get() = activeJobs.any { it.isActive }
+
+        override val workingText: String
+            get() = getString(R.string.in_progress_my)
+
+        override val updatingText: String
+            get() = getString(R.string.in_progress_ui)
+
+        override fun text(text: MainProgressText): String = getString(progressText(text))
+
+        override fun listSpot(): MainListSpot {
+            val (first, offset) = thumbnailListSpot()
+            return MainListSpot(first.takeIf { it != RecyclerView.NO_POSITION }, offset)
+        }
+
+        override fun launchChange(start: MainStart): Long? = startLayoutChange(start)
+
+        override fun changeOf(result: PdfOperationResult?): MainApplied? =
+            (result as? PdfLayoutChangeOperation.Result)?.let {
+                MainApplied(PageArrays(it.rotation, it.position, it.crops), it.defaultPosition, it.config, it.selected, it.cleared, it.pageSizes)
+            }
+
+        override fun showOperationWindow(message: String) = showProgressPanel(message)
+
+        override fun showUpdateWindow(message: String) = showUpdatePanel(message)
+
+        override fun hideWindows() = hideProgressPanels()
+
+        override fun hideUpdateWindow() = hideUpdatePanel()
+
+        override fun showNotification(message: String, percent: Int) =
+            PdfProcessingForegroundService.start(this@MainActivity, message, percent)
+
+        override fun resetProgress() {
+            progressTracker.reset()
+            binding.root.removeCallbacks(progressTicker)
+            binding.root.postDelayed(progressTicker, PROGRESS_TICK_MS)
+        }
+
+        override fun acceptProgress() {
+            progressTracker.accepting = true
+        }
+
+        override fun cancelProgress() = progressTracker.cancel()
+
+        override fun continueProgress(result: PdfOperationResult?) {
+            (result as? PdfLayoutChangeOperation.Result)?.let { progressTracker.continueFrom(it.progress) }
+        }
+
+        override fun lockOrientation() = lockScreenOrientation()
+
+        override fun unlockOrientation() = unlockScreenOrientation()
+
+        override fun pausePrefetch() {
+            if (::adapter.isInitialized) runCatching { adapter.pausePrefetchAndCancel() }
+        }
+
+        override fun resumePrefetch() {
+            if (::adapter.isInitialized) runCatching { adapter.resumePrefetch() }
+        }
+
+        override fun reload(reload: MainReload, onStarted: (() -> Unit)?) = reloadThumbnailsFromNup(
+            targetIndex = reload.first,
+            targetOffsetPx = reload.offset,
+            restorePrevious = reload.restorePrevious,
+            indicesToSelect = reload.selected,
+            onStarted = onStarted,
+            pageSizes = reload.pageSizes,
+            thumbnailsFrom = reload.thumbnailsFrom
+        )
+
+        override fun dropReloads() {
+            reloadThumbnailsGeneration++
+        }
+
+        override fun clearThumbnails() = this@MainActivity.clearThumbnails()
+
+        override fun removed(slots: List<Int>) {
+            for (i in slots) adapter.notifyItemRemoved(i)
+        }
+
+        override fun resetThumbnails(reason: String) = resetThumbDocKey(reason)
+
+        override fun refreshChecks() = showFieldChecks()
+
+        override fun clearWorkspace() = clearCacheDir()
+
+        override fun cleanupAfterSave() {
+            lifecycleScope.launch(Dispatchers.IO) { runCatching { cleanupCacheExceptTemps() } }
+        }
+
+        override suspend fun readArrays(): MainArraysRead {
+            val pages = pageArrays()
+            val nup = nupTempFile()
+            val (arrays, workspaceLeft) = withContext(Dispatchers.IO) { pages.read(nup) to nup.exists() }
+            return MainArraysRead(arrays, workspaceLeft)
+        }
+
+        override fun showImportWarnings(result: PdfOperationResult?) {
+            val warnings = (result as? PdfLayoutChangeOperation.Result)?.importWarnings.orEmpty()
+            if (warnings.isNotEmpty()) this@MainActivity.showImportWarnings(warnings)
+        }
+
+        override fun deliver(kind: PdfOperationKind?, result: PdfOperationResult?) = deliverOutput(kind, result)
+
+        override fun handoverFinished() {
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && ::adapter.isInitialized) {
+                adapter.stopRendering()
+            }
+        }
+
+        override fun maybeRecreate() = maybeRunDeferredUiModeRecreate()
+    }
+
+    internal val screen: MainScreenState =
+        MainScreenState(lifecycleScope, screenSettings, screenProfiles, screenShell, screenRunner, screenWork, PdfOperations.stateBackup)
 
     private val savePrefsLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK && result.data?.data != null) {
@@ -485,17 +611,7 @@ class MainActivity : AppCompatActivity() {
         serviceScreen.show()
         session = if (savedInstanceState == null) sessions.incrementAndGet() else sessions.get()
         if (savedInstanceState == null) {
-            val operations = PdfOperations.runner(this)
-            when (val start = PdfOperationScreen.onFreshStart(operations.state.value)) {
-                is PdfOperationScreen.FreshStart.Discard -> {
-                    discardOperation = true
-                    operations.cancel(start.cancel)
-                }
-                is PdfOperationScreen.FreshStart.ClearCache -> {
-                    start.acknowledge?.let { operations.acknowledge(it) }
-                    clearCacheDir()
-                }
-            }
+            screen.operations.freshStart()
         }
 
         val theme = synchronized(prefsBackupLock) {
@@ -718,14 +834,12 @@ class MainActivity : AppCompatActivity() {
                 if (uri != null) {
                     startSaveWrite(uri)
                 } else {
-                    pendingSaveNamedPath = null
-                    pendingSaveNamedDisplayName = null
+                    screen.operations.saveTargetDropped()
                     lifecycleScope.launch(Dispatchers.IO) { cleanupCacheExceptTemps() }
                     maybeRunDeferredUiModeRecreate()
                 }
             } else {
-                pendingSaveNamedPath = null
-                pendingSaveNamedDisplayName = null
+                screen.operations.saveTargetDropped()
                 lifecycleScope.launch(Dispatchers.IO) { cleanupCacheExceptTemps() }
                 maybeRunDeferredUiModeRecreate()
             }
@@ -735,8 +849,8 @@ class MainActivity : AppCompatActivity() {
         adapter = ThumbnailAdapter(
             screen.list,
             nupTempFile().absolutePath,
-            deleteListener = { pos -> deleteNupPageGroupAndMirrorSource(pos) },
-            rotateLeftListener = { pos -> rotateLeftNupPageGroupAndMirrorSource(pos) },
+            deleteListener = { pos -> screen.operations.delete(pos) },
+            rotateLeftListener = { pos -> screen.operations.rotate(pos) },
             positionListener = { pos -> showPositionDialog(listOf(pos), fromMainWindow = false) },
             positionIcon = { mark -> positionIcons[mark] },
             cropListener = { pos -> openPageCropper(pos) },
@@ -849,7 +963,7 @@ class MainActivity : AppCompatActivity() {
 
                 if (screen.list.dragEnded()) {
                     val doPersist = {
-                        screen.list.takeReorder()?.let(::persistNupOrderToSourceTemp)
+                        screen.list.takeReorder()?.let(screen.operations::reorder)
                         screen.list.dragFinished()
                         try { fastScroller?.setTemporarilyDisabled(false) } catch (_: Exception) {}
                         updateButtonsState()
@@ -876,7 +990,7 @@ class MainActivity : AppCompatActivity() {
             }
         }).attachToRecyclerView(rvThumbnails)
 
-        emptyPage.setOnClickListener { addEmptyPageToSource() }
+        emptyPage.setOnClickListener { screen.operations.emptyPage() }
         selectPdf.setOnClickListener { launchSelectPdf() }
         printPdf.setOnClickListener { printNupPdf() }
         savePdf.setOnClickListener { saveNupPdf() }
@@ -917,8 +1031,10 @@ class MainActivity : AppCompatActivity() {
                 )
             }
 
-        pendingSaveNamedPath = savedInstanceState?.getString("state_pending_save_path")
-        pendingSaveNamedDisplayName = savedInstanceState?.getString("state_pending_save_name")
+        screen.operations.saveTargetAsked(
+            savedInstanceState?.getString("state_pending_save_path"),
+            savedInstanceState?.getString("state_pending_save_name")
+        )
         placerResult = PlacerResult.from(savedInstanceState)
         receiveCropResult(CropResult.from(savedInstanceState))
         viewerResult = savedInstanceState?.getString("state_viewer_result")?.toUri()
@@ -960,11 +1076,11 @@ class MainActivity : AppCompatActivity() {
         when (plan) {
             is MainScreenRestore.Plan.AwaitOperation -> {
                 dropPendingResults()
-                operationRestore = ThumbRestore(plan.firstVisible, plan.firstOffset, plan.selected)
+                screen.operations.awaitOperation(MainListSpot(plan.firstVisible, plan.firstOffset, plan.selected))
             }
             is MainScreenRestore.Plan.Reload -> {
                 if (plan.lockUntilReload) {
-                    showInProgressUpdateUI(getString(R.string.in_progress_ui))
+                    screen.operations.showUpdate(getString(R.string.in_progress_ui))
                     lockScreenOrientation()
                 }
 
@@ -976,7 +1092,7 @@ class MainActivity : AppCompatActivity() {
                     thumbnailsFrom = 0,
                     onStarted = {
                         afterPageArrays {
-                            hideInProgressIfShownUpdateUI()
+                            screen.operations.hideUpdate()
                             unlockScreenOrientation()
                             finishStartupRestore()
                         }
@@ -1000,70 +1116,35 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-
-                if (::binding.isInitialized) {
-                    if (binding.overlayProgressDialog.isVisible || binding.overlayProgressDialogUpdateUi.isVisible) {
-                        return
-                    }
-
-                    if (binding.overlayDialogSignatureChooser.isVisible) {
-                        binding.overlayDialogSignatureChooser.performClick()
-                        return
-                    }
-
-                    if (binding.overlayDialogPassword.isVisible) {
-                        binding.overlayDialogPassword.performClick()
-                        return
-                    }
-
-                    if (binding.overlayDialogTimestamp.isVisible) {
-                        binding.overlayDialogTimestamp.performClick()
-                        return
-                    }
-
-                    if (binding.overlayDialogBatteryOptimization.isVisible) {
-                        binding.overlayDialogBatteryOptimization.performClick()
-                        return
-                    }
-
-                    if (binding.overlayDialogNotifications.isVisible) {
-                        binding.overlayDialogNotifications.performClick()
-                        return
-                    }
-
-                    if (binding.overlayDialogAbout.isVisible) {
-                        binding.overlayDialogAbout.performClick()
-                        return
-                    }
-
-                    if (binding.overlayDialogPositionOnPage.isVisible) {
-                        binding.overlayDialogPositionOnPage.performClick()
-                        return
-                    }
-
-                    if (binding.overlayDialogMaxCoordinates.isVisible) {
-                        binding.overlayDialogMaxCoordinates.performClick()
-                        return
-                    }
-
-                    if (binding.overlayDialogImportWarnings.isVisible) {
-                        binding.overlayDialogImportWarnings.performClick()
-                        return
-                    }
-
-                    if (binding.overlayDialogExitApp.isVisible) {
-                        binding.overlayDialogExitApp.performClick()
-                        return
-                    }
+                if (!::binding.isInitialized) {
+                    requestExit()
+                    return
                 }
-
-                requestExit()
+                val open = MainDialog.entries.filter { dialogOverlay(it).isVisible }.toSet()
+                when (val back = MainOperations.back(open, screen.operations.progressShown)) {
+                    MainBack.Ignore -> Unit
+                    is MainBack.Close -> dialogOverlay(back.dialog).performClick()
+                    MainBack.Exit -> requestExit()
+                }
             }
         })
     }
 
+    private fun dialogOverlay(dialog: MainDialog): View = when (dialog) {
+        MainDialog.SIGNATURE_CHOOSER -> binding.overlayDialogSignatureChooser
+        MainDialog.PASSWORD -> binding.overlayDialogPassword
+        MainDialog.TIMESTAMP -> binding.overlayDialogTimestamp
+        MainDialog.BATTERY_OPTIMIZATION -> binding.overlayDialogBatteryOptimization
+        MainDialog.NOTIFICATIONS -> binding.overlayDialogNotifications
+        MainDialog.ABOUT -> binding.overlayDialogAbout
+        MainDialog.POSITION -> binding.overlayDialogPositionOnPage
+        MainDialog.MAX_COORDINATES -> binding.overlayDialogMaxCoordinates
+        MainDialog.IMPORT_WARNINGS -> binding.overlayDialogImportWarnings
+        MainDialog.EXIT_APP -> binding.overlayDialogExitApp
+    }
+
     private fun requestExit() {
-        if (!::binding.isInitialized || (screen.list.count == 0 && !screen.list.reloading)) {
+        if (!::binding.isInitialized || !MainOperations.asksBeforeExit(screen.list.count, screen.list.reloading)) {
             finishAndRemoveTask()
             return
         }
@@ -1189,9 +1270,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun maybeRunDeferredUiModeRecreate() {
         if (!pendingUiModeRecreate) return
-        if (isUiBlockedByProgress) return
+        if (screen.operations.blocked) return
         if (orientationLockPrevRequested != null) return
-        if (pendingSaveNamedPath != null) return
+        if (screen.operations.pendingSavePath != null) return
 
         pendingUiModeRecreate = false
         scheduleUiModeRecreate()
@@ -1308,7 +1389,7 @@ class MainActivity : AppCompatActivity() {
 
         if (nightMask == Configuration.UI_MODE_NIGHT_UNDEFINED) {
             if (nonUiModeConfigChangeNeedsRecreate) {
-                if (isUiBlockedByProgress || orientationLockPrevRequested != null) {
+                if (screen.operations.blocked || orientationLockPrevRequested != null) {
                     pendingUiModeRecreate = true
                 } else {
                     scheduleUiModeRecreate()
@@ -1322,7 +1403,7 @@ class MainActivity : AppCompatActivity() {
             lastNightMask = nightMask
 
             if (nonUiModeConfigChangeNeedsRecreate) {
-                if (isUiBlockedByProgress || orientationLockPrevRequested != null) {
+                if (screen.operations.blocked || orientationLockPrevRequested != null) {
                     pendingUiModeRecreate = true
                 } else {
                     scheduleUiModeRecreate()
@@ -1336,7 +1417,7 @@ class MainActivity : AppCompatActivity() {
             lastNightMask = nightMask
 
             if (nonUiModeConfigChangeNeedsRecreate) {
-                if (isUiBlockedByProgress || orientationLockPrevRequested != null) {
+                if (screen.operations.blocked || orientationLockPrevRequested != null) {
                     pendingUiModeRecreate = true
                 } else {
                     scheduleUiModeRecreate()
@@ -1363,7 +1444,7 @@ class MainActivity : AppCompatActivity() {
                     return@post
                 }
 
-                if (isUiBlockedByProgress || orientationLockPrevRequested != null) {
+                if (screen.operations.blocked || orientationLockPrevRequested != null) {
                     pendingUiModeRecreate = true
                 } else {
                     scheduleUiModeRecreate()
@@ -1371,7 +1452,7 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             if (nonUiModeConfigChangeNeedsRecreate) {
-                if (isUiBlockedByProgress || orientationLockPrevRequested != null) {
+                if (screen.operations.blocked || orientationLockPrevRequested != null) {
                     pendingUiModeRecreate = true
                 } else {
                     scheduleUiModeRecreate()
@@ -1400,8 +1481,8 @@ class MainActivity : AppCompatActivity() {
                 )
             )
         }
-        pendingSaveNamedPath?.let { outState.putString("state_pending_save_path", it) }
-        pendingSaveNamedDisplayName?.let { outState.putString("state_pending_save_name", it) }
+        screen.operations.pendingSavePath?.let { outState.putString("state_pending_save_path", it) }
+        screen.operations.pendingSaveName?.let { outState.putString("state_pending_save_name", it) }
         val reopenChooser = placerChooserSignature?.takeIf { ::binding.isInitialized && binding.overlayDialogSignatureChooser.isVisible }
         (placerResult ?: reopenChooser?.let(PlacerResult::cancelled))?.saveTo(outState)
         cropResult?.saveTo(outState)
@@ -1420,7 +1501,9 @@ class MainActivity : AppCompatActivity() {
         if (::binding.isInitialized && binding.overlayDialogPassword.isVisible) return
         if (orientationLockPrevRequested != null) return
 
-        orientationLockPrevRequested = requestedOrientation
+        val requested = requestedOrientation
+        orientationLockPrevRequested =
+            if (requested == ActivityInfo.SCREEN_ORIENTATION_LOCKED) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else requested
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
     }
 
@@ -1431,7 +1514,13 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val prev = orientationLockPrevRequested ?: return
+        val prev = orientationLockPrevRequested
+        if (prev == null) {
+            if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_LOCKED) {
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+            return
+        }
         orientationLockPrevRequested = null
         requestedOrientation = prev
     }
@@ -1451,13 +1540,7 @@ class MainActivity : AppCompatActivity() {
         setIntent(Intent())
     }
 
-    private fun isBusyForIncomingIntent(): Boolean =
-        binding.overlayProgressDialog.isVisible ||
-            binding.overlayProgressDialogUpdateUi.isVisible ||
-            binding.overlayDialogPassword.isVisible ||
-            activeJobs.any { it.isActive } ||
-            screen.isBusy ||
-            PdfOperationScreen.isPending(PdfOperations.runner(this).state.value)
+    private fun isBusyForIncomingIntent(): Boolean = !screen.operations.busy().takesIncoming
 
     private fun checkWorkspaceFiles() {
         binding.root.removeCallbacks(workspaceFilesCheck)
@@ -1482,7 +1565,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun readyForWorkspaceCheck(): Boolean {
         if (isFinishing || isDestroyed || screen.list.count == 0) return false
-        if (isBusyForIncomingIntent() || isNupRebuilding) {
+        if (isBusyForIncomingIntent() || screen.operations.rebuilding) {
             binding.root.postDelayed(workspaceFilesCheck, PENDING_INTENT_RETRY_MS)
             return false
         }
@@ -1491,20 +1574,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun processPendingIncomingIntents() {
         binding.root.removeCallbacks(pendingIncomingIntentRetry)
-        if (pendingIncomingIntents.isEmpty() || isFinishing || isDestroyed) return
+        val operations = screen.operations
+        if (!operations.hasIncoming || isFinishing || isDestroyed) return
         if (isBusyForIncomingIntent()) {
             binding.root.postDelayed(pendingIncomingIntentRetry, PENDING_INTENT_RETRY_MS)
             return
         }
-        handleIncomingShareIntent(pendingIncomingIntents.removeFirst())
-        if (pendingIncomingIntents.isNotEmpty()) {
+        (operations.nextIncoming() as? Intent)?.let(::handleIncomingShareIntent)
+        if (operations.hasIncoming) {
             binding.root.postDelayed(pendingIncomingIntentRetry, PENDING_INTENT_RETRY_MS)
         }
     }
 
     private fun handleIncomingShareIntent(intent: Intent) {
         if (::binding.isInitialized && isBusyForIncomingIntent()) {
-            pendingIncomingIntents.addLast(Intent(intent))
+            screen.operations.queueIncoming(Intent(intent))
             binding.root.removeCallbacks(pendingIncomingIntentRetry)
             binding.root.postDelayed(pendingIncomingIntentRetry, PENDING_INTENT_RETRY_MS)
             return
@@ -1932,8 +2016,6 @@ class MainActivity : AppCompatActivity() {
                 file.name.removePrefix("sign_").removeSuffix(".png").replace('_', ' ')
             }.toTypedArray()
 
-            selectedSigIndex = -1
-
             val lastDpiSaved = storedSetting(MainSettings.SIGNATURE_DPI).coerceIn(0, 1)
             selectedDpiIndexForSignature = lastDpiSaved
 
@@ -2356,12 +2438,10 @@ class MainActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
 
-                signWithSignature(sigFile, inputXmm, inputYmm, dpiSelectedIndex, applyScanEffect, applyGrayscalePage)
+                signWithSignature(sigFile, inputXmm, inputYmm, dpiSelectedIndex, applyScanEffect, applyGrayscalePage, MainStarter.USER)
             }
 
             listView.setOnItemClickListener { _, _, position, _ ->
-                if (position >= 4) currentSigFile = signatureFiles[position - 4]
-
                 btnRemove.isEnabled = (position >= 4)
                 btnOk.isEnabled     = false
 
@@ -2400,7 +2480,8 @@ class MainActivity : AppCompatActivity() {
         inputYmm: Float,
         dpiIndex: Int,
         applyScanEffect: Boolean,
-        applyGrayscalePage: Boolean
+        applyGrayscalePage: Boolean,
+        starter: MainStarter
     ) {
         val overlay = binding.overlayDialogSignatureChooser
         lifecycleScope.launch(Dispatchers.Main) {
@@ -2421,8 +2502,6 @@ class MainActivity : AppCompatActivity() {
             val maxYi = floor(maxYf).toInt()
 
             if (inputXmm !in 0f..maxXf || inputYmm !in 0f..maxYf) {
-                currentSigFile = null
-
                 overlay.visibility = View.GONE
                 overlay.setOnClickListener(null)
 
@@ -2439,7 +2518,8 @@ class MainActivity : AppCompatActivity() {
                 inputXMM = inputXmm,
                 inputYMM = inputYmm,
                 applyScanEffect = applyScanEffect,
-                applyGrayscalePage = applyGrayscalePage
+                applyGrayscalePage = applyGrayscalePage,
+                starter = starter
             )
 
             overlay.visibility = View.GONE
@@ -2487,11 +2567,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyPlacerResult() {
         val result = placerResult ?: return
-        if (!startupRestoreDone || isUiBlockedByProgress) return
+        if (!startupRestoreDone || screen.operations.blocked) return
         placerResult = null
         if (result.saved) {
             selectedDpiIndexForSignature = result.dpiIndex
-            signWithSignature(File(result.signaturePath), result.xMm, result.yMm, result.dpiIndex, result.scanEffect, result.grayscale)
+            signWithSignature(
+                File(result.signaturePath), result.xMm, result.yMm, result.dpiIndex, result.scanEffect, result.grayscale, MainStarter.RESULT
+            )
         } else if (!binding.overlayDialogSignatureChooser.isVisible) {
             showSignatureDialog(result.signaturePath)
         }
@@ -2513,7 +2595,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyViewerResult() {
         val uri = viewerResult ?: return
-        if (!startupRestoreDone || isUiBlockedByProgress) return
+        if (!startupRestoreDone || screen.operations.blocked) return
         viewerResult = null
         handleEditedPdfFromViewer(uri)
     }
@@ -2653,8 +2735,7 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) { }
 
         val longOpRunning = runCatching {
-            isUiBlockedByProgress ||
-                    (::binding.isInitialized && (binding.overlayProgressDialog.isVisible || binding.overlayProgressDialogUpdateUi.isVisible))
+            screen.operations.blocked || screen.operations.progressShown
         }.getOrDefault(false)
 
         if (!longOpRunning) {
@@ -2726,7 +2807,7 @@ class MainActivity : AppCompatActivity() {
 
         screen.fields.storeCurrent()
         (findViewById<RecyclerView>(R.id.rv_thumbnails).adapter as? ThumbnailAdapter)?.close()
-        handoverId?.let { PdfOperations.runner(this).abandon(it) }
+        screen.operations.abandonHandover()
         if (isFinishing && !isChangingConfigurations && session == sessions.get()) {
             val operations = PdfOperations.runner(this)
             val cancelled = PdfOperationScreen.onFinishing(operations.state.value)
@@ -2810,7 +2891,7 @@ class MainActivity : AppCompatActivity() {
         val deleteBtn = findViewById<AppCompatImageButton>(R.id.delete_select)
         if (deleteBtn.getTag(R.id.delete_select) != true) {
             deleteBtn.setOnClickListener {
-                deleteSelectedNupGroups()
+                screen.operations.deleteSelected()
             }
             deleteBtn.setTag(R.id.delete_select, true)
         }
@@ -2820,7 +2901,7 @@ class MainActivity : AppCompatActivity() {
         val rotateLeftBtn = findViewById<AppCompatImageButton>(R.id.rotate_left_select)
         if (rotateLeftBtn.getTag(R.id.rotate_left_select) != true) {
             rotateLeftBtn.setOnClickListener {
-                rotateLeftSelectedNupGroups()
+                screen.operations.rotateSelected()
             }
             rotateLeftBtn.setTag(R.id.rotate_left_select, true)
         }
@@ -2865,29 +2946,19 @@ class MainActivity : AppCompatActivity() {
             ?.resetForNewDocument("$reason|${System.nanoTime()}")
     }
 
-    private fun showInProgressUpdateUI(
-        message: String = getString(R.string.in_progress_ui),
-    ) {
-        val resolvedMessage = message.ifBlank { getString(R.string.in_progress_ui) }
-
-        PdfProcessingForegroundService.start(this, resolvedMessage)
-        resetProgress(resolvedMessage)
-
+    private fun showUpdatePanel(message: String) {
         runCatching {
             val panel = binding.overlayProgressDialogUpdateUiPanel
             panel.removeAllViews()
             val view = LayoutInflater.from(this).inflate(R.layout.progress_dialog_update_ui, panel, false)
-            view.findViewById<MaterialTextView>(R.id.progress_bar_update_ui_simple_text)?.text = resolvedMessage
+            view.findViewById<MaterialTextView>(R.id.progress_bar_update_ui_simple_text)?.text = message
             panel.addView(view)
             binding.overlayProgressDialogUpdateUi.visibility = View.VISIBLE
         }.onFailure {
         }
-
-        isUiBlockedByProgress = true
     }
 
-
-    private fun hideInProgressIfShownUpdateUI() {
+    private fun hideUpdatePanel() {
         PdfProcessingForegroundService.stop(this)
         binding.root.removeCallbacks(progressTicker)
 
@@ -2895,8 +2966,6 @@ class MainActivity : AppCompatActivity() {
             binding.overlayProgressDialogUpdateUi.visibility = View.GONE
         }.onFailure {
         }
-
-        isUiBlockedByProgress = false
     }
 
     private suspend fun backupSelectionState() {
@@ -2908,116 +2977,22 @@ class MainActivity : AppCompatActivity() {
             spot = thumbnailListSpot()
         }
 
-        PdfOperations.stateBackup.saveSelection(selected, spot.first, spot.second)
+        PdfOperations.stateBackup.saveSelection(selected, spot.first.takeIf { it != RecyclerView.NO_POSITION }, spot.second)
     }
 
-    private fun backupUiStateBeforeLongOperation() {
+    private fun showProgressPanel(message: String) {
         runCatching {
-            PdfOperations.stateBackup.saveLayout(screen.list.mapping, screen.list.defaultPosition)
-        }.onFailure {
-        }
-    }
-
-    private fun clearOperationStateBackup() {
-        PdfOperations.stateBackup.clear()
-    }
-
-    private suspend fun restoreAfterCancel(restoreNupBackup: () -> Boolean) {
-        val saved = PdfOperations.stateBackup.read(screen.list.defaultPosition)
-        val pages = pageArrays()
-        val nup = nupTempFile()
-        val (restoredArrays, workspaceLeft) = withContext(Dispatchers.IO) { pages.read(nup) to nup.exists() }
-
-        clearOperationStateBackup()
-
-        when {
-            restoredArrays != null -> screen.list.arraysLoaded(restoredArrays)
-            !workspaceLeft -> screen.list.arraysCleared()
-        }
-
-        val restoredNupBackup = restoreNupBackup()
-
-        resetThumbDocKey("cancelLongRunningWorkAndCleanup")
-
-        if (restoredNupBackup) {
-            runCatching {
-                screen.fields.restore(
-                    saved.rows,
-                    saved.columns,
-                    saved.margin,
-                    landscape = !saved.isPortrait,
-                    frame = saved.drawFrame,
-                    scale = ScaleMode.of(saved.scale, saved.fit)
-                )
-
-                screen.list.built = NupConfig(
-                    saved.rows.toIntOrNull() ?: 1,
-                    saved.columns.toIntOrNull() ?: 1,
-                    saved.margin.toIntOrNull() ?: 0,
-                    !saved.isPortrait,
-                    saved.drawFrame,
-                    saved.scale,
-                    saved.fit
-                )
-
-                screen.list.defaultPosition = validPosition(saved.defaultPosition)
-            }
-        }
-
-        progressTracker.accepting = true
-        reloadThumbnailsFromNup(
-            targetIndex = saved.thumbFirst.takeIf { it != RecyclerView.NO_POSITION },
-            targetOffsetPx = saved.thumbOffset,
-            restorePrevious = true,
-            indicesToSelect = saved.selected,
-            thumbnailsFrom = 0,
-            onStarted = {
-                unlockScreenOrientation()
-                hideInProgressIfShownUpdateUI()
-                isSigningCancelled = false
-                finishHandover()
-            }
-        )
-    }
-
-    private fun showInProgress(message: String) {
-        val resolvedMessage = message.ifBlank { getString(R.string.in_progress_my) }
-
-        runCatching {
-            val wasShowingForBackup = (binding.overlayProgressDialog.isVisible)
-            if (!wasShowingForBackup) {
-                backupUiStateBeforeLongOperation()
-            }
-        }.onFailure {
-        }
-
-        operationOverlay = true
-
-        runCatching {
-            val wasShowing = (binding.overlayProgressDialog.isVisible)
-
-            if (!wasShowing) {
-                progressTracker.accepting = true
-                resetProgress(resolvedMessage)
-            }
-            progressMessage = resolvedMessage
-            progressNotified = PdfProcessingForegroundService.PROGRESS_NONE
-
             val panel = binding.overlayProgressDialogPanel
             panel.removeAllViews()
             val view = LayoutInflater.from(this).inflate(R.layout.progress_dialog, panel, false)
-            view.findViewById<MaterialTextView>(R.id.progress_bar_simple_text)?.text = resolvedMessage
+            view.findViewById<MaterialTextView>(R.id.progress_bar_simple_text)?.text = message
             view.findViewById<MaterialTextView>(R.id.progress_bar_percent)?.let { percent ->
                 percent.minWidth = ceil(percent.paint.measureText(getString(R.string.progress_percent, 100))).toInt()
             }
 
             val btnCancel = view.findViewById<MaterialButton>(R.id.progress_bar_cancel)
             btnCancel?.setOnClickListener {
-                operationId?.let { PdfOperations.runner(this).cancel(it) }
-
-                hideInProgressIfShown()
-
-                showInProgressUpdateUI()
+                screen.operations.cancelPressed()
             }
 
             panel.addView(view)
@@ -3025,45 +3000,26 @@ class MainActivity : AppCompatActivity() {
         }.onFailure {
         }
 
-        isUiBlockedByProgress = true
-
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    }
-
-    private fun resetProgress(message: String) {
-        progressTracker.reset()
-        progressMessage = message
-        progressNotified = PdfProcessingForegroundService.PROGRESS_NONE
-        progressNotifiedAt = 0L
-        thumbnailPercent = null
-        pageSizesShare = null
-        percentShown = false
-        binding.root.removeCallbacks(progressTicker)
-        binding.root.postDelayed(progressTicker, PROGRESS_TICK_MS)
     }
 
     private fun progressStage(remaining: Long): PdfProgress = progressTracker.stage(remaining)
 
     private fun renderProgress(): Boolean {
         if (!::binding.isInitialized || isFinishing || isDestroyed) return false
-        val linear = binding.overlayProgressDialog.isVisible
-        if (!linear && !binding.overlayProgressDialogUpdateUi.isVisible) return false
 
         val now = SystemClock.uptimeMillis()
-        if (now - progressTracker.startedAt < ProgressNotifyPacing.REVEAL_MS) return true
-
-        val percent = if (operationOverlay) {
-            (PdfOperations.runner(this).state.value as? PdfOperationState.Running)?.percent
-                ?: PdfProcessingForegroundService.PROGRESS_INDETERMINATE
-        } else {
-            thumbnailPercent
-                ?: ProgressMath.screenPercent(progressTracker.percent(now, PROGRESS_IDLE_MS), pageSizesShare)
-                ?: PdfProcessingForegroundService.PROGRESS_INDETERMINATE
+        val tick = screen.operations.tick(now, progressTracker.startedAt) { progressTracker.percent(now, PROGRESS_IDLE_MS) }
+        val draw = when (tick) {
+            MainTick.Stop -> return false
+            MainTick.Wait -> return true
+            is MainTick.Draw -> tick
         }
+        val percent = draw.percent
 
         val indicator: BaseProgressIndicator<*>?
         val label: TextView?
-        if (linear) {
+        if (draw.linear) {
             indicator = binding.overlayProgressDialogPanel.findViewById(R.id.progress_bar_indicator)
             label = binding.overlayProgressDialogPanel.findViewById(R.id.progress_bar_percent)
         } else {
@@ -3075,23 +3031,16 @@ class MainActivity : AppCompatActivity() {
             indicator?.setProgressCompat(percent, true)
             label?.text = getString(R.string.progress_percent, percent)
             label?.visibility = View.VISIBLE
-            percentShown = true
         } else {
             if (indicator?.isIndeterminate == false) indicator.isIndeterminate = true
-            label?.visibility = if (linear) View.GONE else View.INVISIBLE
+            label?.visibility = if (draw.linear) View.GONE else View.INVISIBLE
         }
 
-        if (notifiesScreenProgress() &&
-            ProgressNotifyPacing.waitMs(progressTracker.startedAt, progressNotified, progressNotifiedAt, percent, now) == 0L
-        ) {
-            progressNotified = percent
-            progressNotifiedAt = now
-            PdfProcessingForegroundService.start(this, progressMessage, percent)
-        }
+        if (draw.notify) PdfProcessingForegroundService.start(this, screen.operations.message, percent)
         return true
     }
 
-    private fun hideInProgressIfShown() {
+    private fun hideProgressPanels() {
         PdfProcessingForegroundService.stop(this)
         binding.root.removeCallbacks(progressTicker)
 
@@ -3101,12 +3050,8 @@ class MainActivity : AppCompatActivity() {
         }.onFailure {
         }
 
-        isUiBlockedByProgress = false
-
         window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
-
-    private fun currentNupConfigFromInputs(): NupConfig = screen.fields.layout()
 
     private fun launchSelectPdf() {
         val i = Intent(Intent.ACTION_GET_CONTENT).apply {
@@ -3162,7 +3107,7 @@ class MainActivity : AppCompatActivity() {
         while (true) {
             runner.state.first { it is PdfOperationState.Idle }
             val started = withStarted {
-                !isUiBlockedByProgress && !screen.isBusy && runner.state.value is PdfOperationState.Idle && startImport(sources)
+                screen.operations.busy().startsImport && startImport(sources)
             }
             if (started) return
             delay(PENDING_INTENT_RETRY_MS.milliseconds)
@@ -3245,36 +3190,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startImport(sources: List<PdfImportOperation.Source>): Boolean {
-        val selected = screen.list.selectedSlots()
-        val oldPer = screen.list.per
+    private fun startImport(sources: List<PdfImportOperation.Source>): Boolean =
+        screen.operations.start(PdfOperationKind.IMPORT, MainStarter.INCOMING) { start ->
+            val operation = PdfImportOperation(
+                files = operationFiles(),
+                saveSelection = start::saveSelection,
+                input = PdfImportOperation.Input(
+                    sources = sources,
+                    oldPerGroup = start.per,
+                    config = start.layout,
+                    crops = start.arrays.crops,
+                    rotation = start.arrays.rotation.copyOf(),
+                    position = start.arrays.position.copyOf(),
+                    defaultPosition = start.defaultPosition,
+                    batchSize = PageBatch.PAGES,
+                    selected = start.selected
+                ),
+                progress = operationProgress(ProgressMath.THUMBNAIL_PHASE_START),
+                imageToPdf = ::createTempPdfFromImageFile,
+                warn = { warning, error -> Log.w("PdfMuPdfFitBounds", warning, error) }
+            )
 
-        val operation = PdfImportOperation(
-            files = operationFiles(),
-            saveSelection = selectionSaver(selected),
-            input = PdfImportOperation.Input(
-                sources = sources,
-                oldPerGroup = oldPer,
-                config = currentNupConfigFromInputs(),
-                crops = screen.list.crops,
-                rotation = screen.list.rotation.copyOf(),
-                position = screen.list.positions.copyOf(),
-                defaultPosition = screen.list.defaultPosition,
-                batchSize = PageBatch.PAGES,
-                selected = selected
-            ),
-            progress = operationProgress(ProgressMath.THUMBNAIL_PHASE_START),
-            imageToPdf = ::createTempPdfFromImageFile,
-            warn = { warning, error -> Log.w("PdfMuPdfFitBounds", warning, error) }
-        )
-
-        return startOperation(
-            PdfOperationKind.IMPORT,
-            getString(R.string.in_progress_opening),
-            onCancelled = operation::restoreIfBackedUp,
-            work = operation::execute
-        )
-    }
+            runOperation(start, onCancelled = operation::restoreIfBackedUp, work = operation::execute)
+        }
 
     @WorkerThread
     @Throws(IOException::class)
@@ -3660,33 +3598,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun writerProps(): WriterProperties = PdfIo.writerProperties()
 
-    private fun addEmptyPageToSource() {
-        if (!hasSourceParts()) {
-            Toast.makeText(this, getString(R.string.select_a_page), Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        startLayoutChange(
-            PdfOperationKind.EMPTY_PAGE,
-            getString(R.string.in_progress_adding_empty_page),
-            PdfLayoutChangeOperation.Change.AddEmptyPage
-        )
-    }
-
-    private fun regenerateNupAsyncAndReloadThumbnails(profilePosition: Int?): Boolean {
-        if (isNupRebuilding) return false
-        isNupRebuilding = true
-
-        val oldPer = screen.list.per
-
-        return startLayoutChange(
-            PdfOperationKind.LAYOUT,
-            getString(R.string.in_progress_page_layout),
-            PdfLayoutChangeOperation.Change.Rebuild(oldPer, resetPositions = profilePosition != null),
-            newDefaultPosition = profilePosition ?: screen.list.defaultPosition
-        )
-    }
-
     private fun clearThumbnails() {
         val oldCount = screen.list.count
         screen.list.clear()
@@ -3703,10 +3614,7 @@ class MainActivity : AppCompatActivity() {
         thumbnailsFrom: Int? = null
     ) {
         val myGen = ++reloadThumbnailsGeneration
-        if (thumbnailsFrom != null) {
-            thumbnailPercent = if (thumbnailsFrom > 0) thumbnailsFrom else null
-            pageSizesShare = if (thumbnailsFrom > 0) null else ProgressMath.THUMBNAIL_PHASE_START
-        }
+        screen.operations.reloadStarted(thumbnailsFrom)
 
         val shouldDeferUnlock = (orientationLockPrevRequested != null)
         if (shouldDeferUnlock) {
@@ -3733,7 +3641,7 @@ class MainActivity : AppCompatActivity() {
         fun countFinishedThumbnails() {
             val from = thumbnailsStart ?: return
             if (thumbnailsWaited == 0 || myGen != reloadThumbnailsGeneration) return
-            thumbnailPercent = ProgressMath.thumbnailPercent(from, thumbnailsWaited, thumbnailsWaited - pendingKeys.size)
+            screen.operations.thumbnailsCounted(ProgressMath.thumbnailPercent(from, thumbnailsWaited, thumbnailsWaited - pendingKeys.size))
         }
 
         fun cleanupWaitersIfOwner() {
@@ -3775,10 +3683,7 @@ class MainActivity : AppCompatActivity() {
 
             releasedUiOnce = true
             cleanupWaitersIfOwner()
-            if (thumbnailsFrom != null) {
-                thumbnailPercent = null
-                pageSizesShare = null
-            }
+            screen.operations.reloadReleased(thumbnailsFrom)
 
             if (shouldDeferUnlock) {
                 deferOrientationUnlockUntilThumbnailsReady = false
@@ -3789,12 +3694,12 @@ class MainActivity : AppCompatActivity() {
             runCatching {
                 binding.overlayProgressDialog.findViewById<MaterialButton>(R.id.progress_bar_cancel)?.isEnabled = false
 
-                clearOperationStateBackup()
+                PdfOperations.stateBackup.clear()
             }
 
             binding.overlayProgressDialog.post {
-                if (binding.overlayProgressDialog.isVisible) return@post
-                if (isSigningCancelled) return@post
+                if (screen.operations.operationShown) return@post
+                if (screen.operations.cancelRestoring) return@post
 
                 val app = applicationContext
                 PdfOperations.cleaner.delete({ app.cacheDir }, listOf(SOURCE_TEMP_COPY_NAME, NUP_TEMP_COPY_NAME, PageArraysFile.COPY_NAME))
@@ -3987,7 +3892,7 @@ class MainActivity : AppCompatActivity() {
                             return true
                         }
                         thumbnailsWaited = pendingKeys.size
-                        thumbnailsStart = thumbnailsFrom?.let { ProgressMath.thumbnailPhaseStart(it, percentShown) }
+                        thumbnailsStart = thumbnailsFrom?.let { ProgressMath.thumbnailPhaseStart(it, screen.operations.percentShown) }
                         countFinishedThumbnails()
 
                         adapter.setOnThumbnailFinishedListener { key ->
@@ -4040,37 +3945,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-    }
-
-    private fun persistNupOrderToSourceTemp(order: List<Int>) {
-        if (order.isEmpty()) return
-
-        startLayoutChange(
-            PdfOperationKind.REORDER,
-            getString(R.string.in_progress_reordering),
-            PdfLayoutChangeOperation.Change.Reorder(order),
-            savesSelection = false
-        )
-    }
-
-    private fun rotateLeftNupPageGroupAndMirrorSource(slot: Int) {
-        updateRotationForNupIndices(listOf(screen.list.group(slot)))
-    }
-
-    private fun rotateLeftSelectedNupGroups() {
-        val selectedIdx = screen.list.groups(screen.list.selectedSlots()).sorted()
-
-        if (selectedIdx.isEmpty()) return
-
-        updateRotationForNupIndices(selectedIdx)
-    }
-
-    private fun updateRotationForNupIndices(nupIndices: List<Int>) {
-        startLayoutChange(
-            PdfOperationKind.ROTATION,
-            getString(R.string.in_progress_rotation),
-            PdfLayoutChangeOperation.Change.Rotate(nupIndices)
-        )
     }
 
     private val positionIcons = intArrayOf(
@@ -4136,21 +4010,8 @@ class MainActivity : AppCompatActivity() {
         btnOk.setOnClickListener {
             val target = selected ?: return@setOnClickListener
             close()
-            updatePositionForNupIndices(
-                screen.list.groups(slots),
-                target,
-                MainPages.defaultAfterPosition(fromMainWindow, target, screen.list.defaultPosition)
-            )
+            screen.operations.position(slots, target, fromMainWindow)
         }
-    }
-
-    private fun updatePositionForNupIndices(nupIndices: List<Int>, position: Int, newDefaultPosition: Int) {
-        startLayoutChange(
-            PdfOperationKind.POSITION,
-            getString(R.string.in_progress_position),
-            PdfLayoutChangeOperation.Change.Position(nupIndices, position),
-            newDefaultPosition
-        )
     }
 
     private fun openPageCropper(slot: Int) {
@@ -4175,12 +4036,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyCropResult() {
         val result = cropResult ?: return
-        if (!startupRestoreDone || isUiBlockedByProgress) return
+        if (!startupRestoreDone || screen.operations.blocked) return
         cropResult = null
         val frame = result.frame ?: return
         if (result.group < 0) return
         val crop = PdfCrops.fromDisplay(frame[0], frame[1], frame[2], frame[3], result.quarterTurns)
-        updateCropForNupGroup(result.group, crop, result.allPages)
+        screen.operations.crop(result.group, crop, result.allPages)
     }
 
     private class CropResult(val group: Int, val quarterTurns: Int, val allPages: Boolean, val frame: FloatArray?) {
@@ -4221,58 +4082,38 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateCropForNupGroup(nupIndex: Int, crop: PdfCropRect?, applyToAll: Boolean) {
-        startLayoutChange(
-            PdfOperationKind.CROP,
-            getString(R.string.in_progress_crop),
-            PdfLayoutChangeOperation.Change.Crop(nupIndex, crop, applyToAll)
-        )
-    }
-
-    private fun startLayoutChange(
-        kind: PdfOperationKind,
-        message: String,
-        change: PdfLayoutChangeOperation.Change,
-        newDefaultPosition: Int = screen.list.defaultPosition,
-        config: NupConfig = currentNupConfigFromInputs(),
-        savesSelection: Boolean = true
-    ): Boolean {
-        if (change !is PdfLayoutChangeOperation.Change.Rebuild && !hasSourceParts()) return false
-
-        val selectedIdxBefore = screen.list.selectedSlots()
-        val saveSelection = selectionSaver(selectedIdxBefore)
+    private fun startLayoutChange(start: MainStart): Long? {
+        val change = when (val change = start.change ?: return null) {
+            is MainChange.Crop -> PdfLayoutChangeOperation.Change.Crop(change.group, change.crop, change.allPages)
+            is MainChange.Rotate -> PdfLayoutChangeOperation.Change.Rotate(change.groups)
+            is MainChange.Position -> PdfLayoutChangeOperation.Change.Position(change.groups, change.position)
+            is MainChange.Rebuild -> PdfLayoutChangeOperation.Change.Rebuild(change.oldPer, resetPositions = change.resetPositions)
+            is MainChange.DeleteGroups -> PdfLayoutChangeOperation.Change.DeleteGroups(change.groups)
+            MainChange.AddEmptyPage -> PdfLayoutChangeOperation.Change.AddEmptyPage
+            is MainChange.Reorder -> PdfLayoutChangeOperation.Change.Reorder(change.order)
+        }
 
         val operation = PdfLayoutChangeOperation(
             files = operationFiles(),
-            saveSelection = { if (savesSelection) saveSelection() },
+            saveSelection = start::saveSelection,
             input = PdfLayoutChangeOperation.Input(
                 change = change,
-                perGroup = screen.list.per,
-                config = config,
-                crops = screen.list.crops,
-                rotation = screen.list.rotation.copyOf(),
-                position = screen.list.positions.copyOf(),
-                defaultPosition = newDefaultPosition,
+                perGroup = start.per,
+                config = start.layout,
+                crops = start.arrays.crops,
+                rotation = start.arrays.rotation.copyOf(),
+                position = start.arrays.position.copyOf(),
+                defaultPosition = start.defaultPosition,
                 batchSize = PageBatch.PAGES,
-                selected = selectedIdxBefore
+                selected = start.selected
             ),
             progress = operationProgress(ProgressMath.THUMBNAIL_PHASE_START),
             warn = { warning, error -> Log.w("PdfMuPdfFitBounds", warning, error) }
         )
 
-        return startOperation(
-            kind,
-            message,
-            onCancelled = operation::restoreIfBackedUp,
-            work = operation::execute
-        )
+        return runOperation(start, onCancelled = operation::restoreIfBackedUp, work = operation::execute)
     }
 
-    private fun selectionSaver(selected: List<Int>): () -> Unit {
-        val (firstPos, topOffset) = thumbnailListSpot()
-        val stateBackup = PdfOperations.stateBackup
-        return { stateBackup.saveSelection(selected, firstPos, topOffset) }
-    }
 
     private fun operationFiles(): PdfLayoutChangeOperation.Files =
         PdfLayoutChangeOperation.Files(cacheRoot, sourceDir(), nupTempFile(), workFileBackup(), pageArrays())
@@ -4280,18 +4121,14 @@ class MainActivity : AppCompatActivity() {
     private fun operationProgress(share: Int = 100): PdfLayoutChangeOperation.Progress =
         PdfLayoutChangeOperation.Progress(SystemClock::uptimeMillis, PROGRESS_TICK_MS, PROGRESS_IDLE_MS, share)
 
-    private fun startOperation(
-        kind: PdfOperationKind,
-        message: String,
+    private fun runOperation(
+        start: MainStart,
         onCancelled: suspend () -> Unit,
         work: suspend (report: (percent: Int?) -> Unit) -> PdfOperationResult?
-    ): Boolean {
-        showInProgress(message)
-        lockScreenOrientation()
-        if (::adapter.isInitialized) runCatching { adapter.pausePrefetchAndCancel() }
-
+    ): Long? {
+        val kind = start.kind
         val app = applicationContext
-        val workspace = PdfOperations.workspace.takeUnless { kind.isOutput }
+        val workspace = PdfOperations.workspace.takeUnless { MainOperations.isOutput(kind) }
         val nup = nupTempFile()
         val parts = sourceDir()
         var started: WorkspacePresence.Mark? = null
@@ -4300,7 +4137,7 @@ class MainActivity : AppCompatActivity() {
             val found = withContext(Dispatchers.IO) { workspaceFiles(nup, parts) }
             workspace?.update(mark, found)
         }
-        val id =PdfOperations.runner(this).start(kind, message, onCancelled = {
+        return PdfOperations.runner(this).start(kind, start.message, onCancelled = {
             try {
                 onCancelled()
             } finally {
@@ -4328,161 +4165,17 @@ class MainActivity : AppCompatActivity() {
             }
             result
         }
-        if (id == null) {
-            isNupRebuilding = false
-            operationOverlay = false
-            if (::adapter.isInitialized) runCatching { adapter.resumePrefetch() }
-            hideInProgressIfShown()
-            unlockScreenOrientation()
-            return false
-        }
-        operationId = id
-        return true
     }
 
     private fun observeOperations() {
         val runner = PdfOperations.runner(this)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                runner.state.collect { state -> onOperationState(runner, state) }
+                runner.state.collect(screen.operations::onState)
             }
         }
     }
 
-    private fun onOperationState(runner: PdfOperationRunner, state: PdfOperationState) {
-        when (val step = PdfOperationScreen.step(state, operationId, operationOverlay, discardOperation, handoverId)) {
-            PdfOperationScreen.Step.Ignore -> Unit
-            is PdfOperationScreen.Step.Adopt -> operationId = step.id
-            is PdfOperationScreen.Step.Attach -> {
-                operationId = step.id
-                attachOperation(step.message, step.updateUi)
-            }
-            is PdfOperationScreen.Step.Ended -> endOperation(runner, step, state.request?.kind)
-        }
-    }
-
-    private fun endOperation(runner: PdfOperationRunner, step: PdfOperationScreen.Step.Ended, kind: PdfOperationKind?) {
-        val restore = operationRestore
-        operationRestore = null
-        operationId = null
-        operationOverlay = false
-        isNupRebuilding = false
-        if (::adapter.isInitialized) runCatching { adapter.resumePrefetch() }
-        if (kind == PdfOperationKind.SAVE_WRITE) endSaveWrite()
-
-        when (step) {
-            is PdfOperationScreen.Step.Finish -> {
-                if (kind.isOutput) {
-                    runner.acknowledge(step.id)
-                    finishOutput(step.result, restore, kind)
-                    return
-                }
-                val result = step.result as? PdfLayoutChangeOperation.Result
-                if (result == null || result.cleared) runner.acknowledge(step.id) else handOver(runner, step.id)
-                finishLayoutChange(result, restore, kind)
-            }
-            is PdfOperationScreen.Step.Fail -> {
-                runner.acknowledge(step.id)
-                failLayoutChange(step.error, restore, kind)
-            }
-            is PdfOperationScreen.Step.Restore -> {
-                handOver(runner, step.id)
-                restoreCancelledOperation(kind)
-            }
-            is PdfOperationScreen.Step.Discarded -> {
-                runner.acknowledge(step.id)
-                discardOperation = false
-                clearCacheDir()
-                hideInProgressIfShownUpdateUI()
-                unlockScreenOrientation()
-                updateButtonsState()
-            }
-        }
-        if (kind == PdfOperationKind.SAVE_WRITE) maybeRunDeferredUiModeRecreate()
-    }
-
-    private fun handOver(runner: PdfOperationRunner, id: Long) {
-        handoverId = id
-        runner.handOver(id)
-    }
-
-    private fun finishHandover() {
-        val id = handoverId ?: return
-        handoverId = null
-        PdfOperations.runner(this).acknowledge(id)
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && ::adapter.isInitialized) {
-            adapter.stopRendering()
-        }
-    }
-
-    private fun attachOperation(message: String, updateUi: Boolean) {
-        operationOverlay = true
-        if (updateUi) {
-            showInProgressUpdateUI()
-        } else {
-            showInProgress(message)
-        }
-        lockScreenOrientation()
-        if (::adapter.isInitialized) runCatching { adapter.pausePrefetchAndCancel() }
-    }
-
-    private fun finishLayoutChange(result: PdfLayoutChangeOperation.Result?, restore: ThumbRestore?, kind: PdfOperationKind?) {
-        if (result == null) {
-            if (kind == PdfOperationKind.EMPTY_PAGE) {
-                Toast.makeText(this, getString(R.string.select_a_page), Toast.LENGTH_SHORT).show()
-            }
-            hideInProgressIfShown()
-            unlockScreenOrientation()
-            restore?.let { reloadAfterOperation(it) }
-            return
-        }
-
-        if (result.cleared) {
-            clearCacheDir()
-            screen.list.arraysCleared()
-
-            clearThumbnails()
-            updateButtonsState()
-            hideInProgressIfShown()
-            unlockScreenOrientation()
-            return
-        }
-
-        screen.list.applied(PageArrays(result.rotation, result.position, result.crops), result.defaultPosition, result.config)
-        progressTracker.continueFrom(result.progress)
-
-        resetThumbDocKey("layoutChange:$kind")
-
-        if (kind == PdfOperationKind.SIGN) {
-            currentSigFile = null
-            showFieldChecks()
-        }
-
-        if (kind == PdfOperationKind.DELETE_SELECTED) {
-            for (i in screen.list.removeSelected()) adapter.notifyItemRemoved(i)
-        }
-
-        val importWarnings = if (kind == PdfOperationKind.IMPORT) result.importWarnings else emptyList()
-        val onReloadStarted: () -> Unit = {
-            hideInProgressIfShown()
-            unlockScreenOrientation()
-            finishHandover()
-            if (importWarnings.isNotEmpty()) showImportWarnings(importWarnings)
-        }
-
-        reloadThumbnailsFromNup(
-            targetIndex = restore?.targetIndex,
-            targetOffsetPx = restore?.offsetPx ?: 0,
-            restorePrevious = true,
-            indicesToSelect = if (kind == PdfOperationKind.DELETE_SELECTED || kind == PdfOperationKind.SIGN) null else result.selected.toSet(),
-            onStarted = onReloadStarted,
-            pageSizes = result.pageSizes,
-            thumbnailsFrom = ProgressMath.THUMBNAIL_PHASE_START
-        )
-
-        updateButtonsState()
-        unlockScreenOrientation()
-    }
 
     private fun showImportWarnings(warnings: List<PdfImportWarning>) {
         val lines = warnings.flatMap { warning ->
@@ -4520,86 +4213,39 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun failLayoutChange(error: Throwable, restore: ThumbRestore?, kind: PdfOperationKind?) {
-        val messageRes = when (kind) {
-            PdfOperationKind.ROTATION -> R.string.failed_to_rotate_selected_groups_with_msg
-            PdfOperationKind.POSITION -> R.string.failed_to_position_selected_groups_with_msg
-            PdfOperationKind.LAYOUT -> R.string.failed_to_build_pages_with_msg
-            PdfOperationKind.DELETE_GROUP -> R.string.failed_to_delete_page_group_with_msg
-            PdfOperationKind.DELETE_SELECTED -> R.string.failed_to_delete_selected_groups_with_msg
-            PdfOperationKind.EMPTY_PAGE -> R.string.failed_to_add_empty_page_with_msg
-            PdfOperationKind.REORDER -> R.string.reorder_failed_with_msg
-            PdfOperationKind.IMPORT -> R.string.error_loading_pdf_with_msg
-            PdfOperationKind.VIEWER_EDIT -> R.string.pdf_edits_save_failed
-            PdfOperationKind.SIGN -> R.string.signing_failed_with_msg
-            PdfOperationKind.PRINT -> R.string.failed_to_generate_pdf_with_msg
-            PdfOperationKind.SEND -> R.string.failed_to_generate_share_pdf_with_msg
-            PdfOperationKind.OPEN -> R.string.failed_to_open_pdf_with_msg
-            PdfOperationKind.SAVE_EXPORT, PdfOperationKind.SAVE_WRITE -> R.string.failed_to_generate_pdf_with_msg
-            PdfOperationKind.CROP, null -> R.string.failed_to_crop_selected_groups_with_msg
-        }
-        Toast.makeText(this, getString(messageRes, error.message), Toast.LENGTH_LONG).show()
-        if (kind.rewritesSource) {
-            restoreCancelledOperation(kind)
-            return
-        }
-        hideInProgressIfShown()
-        unlockScreenOrientation()
-        restore?.let { reloadAfterOperation(it) }
+    private fun failureText(failure: MainFailure): Int = when (failure) {
+        MainFailure.ROTATION -> R.string.failed_to_rotate_selected_groups_with_msg
+        MainFailure.POSITION -> R.string.failed_to_position_selected_groups_with_msg
+        MainFailure.LAYOUT -> R.string.failed_to_build_pages_with_msg
+        MainFailure.DELETE_GROUP -> R.string.failed_to_delete_page_group_with_msg
+        MainFailure.DELETE_SELECTED -> R.string.failed_to_delete_selected_groups_with_msg
+        MainFailure.EMPTY_PAGE -> R.string.failed_to_add_empty_page_with_msg
+        MainFailure.REORDER -> R.string.reorder_failed_with_msg
+        MainFailure.IMPORT -> R.string.error_loading_pdf_with_msg
+        MainFailure.VIEWER_EDIT -> R.string.pdf_edits_save_failed
+        MainFailure.SIGN -> R.string.signing_failed_with_msg
+        MainFailure.GENERATE -> R.string.failed_to_generate_pdf_with_msg
+        MainFailure.SHARE -> R.string.failed_to_generate_share_pdf_with_msg
+        MainFailure.OPEN -> R.string.failed_to_open_pdf_with_msg
+        MainFailure.CROP -> R.string.failed_to_crop_selected_groups_with_msg
     }
 
-    private fun restoreCancelledOperation(kind: PdfOperationKind?) {
-        if (!binding.overlayProgressDialogUpdateUi.isVisible) {
-            hideInProgressIfShown()
-            showInProgressUpdateUI()
-        }
-
-        isSigningCancelled = true
-        progressTracker.cancel()
-        reloadThumbnailsGeneration++
-        isNupRebuilding = false
-
-        lifecycleScope.launch {
-            restoreAfterCancel { kind == PdfOperationKind.LAYOUT }
-        }
+    private fun progressText(text: MainProgressText): Int = when (text) {
+        MainProgressText.CROP -> R.string.in_progress_crop
+        MainProgressText.ROTATION -> R.string.in_progress_rotation
+        MainProgressText.POSITION -> R.string.in_progress_position
+        MainProgressText.PAGE_LAYOUT -> R.string.in_progress_page_layout
+        MainProgressText.DELETE -> R.string.in_progress_delete
+        MainProgressText.EMPTY_PAGE -> R.string.in_progress_adding_empty_page
+        MainProgressText.REORDER -> R.string.in_progress_reordering
+        MainProgressText.OPENING -> R.string.in_progress_opening
+        MainProgressText.SIGNING -> R.string.in_progress_signing
+        MainProgressText.PRINT -> R.string.in_progress_print
+        MainProgressText.SHARE -> R.string.in_progress_share
+        MainProgressText.PDF_READING -> R.string.in_progress_pdf_reading
+        MainProgressText.SAVE -> R.string.in_progress_save
     }
 
-    private fun reloadAfterOperation(restore: ThumbRestore) {
-        reloadThumbnailsFromNup(
-            targetIndex = restore.targetIndex,
-            targetOffsetPx = restore.offsetPx,
-            restorePrevious = false,
-            indicesToSelect = restore.selected
-        )
-    }
-
-    private val PdfOperationKind?.isOutput: Boolean
-        get() = this == PdfOperationKind.PRINT || this == PdfOperationKind.SEND || this == PdfOperationKind.OPEN ||
-            this == PdfOperationKind.SAVE_EXPORT || this == PdfOperationKind.SAVE_WRITE
-
-    private val PdfOperationKind?.rewritesSource: Boolean
-        get() = this == PdfOperationKind.DELETE_GROUP || this == PdfOperationKind.DELETE_SELECTED ||
-            this == PdfOperationKind.EMPTY_PAGE || this == PdfOperationKind.REORDER || this == PdfOperationKind.SIGN
-
-    private fun deleteNupPageGroupAndMirrorSource(slot: Int) {
-        startLayoutChange(
-            PdfOperationKind.DELETE_GROUP,
-            getString(R.string.in_progress_delete),
-            PdfLayoutChangeOperation.Change.DeleteGroups(listOf(screen.list.group(slot)))
-        )
-    }
-
-    private fun deleteSelectedNupGroups() {
-        val selectedNup = screen.list.groups(screen.list.selectedSlots()).sorted()
-
-        if (selectedNup.isEmpty()) return
-
-        startLayoutChange(
-            PdfOperationKind.DELETE_SELECTED,
-            getString(R.string.in_progress_delete),
-            PdfLayoutChangeOperation.Change.DeleteGroups(selectedNup)
-        )
-    }
 
     private fun ownCacheFileFor(uri: Uri): File? {
         if (uri.scheme != "content" || uri.authority != "$packageName.provider") return null
@@ -4615,11 +4261,7 @@ class MainActivity : AppCompatActivity() {
         if (!::binding.isInitialized) return
 
         val allowUpdateWithoutWindowFocus: Boolean = try {
-            val progressShowing = (
-                    binding.overlayProgressDialog.isVisible ||
-                            binding.overlayProgressDialogUpdateUi.isVisible
-                    )
-            progressShowing
+            screen.operations.progressShown
         } catch (_: Exception) {
             false
         }
@@ -4770,7 +4412,7 @@ class MainActivity : AppCompatActivity() {
         PdfOperations.runner(this).screenStopped()
         serviceScreen.hide()
 
-        if (handoverId == null && ::adapter.isInitialized) adapter.stopRendering()
+        if (!screen.operations.handedOver && ::adapter.isInitialized) adapter.stopRendering()
 
         super.onStop()
     }
@@ -4793,32 +4435,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleEditedPdfFromViewer(uri: Uri) {
-        val selected = screen.list.selectedSlots()
+        screen.operations.start(PdfOperationKind.VIEWER_EDIT, MainStarter.RESULT) { start ->
+            val operation = PdfViewerEditOperation(
+                files = operationFiles(),
+                saveSelection = start::saveSelection,
+                input = PdfViewerEditOperation.Input(
+                    config = start.layout,
+                    builtConfig = start.built,
+                    crops = start.arrays.crops,
+                    rotation = start.arrays.rotation.copyOf(),
+                    position = start.arrays.position.copyOf(),
+                    defaultPosition = start.defaultPosition,
+                    batchSize = PageBatch.PAGES,
+                    selected = start.selected
+                ),
+                progress = operationProgress(ProgressMath.THUMBNAIL_PHASE_START),
+                copyEdited = { work -> copyEditedFromViewer(uri, work) },
+                warn = { warning, error -> Log.w("PdfMuPdfFitBounds", warning, error) }
+            )
 
-        val operation = PdfViewerEditOperation(
-            files = operationFiles(),
-            saveSelection = selectionSaver(selected),
-            input = PdfViewerEditOperation.Input(
-                config = currentNupConfigFromInputs(),
-                builtConfig = screen.list.built,
-                crops = screen.list.crops,
-                rotation = screen.list.rotation.copyOf(),
-                position = screen.list.positions.copyOf(),
-                defaultPosition = screen.list.defaultPosition,
-                batchSize = PageBatch.PAGES,
-                selected = selected
-            ),
-            progress = operationProgress(ProgressMath.THUMBNAIL_PHASE_START),
-            copyEdited = { work -> copyEditedFromViewer(uri, work) },
-            warn = { warning, error -> Log.w("PdfMuPdfFitBounds", warning, error) }
-        )
-
-        startOperation(
-            PdfOperationKind.VIEWER_EDIT,
-            getString(R.string.in_progress_page_layout),
-            onCancelled = operation::restoreIfBackedUp,
-            work = operation::execute
-        )
+            runOperation(start, onCancelled = operation::restoreIfBackedUp, work = operation::execute)
+        }
     }
 
     @WorkerThread
@@ -4840,16 +4477,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openNupPdf(initialPageIndex: Int) {
-        val operation = outputOperation(password = null, packed = false, direct = true)
-        startOperation(
-            PdfOperationKind.OPEN,
-            getString(R.string.in_progress_pdf_reading),
-            onCancelled = operation::discard,
-            work = { report ->
-                val opened = operation.execute(report)
-                OpenResult(opened.file, initialPageIndex, opened.name)
-            }
-        )
+        screen.operations.start(PdfOperationKind.OPEN, MainStarter.USER) { start ->
+            val operation = outputOperation(start, password = null, packed = false, direct = true)
+            runOperation(
+                start,
+                onCancelled = operation::discard,
+                work = { report ->
+                    val opened = operation.execute(report)
+                    OpenResult(opened.file, initialPageIndex, opened.name)
+                }
+            )
+        }
     }
 
     private fun openInViewer(result: OpenResult) {
@@ -4868,14 +4506,14 @@ class MainActivity : AppCompatActivity() {
 
     private class OpenResult(val file: File, val pageIndex: Int, val name: String) : PdfOperationResult
 
-    private fun outputOperation(password: ByteArray?, packed: Boolean, direct: Boolean = false): PdfOutputOperation =
+    private fun outputOperation(start: MainStart, password: ByteArray?, packed: Boolean, direct: Boolean = false): PdfOutputOperation =
         PdfOutputOperation(
             files = PdfOutputOperation.Files(
                 cacheRoot,
                 nupTempFile(),
                 setOf(NUP_TEMP_NAME, SOURCE_TEMP_NAME, SOURCE_TEMP_COPY_NAME, NUP_TEMP_COPY_NAME)
             ),
-            saveSelection = selectionSaver(screen.list.selectedSlots()),
+            saveSelection = start::saveSelection,
             input = PdfOutputOperation.Input(
                 baseName = buildOutputFileName().ifBlank { OutputFileName.defaultDate() },
                 password = password,
@@ -4892,22 +4530,14 @@ class MainActivity : AppCompatActivity() {
             progress = operationProgress()
         )
 
-    private fun startOutput(kind: PdfOperationKind, message: String, password: ByteArray?) {
-        val operation = outputOperation(password, packed = kind == PdfOperationKind.SAVE_EXPORT || kind == PdfOperationKind.SEND)
-        startOperation(kind, message, onCancelled = operation::discard, work = operation::execute)
+    private fun startOutput(kind: PdfOperationKind, password: ByteArray?) {
+        screen.operations.start(kind, MainStarter.USER) { start ->
+            val operation = outputOperation(start, password, packed = kind == PdfOperationKind.SAVE_EXPORT || kind == PdfOperationKind.SEND)
+            runOperation(start, onCancelled = operation::discard, work = operation::execute)
+        }
     }
 
-    private fun finishOutput(result: PdfOperationResult?, restore: ThumbRestore?, kind: PdfOperationKind?) {
-        hideInProgressIfShown()
-        unlockScreenOrientation()
-        restore?.let { reloadAfterOperation(it) }
-
-        if (kind == PdfOperationKind.SAVE_WRITE) {
-            Toast.makeText(this, getString(R.string.pdf_saved_successfully), Toast.LENGTH_LONG).show()
-            maybeRunDeferredUiModeRecreate()
-            return
-        }
-
+    private fun deliverOutput(kind: PdfOperationKind?, result: PdfOperationResult?) {
         if (result is OpenResult) {
             openInViewer(result)
             return
@@ -4924,7 +4554,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun printNupPdf() {
-        startOutput(PdfOperationKind.PRINT, getString(R.string.in_progress_print), password = null)
+        startOutput(PdfOperationKind.PRINT, password = null)
     }
 
     private fun printExported(named: File) {
@@ -4949,21 +4579,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveNupPdf() {
         if (!screen.fields.password) {
-            startOutput(PdfOperationKind.SAVE_EXPORT, getString(R.string.in_progress_save), password = null)
+            startOutput(PdfOperationKind.SAVE_EXPORT, password = null)
             return
         }
 
         val job = lifecycleScope.launch {
             val password = getConfirmedOutputPasswordOrNull() ?: return@launch
-            startOutput(PdfOperationKind.SAVE_EXPORT, getString(R.string.in_progress_save), password)
+            startOutput(PdfOperationKind.SAVE_EXPORT, password)
         }
         activeJobs.add(job)
         job.invokeOnCompletion { activeJobs.remove(job) }
     }
 
     private fun askSaveLocation(named: File) {
-        pendingSaveNamedPath = named.absolutePath
-        pendingSaveNamedDisplayName = named.name
+        screen.operations.saveTargetAsked(named.absolutePath, named.name)
         try {
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
@@ -4972,8 +4601,7 @@ class MainActivity : AppCompatActivity() {
             }
             saveDocumentLauncher.launch(intent)
         } catch (e: Exception) {
-            pendingSaveNamedPath = null
-            pendingSaveNamedDisplayName = null
+            screen.operations.saveTargetDropped()
             Toast.makeText(
                 this,
                 getString(R.string.failed_to_generate_pdf_with_msg, e.message),
@@ -4983,58 +4611,53 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startSaveWrite(uri: Uri) {
-        val source = pendingSaveNamedPath?.takeIf { it.isNotEmpty() }?.let(::File)
+        val source = screen.operations.pendingSavePath?.takeIf { it.isNotEmpty() }?.let(::File)
         val resolver = applicationContext.contentResolver
         val notFound = getString(R.string.temporary_pdf_not_found)
         val streamNull = getString(R.string.input_stream_is_null)
-        val saveSelection = selectionSaver(screen.list.selectedSlots())
         val discardTarget: suspend () -> Unit = {
             withContext(Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(resolver, uri) } }
         }
 
-        startOperation(PdfOperationKind.SAVE_WRITE, getString(R.string.in_progress_save), onCancelled = discardTarget) {
-            withContext(Dispatchers.IO) {
-                try {
-                    saveSelection()
-                    if (source == null || !source.exists()) throw IllegalStateException(notFound)
+        screen.operations.start(PdfOperationKind.SAVE_WRITE, MainStarter.RESULT) { start ->
+            runOperation(start, onCancelled = discardTarget) {
+                withContext(Dispatchers.IO) {
+                    try {
+                        start.saveSelection()
+                        if (source == null || !source.exists()) throw IllegalStateException(notFound)
 
-                    resolver.openOutputStream(uri)?.use { out ->
-                        FileInputStream(source).use { inp ->
-                            val buffer = ByteArray(16 * 1024)
-                            var read: Int
-                            while (inp.read(buffer).also { read = it } > 0) {
-                                ensureActive()
-                                out.write(buffer, 0, read)
+                        resolver.openOutputStream(uri)?.use { out ->
+                            FileInputStream(source).use { inp ->
+                                val buffer = ByteArray(16 * 1024)
+                                var read: Int
+                                while (inp.read(buffer).also { read = it } > 0) {
+                                    ensureActive()
+                                    out.write(buffer, 0, read)
+                                }
+                                out.flush()
                             }
-                            out.flush()
-                        }
-                    } ?: throw IOException(streamNull)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    discardTarget()
-                    throw e
+                        } ?: throw IOException(streamNull)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        discardTarget()
+                        throw e
+                    }
+                    null
                 }
-                null
             }
         }
     }
 
-    private fun endSaveWrite() {
-        pendingSaveNamedPath = null
-        pendingSaveNamedDisplayName = null
-        lifecycleScope.launch(Dispatchers.IO) { runCatching { cleanupCacheExceptTemps() } }
-    }
-
     private fun shareNupPdf() {
         if (!screen.fields.password) {
-            startOutput(PdfOperationKind.SEND, getString(R.string.in_progress_share), password = null)
+            startOutput(PdfOperationKind.SEND, password = null)
             return
         }
 
         val job = lifecycleScope.launch {
             val password = getConfirmedOutputPasswordOrNull() ?: return@launch
-            startOutput(PdfOperationKind.SEND, getString(R.string.in_progress_share), password)
+            startOutput(PdfOperationKind.SEND, password)
         }
         activeJobs.add(job)
         job.invokeOnCompletion { activeJobs.remove(job) }
@@ -5357,58 +4980,47 @@ class MainActivity : AppCompatActivity() {
         inputXMM: Float,
         inputYMM: Float,
         applyScanEffect: Boolean,
-        applyGrayscalePage: Boolean
+        applyGrayscalePage: Boolean,
+        starter: MainStarter
     ) {
         if (signatureWidth <= 0 || signatureHeight <= 0) {
             Toast.makeText(this, getString(R.string.signature_image_invalid), Toast.LENGTH_LONG).show()
             return
         }
 
-        val selectedSlots = screen.list.selectedSlots()
-        val selected = screen.list.groups(selectedSlots).sorted()
-        if (selected.isEmpty() || !hasNupTemp() || !hasSourceParts()) {
-            Toast.makeText(this, getString(R.string.select_a_page), Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        isSigningCancelled = false
-
-        val operation = PdfSignOperation(
-            files = operationFiles(),
-            saveSelection = selectionSaver(selectedSlots.sorted()),
-            input = PdfSignOperation.Input(
-                signature = SignedPageRenderer.Signature(
-                    file = signatureFile,
-                    width = signatureWidth,
-                    height = signatureHeight,
-                    refPx = currentSignatureRefPx(),
-                    xMm = inputXMM,
-                    yMm = inputYMM,
-                    isLandscape = screen.fields.landscape,
-                    scanEffect = applyScanEffect,
-                    grayscale = applyGrayscalePage
+        screen.operations.sign(starter) { start ->
+            val operation = PdfSignOperation(
+                files = operationFiles(),
+                saveSelection = start::saveSelection,
+                input = PdfSignOperation.Input(
+                    signature = SignedPageRenderer.Signature(
+                        file = signatureFile,
+                        width = signatureWidth,
+                        height = signatureHeight,
+                        refPx = currentSignatureRefPx(),
+                        xMm = inputXMM,
+                        yMm = inputYMM,
+                        isLandscape = screen.fields.landscape,
+                        scanEffect = applyScanEffect,
+                        grayscale = applyGrayscalePage
+                    ),
+                    highDpi = selectedDpiIndexForSignature == 1,
+                    nupIndices = start.groups,
+                    perGroup = start.per,
+                    config = start.layout,
+                    crops = start.arrays.crops,
+                    rotation = start.arrays.rotation.copyOf(),
+                    position = start.arrays.position.copyOf(),
+                    defaultPosition = start.defaultPosition,
+                    batchSize = PageBatch.PAGES
                 ),
-                highDpi = selectedDpiIndexForSignature == 1,
-                nupIndices = selected,
-                perGroup = screen.list.per,
-                config = currentNupConfigFromInputs(),
-                crops = screen.list.crops,
-                rotation = screen.list.rotation.copyOf(),
-                position = screen.list.positions.copyOf(),
-                defaultPosition = screen.list.defaultPosition,
-                batchSize = PageBatch.PAGES
-            ),
-            progress = operationProgress(ProgressMath.THUMBNAIL_PHASE_START),
-            renderer = MuPdfSignedPageRenderer(warn = { warning, error -> Log.w("MainActivity", warning, error) }),
-            warn = { warning, error -> Log.w("PdfMuPdfFitBounds", warning, error) }
-        )
+                progress = operationProgress(ProgressMath.THUMBNAIL_PHASE_START),
+                renderer = MuPdfSignedPageRenderer(warn = { warning, error -> Log.w("MainActivity", warning, error) }),
+                warn = { warning, error -> Log.w("PdfMuPdfFitBounds", warning, error) }
+            )
 
-        startOperation(
-            PdfOperationKind.SIGN,
-            getString(R.string.in_progress_signing),
-            onCancelled = operation::restoreIfBackedUp,
-            work = operation::execute
-        )
+            runOperation(start, onCancelled = operation::restoreIfBackedUp, work = operation::execute)
+        }
     }
 
     private fun attachToolbarTooltips() {
@@ -5437,12 +5049,7 @@ class MainActivity : AppCompatActivity() {
         runCatching { snapshotInitialPrefsIfNeeded() }
 
         runCatching {
-            val showing = (
-                    binding.overlayProgressDialog.isVisible ||
-                            binding.overlayProgressDialogUpdateUi.isVisible
-                    )
-
-            if (showing) {
+            if (screen.operations.progressShown) {
                 var indicator = binding.overlayProgressDialogPanel.findViewById<BaseProgressIndicator<*>>(R.id.progress_bar_indicator)
 
                 if (indicator == null) {
@@ -5480,16 +5087,11 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
-    private fun notifiesScreenProgress(): Boolean =
-        !operationOverlay && (handoverId == null || PdfOperations.runner(this).isHolding)
-
     private fun resumeProcessingService() {
         PdfProcessingForegroundService.resumeForOperation(this)
-        if (::binding.isInitialized &&
-            (binding.overlayProgressDialog.isVisible || binding.overlayProgressDialogUpdateUi.isVisible) &&
-            notifiesScreenProgress()
-        ) {
-            PdfProcessingForegroundService.startIfNotRunning(this, progressMessage, progressNotified)
+        val operations = screen.operations
+        if (::binding.isInitialized && operations.progressShown && operations.notifies()) {
+            PdfProcessingForegroundService.startIfNotRunning(this, operations.message, operations.notified)
         }
     }
 

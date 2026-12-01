@@ -1,0 +1,668 @@
+package hu.reelee81.reepdf.viewer
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import hu.reelee81.reepdf.core.MainBusy
+import hu.reelee81.reepdf.core.MainEnding
+import hu.reelee81.reepdf.core.MainOperations
+import hu.reelee81.reepdf.core.MainPages
+import hu.reelee81.reepdf.core.MainProgressText
+import hu.reelee81.reepdf.core.NupConfig
+import hu.reelee81.reepdf.core.NupGeometry
+import hu.reelee81.reepdf.core.PageArrays
+import hu.reelee81.reepdf.core.PageSizes
+import hu.reelee81.reepdf.core.PdfCropRect
+import hu.reelee81.reepdf.core.PdfOperationKind
+import hu.reelee81.reepdf.core.PdfOperationResult
+import hu.reelee81.reepdf.core.PdfOperationScreen
+import hu.reelee81.reepdf.core.PdfOperationState
+import hu.reelee81.reepdf.core.ProgressMath
+import hu.reelee81.reepdf.core.ProgressNotifyPacing
+import hu.reelee81.reepdf.core.ScaleMode
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
+
+interface MainScreenRunner {
+    val state: StateFlow<PdfOperationState>
+    val isHolding: Boolean
+    fun cancel(id: Long)
+    fun acknowledge(id: Long)
+    fun handOver(id: Long)
+    fun abandon(id: Long)
+}
+
+enum class MainStarter(val waitsForScreen: Boolean) {
+    USER(true),
+    INCOMING(true),
+    FIELDS(false),
+    PROFILE(false),
+    DRAG(false),
+    RESULT(false)
+}
+
+sealed interface MainChange {
+    data class Crop(val group: Int, val crop: PdfCropRect?, val allPages: Boolean) : MainChange
+    data class Rotate(val groups: List<Int>) : MainChange
+    data class Position(val groups: List<Int>, val position: Int) : MainChange
+    data class Rebuild(val oldPer: Int, val resetPositions: Boolean) : MainChange
+    data class DeleteGroups(val groups: List<Int>) : MainChange
+    data object AddEmptyPage : MainChange
+    data class Reorder(val order: List<Int>) : MainChange
+}
+
+class MainListSpot(val first: Int?, val offset: Int, val selected: Set<Int>? = null)
+
+class MainReload(
+    val first: Int?,
+    val offset: Int,
+    val restorePrevious: Boolean,
+    val selected: Set<Int>?,
+    val pageSizes: PageSizes? = null,
+    val thumbnailsFrom: Int? = null
+)
+
+class MainApplied(
+    val arrays: PageArrays,
+    val defaultPosition: Int,
+    val config: NupConfig?,
+    val selected: List<Int>,
+    val cleared: Boolean,
+    val pageSizes: PageSizes?
+)
+
+class MainArraysRead(val arrays: PageArrays?, val workspaceLeft: Boolean)
+
+class MainStart internal constructor(
+    val kind: PdfOperationKind,
+    val message: String,
+    val change: MainChange?,
+    val layout: NupConfig,
+    val built: NupConfig?,
+    val per: Int,
+    val arrays: PageArrays,
+    val defaultPosition: Int,
+    val selected: List<Int>,
+    val groups: List<Int>,
+    private val savesSelection: Boolean,
+    private val spot: MainListSpot,
+    private val backup: MainOperationBackup
+) {
+    fun saveSelection() {
+        if (savesSelection) backup.saveSelection(selected, spot.first, spot.offset)
+    }
+}
+
+sealed interface MainTick {
+    data object Stop : MainTick
+    data object Wait : MainTick
+    data class Draw(val linear: Boolean, val percent: Int, val notify: Boolean) : MainTick
+}
+
+interface MainOperationShell {
+    val hasSourceParts: Boolean
+    val passwordShown: Boolean
+    val backgroundWork: Boolean
+    val workingText: String
+    val updatingText: String
+    fun text(text: MainProgressText): String
+    fun listSpot(): MainListSpot
+    fun launchChange(start: MainStart): Long?
+    fun changeOf(result: PdfOperationResult?): MainApplied?
+    fun showOperationWindow(message: String)
+    fun showUpdateWindow(message: String)
+    fun hideWindows()
+    fun hideUpdateWindow()
+    fun showNotification(message: String, percent: Int)
+    fun resetProgress()
+    fun acceptProgress()
+    fun cancelProgress()
+    fun continueProgress(result: PdfOperationResult?)
+    fun lockOrientation()
+    fun unlockOrientation()
+    fun pausePrefetch()
+    fun resumePrefetch()
+    fun reload(reload: MainReload, onStarted: (() -> Unit)?)
+    fun dropReloads()
+    fun clearThumbnails()
+    fun removed(slots: List<Int>)
+    fun resetThumbnails(reason: String)
+    fun refreshChecks()
+    fun clearWorkspace()
+    fun cleanupAfterSave()
+    suspend fun readArrays(): MainArraysRead
+    fun showImportWarnings(result: PdfOperationResult?)
+    fun deliver(kind: PdfOperationKind?, result: PdfOperationResult?)
+    fun handoverFinished()
+    fun maybeRecreate()
+}
+
+class MainScreenOperations internal constructor(
+    private val scope: CoroutineScope,
+    private val runner: MainScreenRunner,
+    private val work: MainOperationShell,
+    private val shell: MainScreenShell,
+    private val backup: MainOperationBackup,
+    private val screen: MainScreenState
+) {
+    private var shownId: Long? = null
+    private var overlayOwned = false
+    private var discarding = false
+    private var handoverId: Long? = null
+    private var restoreSpot: MainListSpot? = null
+    private var notifiedAt = 0L
+    private var thumbnailPercent: Int? = null
+    private var pageSizesShare: Int? = null
+    private val incoming = ArrayDeque<Any>()
+
+    var operationShown by mutableStateOf(false)
+        private set
+    var updateShown by mutableStateOf(false)
+        private set
+    var blocked by mutableStateOf(false)
+        private set
+    var message by mutableStateOf("")
+        private set
+    var notified = MainOperations.PROGRESS_NONE
+        private set
+    var percentShown = false
+        private set
+    var rebuilding = false
+        private set
+    var cancelRestoring = false
+        private set
+    var pendingSavePath: String? = null
+        private set
+    var pendingSaveName: String? = null
+        private set
+
+    val progressShown: Boolean
+        get() = operationShown || updateShown
+
+    val handedOver: Boolean
+        get() = handoverId != null
+
+    val isFree: Boolean
+        get() = runner.state.value is PdfOperationState.Idle && !blocked
+
+    val hasIncoming: Boolean
+        get() = incoming.isNotEmpty()
+
+    fun busy(): MainBusy =
+        MainBusy(operationShown, updateShown, blocked, work.passwordShown, work.backgroundWork, screen.isBusy, runner.state.value)
+
+    suspend fun awaitFree() {
+        while (true) {
+            runner.state.first { it is PdfOperationState.Idle }
+            yield()
+            if (isFree) return
+            delay(RETRY_MS.milliseconds)
+        }
+    }
+
+    fun freshStart() {
+        when (val start = PdfOperationScreen.onFreshStart(runner.state.value)) {
+            is PdfOperationScreen.FreshStart.Discard -> {
+                discarding = true
+                runner.cancel(start.cancel)
+            }
+            is PdfOperationScreen.FreshStart.ClearCache -> {
+                start.acknowledge?.let(runner::acknowledge)
+                work.clearWorkspace()
+            }
+        }
+    }
+
+    fun awaitOperation(spot: MainListSpot) {
+        restoreSpot = spot
+    }
+
+    fun abandonHandover() {
+        handoverId?.let(runner::abandon)
+    }
+
+    fun queueIncoming(item: Any) {
+        incoming.addLast(item)
+    }
+
+    fun nextIncoming(): Any? = incoming.removeFirstOrNull()
+
+    fun saveTargetAsked(path: String?, name: String?) {
+        pendingSavePath = path
+        pendingSaveName = name
+    }
+
+    fun saveTargetDropped() {
+        pendingSavePath = null
+        pendingSaveName = null
+    }
+
+    fun rotate(slot: Int) {
+        change(PdfOperationKind.ROTATION, MainChange.Rotate(listOf(screen.list.group(slot))))
+    }
+
+    fun rotateSelected() {
+        val groups = selectedGroups()
+        if (groups.isEmpty()) return
+        change(PdfOperationKind.ROTATION, MainChange.Rotate(groups))
+    }
+
+    fun delete(slot: Int) {
+        change(PdfOperationKind.DELETE_GROUP, MainChange.DeleteGroups(listOf(screen.list.group(slot))))
+    }
+
+    fun deleteSelected() {
+        val groups = selectedGroups()
+        if (groups.isEmpty()) return
+        change(PdfOperationKind.DELETE_SELECTED, MainChange.DeleteGroups(groups))
+    }
+
+    fun position(slots: List<Int>, position: Int, fromMainWindow: Boolean) {
+        val list = screen.list
+        change(
+            PdfOperationKind.POSITION,
+            MainChange.Position(list.groups(slots), position),
+            defaultPosition = MainPages.defaultAfterPosition(fromMainWindow, position, list.defaultPosition)
+        )
+    }
+
+    fun crop(group: Int, crop: PdfCropRect?, allPages: Boolean) {
+        change(PdfOperationKind.CROP, MainChange.Crop(group, crop, allPages), starter = MainStarter.RESULT)
+    }
+
+    fun emptyPage() {
+        if (!work.hasSourceParts) {
+            shell.tell(MainScreenMessage.SelectAPage)
+            return
+        }
+        change(PdfOperationKind.EMPTY_PAGE, MainChange.AddEmptyPage)
+    }
+
+    fun reorder(order: List<Int>) {
+        if (order.isEmpty()) return
+        change(PdfOperationKind.REORDER, MainChange.Reorder(order), savesSelection = false, starter = MainStarter.DRAG)
+    }
+
+    fun rebuild(profilePosition: Int?, starter: MainStarter): Boolean {
+        if (rebuilding || !busy().startsOperation(starter.waitsForScreen)) return false
+        rebuilding = true
+        val list = screen.list
+        return change(
+            PdfOperationKind.LAYOUT,
+            MainChange.Rebuild(list.per, resetPositions = profilePosition != null),
+            defaultPosition = profilePosition ?: list.defaultPosition,
+            starter = starter
+        )
+    }
+
+    fun sign(starter: MainStarter, launch: (MainStart) -> Long?) {
+        if (selectedGroups().isEmpty() || !shell.hasWorkFile || !work.hasSourceParts) {
+            shell.tell(MainScreenMessage.SelectAPage)
+            return
+        }
+        start(PdfOperationKind.SIGN, starter, launch)
+    }
+
+    fun start(kind: PdfOperationKind, starter: MainStarter, launch: (MainStart) -> Long?): Boolean =
+        start(kind, starter, null, screen.list.defaultPosition, savesSelection = true, launch)
+
+    fun onState(state: PdfOperationState) {
+        when (val step = PdfOperationScreen.step(state, shownId, overlayOwned, discarding, handoverId)) {
+            PdfOperationScreen.Step.Ignore -> Unit
+            is PdfOperationScreen.Step.Adopt -> shownId = step.id
+            is PdfOperationScreen.Step.Attach -> {
+                shownId = step.id
+                attach(step.message, step.updateUi)
+            }
+            is PdfOperationScreen.Step.Ended -> end(step, state.request?.kind)
+        }
+    }
+
+    fun cancelPressed() {
+        shownId?.let(runner::cancel)
+        hideWindows()
+        showUpdate(null)
+    }
+
+    fun showUpdate(message: String?) {
+        val resolved = message?.takeUnless { it.isBlank() } ?: work.updatingText
+        work.showNotification(resolved, MainOperations.PROGRESS_NONE)
+        resetProgress(resolved)
+        work.showUpdateWindow(resolved)
+        updateShown = true
+        blocked = true
+    }
+
+    fun hideUpdate() {
+        work.hideUpdateWindow()
+        updateShown = false
+        blocked = false
+    }
+
+    fun tick(now: Long, startedAt: Long, trackerPercent: () -> Int?): MainTick {
+        val linear = operationShown
+        if (!linear && !updateShown) return MainTick.Stop
+        if (now - startedAt < ProgressNotifyPacing.REVEAL_MS) return MainTick.Wait
+        val percent = MainOperations.progressPercent(
+            overlayOwned,
+            (runner.state.value as? PdfOperationState.Running)?.percent,
+            thumbnailPercent,
+            trackerPercent,
+            pageSizesShare
+        ) ?: MainOperations.PROGRESS_INDETERMINATE
+        if (percent >= 0) percentShown = true
+        val notify = notifies() && ProgressNotifyPacing.waitMs(startedAt, notified, notifiedAt, percent, now) == 0L
+        if (notify) {
+            notified = percent
+            notifiedAt = now
+        }
+        return MainTick.Draw(linear, percent, notify)
+    }
+
+    fun notifies(): Boolean = MainOperations.notifiesScreenProgress(overlayOwned, handoverId != null, runner.isHolding)
+
+    fun reloadStarted(thumbnailsFrom: Int?) {
+        if (thumbnailsFrom == null) return
+        thumbnailPercent = if (thumbnailsFrom > 0) thumbnailsFrom else null
+        pageSizesShare = if (thumbnailsFrom > 0) null else ProgressMath.THUMBNAIL_PHASE_START
+    }
+
+    fun thumbnailsCounted(percent: Int) {
+        thumbnailPercent = percent
+    }
+
+    fun reloadReleased(thumbnailsFrom: Int?) {
+        if (thumbnailsFrom == null) return
+        thumbnailPercent = null
+        pageSizesShare = null
+    }
+
+    private fun selectedGroups(): List<Int> {
+        val list = screen.list
+        return list.groups(list.selectedSlots()).sorted()
+    }
+
+    private fun change(
+        kind: PdfOperationKind,
+        change: MainChange,
+        defaultPosition: Int = screen.list.defaultPosition,
+        savesSelection: Boolean = true,
+        starter: MainStarter = MainStarter.USER
+    ): Boolean {
+        return (change is MainChange.Rebuild || work.hasSourceParts) &&
+            start(kind, starter, change, defaultPosition, savesSelection, work::launchChange)
+    }
+
+    private fun start(
+        kind: PdfOperationKind,
+        starter: MainStarter,
+        change: MainChange?,
+        defaultPosition: Int,
+        savesSelection: Boolean,
+        launch: (MainStart) -> Long?
+    ): Boolean {
+        if (!busy().startsOperation(starter.waitsForScreen)) return false
+        val list = screen.list
+        val slots = list.selectedSlots()
+        val start = MainStart(
+            kind = kind,
+            message = work.text(MainOperations.progressText(kind)),
+            change = change,
+            layout = screen.fields.layout(),
+            built = list.built,
+            per = list.per,
+            arrays = list.arrays,
+            defaultPosition = defaultPosition,
+            selected = if (kind == PdfOperationKind.SIGN) slots.sorted() else slots,
+            groups = if (kind == PdfOperationKind.SIGN) list.groups(slots).sorted() else emptyList(),
+            savesSelection = savesSelection,
+            spot = work.listSpot(),
+            backup = backup
+        )
+        if (kind == PdfOperationKind.SIGN) cancelRestoring = false
+        showOperation(start.message)
+        work.lockOrientation()
+        work.pausePrefetch()
+        val id = launch(start)
+        if (id == null) {
+            rebuilding = false
+            overlayOwned = false
+            work.resumePrefetch()
+            hideWindows()
+            work.unlockOrientation()
+            return false
+        }
+        shownId = id
+        return true
+    }
+
+    private fun attach(message: String, updateUi: Boolean) {
+        overlayOwned = true
+        if (updateUi) showUpdate(null) else showOperation(message)
+        work.lockOrientation()
+        work.pausePrefetch()
+    }
+
+    private fun end(step: PdfOperationScreen.Step.Ended, kind: PdfOperationKind?) {
+        val restore = restoreSpot
+        restoreSpot = null
+        shownId = null
+        overlayOwned = false
+        rebuilding = false
+        work.resumePrefetch()
+        if (kind == PdfOperationKind.SAVE_WRITE) {
+            saveTargetDropped()
+            work.cleanupAfterSave()
+        }
+
+        val result = (step as? PdfOperationScreen.Step.Finish)?.result
+        val change = work.changeOf(result)
+        val ending = MainOperations.ending(step, kind, changed = change != null, cleared = change?.cleared == true)
+        if (ending.handsOver) handOver(step.id) else runner.acknowledge(step.id)
+        when (ending) {
+            MainEnding.OUTPUT -> {
+                finishOutput(result, restore, kind)
+                return
+            }
+            MainEnding.EMPTY, MainEnding.CLEARED, MainEnding.APPLIED -> finishChange(change, result, restore, kind)
+            MainEnding.FAILED, MainEnding.FAILED_RESTORE -> (step as? PdfOperationScreen.Step.Fail)?.let {
+                fail(it.error, restore, kind, restores = ending == MainEnding.FAILED_RESTORE)
+            }
+            MainEnding.RESTORE -> restoreCancelled(kind)
+            MainEnding.DISCARDED -> {
+                discarding = false
+                work.clearWorkspace()
+                hideUpdate()
+                work.unlockOrientation()
+                shell.showButtons()
+            }
+        }
+        if (kind == PdfOperationKind.SAVE_WRITE) work.maybeRecreate()
+    }
+
+    private fun handOver(id: Long) {
+        handoverId = id
+        runner.handOver(id)
+    }
+
+    private fun finishHandover() {
+        val id = handoverId ?: return
+        handoverId = null
+        runner.acknowledge(id)
+        work.handoverFinished()
+    }
+
+    private fun finishChange(change: MainApplied?, result: PdfOperationResult?, restore: MainListSpot?, kind: PdfOperationKind?) {
+        if (change == null) {
+            if (MainOperations.asksForPageWhenEmpty(kind)) shell.tell(MainScreenMessage.SelectAPage)
+            hideWindows()
+            work.unlockOrientation()
+            restore?.let(::reloadAfter)
+            return
+        }
+
+        val list = screen.list
+        if (change.cleared) {
+            work.clearWorkspace()
+            list.arraysCleared()
+            work.clearThumbnails()
+            shell.showButtons()
+            hideWindows()
+            work.unlockOrientation()
+            return
+        }
+
+        list.applied(change.arrays, change.defaultPosition, change.config)
+        work.continueProgress(result)
+        work.resetThumbnails("layoutChange:$kind")
+        if (kind == PdfOperationKind.SIGN) work.refreshChecks()
+        if (kind == PdfOperationKind.DELETE_SELECTED) work.removed(list.removeSelected())
+
+        val warns = kind == PdfOperationKind.IMPORT
+        work.reload(
+            MainReload(
+                first = restore?.first,
+                offset = restore?.offset ?: 0,
+                restorePrevious = true,
+                selected = if (MainOperations.keepsSelection(kind)) change.selected.toSet() else null,
+                pageSizes = change.pageSizes,
+                thumbnailsFrom = ProgressMath.THUMBNAIL_PHASE_START
+            )
+        ) {
+            hideWindows()
+            work.unlockOrientation()
+            finishHandover()
+            if (warns) work.showImportWarnings(result)
+        }
+        shell.showButtons()
+        work.unlockOrientation()
+    }
+
+    private fun fail(error: Throwable, restore: MainListSpot?, kind: PdfOperationKind?, restores: Boolean) {
+        shell.tell(MainScreenMessage.OperationFailed(MainOperations.failure(kind), error.message))
+        if (restores) {
+            restoreCancelled(kind)
+            return
+        }
+        hideWindows()
+        work.unlockOrientation()
+        restore?.let(::reloadAfter)
+    }
+
+    private fun finishOutput(result: PdfOperationResult?, restore: MainListSpot?, kind: PdfOperationKind?) {
+        hideWindows()
+        work.unlockOrientation()
+        restore?.let(::reloadAfter)
+        if (kind == PdfOperationKind.SAVE_WRITE) {
+            shell.tell(MainScreenMessage.PdfSaved)
+            work.maybeRecreate()
+            return
+        }
+        work.deliver(kind, result)
+    }
+
+    private fun reloadAfter(restore: MainListSpot) {
+        work.reload(MainReload(restore.first, restore.offset, restorePrevious = false, selected = restore.selected), null)
+    }
+
+    private fun restoreCancelled(kind: PdfOperationKind?) {
+        if (!updateShown) {
+            hideWindows()
+            showUpdate(null)
+        }
+        cancelRestoring = true
+        work.cancelProgress()
+        work.dropReloads()
+        rebuilding = false
+        scope.launch { restoreAfterCancel(layout = kind == PdfOperationKind.LAYOUT) }
+    }
+
+    private suspend fun restoreAfterCancel(layout: Boolean) {
+        val list = screen.list
+        val saved = backup.read(list.defaultPosition)
+        val read = work.readArrays()
+
+        backup.clear()
+
+        val arrays = read.arrays
+        when {
+            arrays != null -> list.arraysLoaded(arrays)
+            !read.workspaceLeft -> list.arraysCleared()
+        }
+
+        work.resetThumbnails("cancelLongRunningWorkAndCleanup")
+
+        if (layout) {
+            runCatching {
+                screen.fields.restore(
+                    saved.rows,
+                    saved.columns,
+                    saved.margin,
+                    landscape = !saved.isPortrait,
+                    frame = saved.drawFrame,
+                    scale = ScaleMode.of(saved.scale, saved.fit)
+                )
+                list.built = NupConfig(
+                    rows = saved.rows.toIntOrNull() ?: 1,
+                    cols = saved.columns.toIntOrNull() ?: 1,
+                    marginMm = saved.margin.toIntOrNull() ?: 0,
+                    isLandscape = !saved.isPortrait,
+                    drawFrame = saved.drawFrame,
+                    scaleIndividually = saved.scale,
+                    fitIndividually = saved.fit
+                )
+                list.defaultPosition = NupGeometry.validPosition(saved.defaultPosition)
+            }
+        }
+
+        work.acceptProgress()
+        work.reload(MainReload(saved.first, saved.offset, restorePrevious = true, selected = saved.selected, thumbnailsFrom = 0)) {
+            work.unlockOrientation()
+            hideUpdate()
+            cancelRestoring = false
+            finishHandover()
+        }
+    }
+
+    private fun showOperation(message: String) {
+        val resolved = message.ifBlank { work.workingText }
+        val wasShowing = operationShown
+        if (!wasShowing) runCatching { backup.saveLayout(screen.list.mapping, screen.list.defaultPosition) }
+        overlayOwned = true
+        if (!wasShowing) {
+            work.acceptProgress()
+            resetProgress(resolved)
+        }
+        this.message = resolved
+        notified = MainOperations.PROGRESS_NONE
+        work.showOperationWindow(resolved)
+        operationShown = true
+        blocked = true
+    }
+
+    private fun hideWindows() {
+        work.hideWindows()
+        operationShown = false
+        updateShown = false
+        blocked = false
+    }
+
+    private fun resetProgress(message: String) {
+        work.resetProgress()
+        this.message = message
+        notified = MainOperations.PROGRESS_NONE
+        notifiedAt = 0L
+        thumbnailPercent = null
+        pageSizesShare = null
+        percentShown = false
+    }
+
+    private companion object {
+        const val RETRY_MS = 500L
+    }
+}

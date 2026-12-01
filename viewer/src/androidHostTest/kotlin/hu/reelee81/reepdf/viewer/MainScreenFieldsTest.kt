@@ -7,7 +7,6 @@ import hu.reelee81.reepdf.core.MainFieldError
 import hu.reelee81.reepdf.core.MainSetting
 import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.MainValues
-import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.ScaleMode
 import hu.reelee81.reepdf.core.SettingsProfile
@@ -28,15 +27,15 @@ class MainScreenFieldsTest {
     private val store = FakeStore()
     private val profiles = FakeProfiles(store)
     private val shell = FakeShell()
-    private val pages = FakePages()
-    private val state = MainScreenState(scope, FakeSettings(store), profiles, shell, pages)
+    private val calls = mutableListOf<String>()
+    private val runner = FakeRunner(calls)
+    private val work = FakeWork(runner, calls)
+    private val state = MainScreenState(scope, FakeSettings(store), profiles, shell, runner, work, MainOperationBackup())
     private val fields = state.fields
     private val list = state.list
 
     init {
         shell.screen = fields
-        pages.screen = fields
-        pages.list = list
         list.arraysLoaded(PageArrays(IntArray(4), IntArray(4) { 5 }, emptyMap()))
     }
 
@@ -88,7 +87,7 @@ class MainScreenFieldsTest {
         assertStored(MainSettings.SIGNATURE_PORTRAIT_X, "100")
         assertWrites(listOf(MainField.entries.toList(), listOf(MainField.X, MainField.Y)))
         assertStarted(1)
-        pages.finish()
+        finish()
         fields.onText(MainField.Y, "50")
         fields.onLandscape(false)
         assertText(MainField.X, "100")
@@ -120,7 +119,9 @@ class MainScreenFieldsTest {
         fields.onScale(ScaleMode.SCALE)
         fields.onPassword(true)
         assertSwitchWrites(1)
-        pages.finish()
+        finish()
+        assertStarted(2)
+        finish()
         fields.loadProfile(SettingsProfile.ONE)
         assertSwitchWrites(2)
         fields.restore("1", "1", "0", landscape = false, frame = false, scale = ScaleMode.OFF)
@@ -263,15 +264,12 @@ class MainScreenFieldsTest {
         val editor = CompletableDeferred<Unit>()
         profiles.editor = editor
         fields.loadProfile(SettingsProfile.ONE)
-        val free = CompletableDeferred<Unit>()
-        shell.free = free
         fields.loadProfile(SettingsProfile.TWO)
         editor.complete(Unit)
         assertText(MainField.ROWS, "1")
         assertStarted(1)
         assertTrue(state.isBusy)
-        pages.finish()
-        free.complete(Unit)
+        finish()
         assertText(MainField.ROWS, "2")
         assertFalse(state.isBusy)
         assertStartedRows(listOf(1, 2))
@@ -287,9 +285,57 @@ class MainScreenFieldsTest {
         fields.saveProfile(SettingsProfile.TWO)
         assertProfileTwoRows("2")
         editor.complete(Unit)
+        assertProfileTwoRows("2")
+        assertStarted(1)
+        finish()
         assertProfileTwoRows("1")
         assertStarted(1)
         assertMessages(listOf(MainScreenMessage.ProfileSaved))
+    }
+
+    @Test
+    fun aFieldLeftDuringAnOperationRebuildsAfterItWhenTheLayoutStillDiffers() {
+        startAlive()
+        leave(MainField.COLUMNS, "2")
+        leave(MainField.ROWS, "2")
+        assertStartedRows(listOf(1))
+        finish()
+        assertStartedRows(listOf(1, 2))
+        assertEquals(listOf(2, 2), work.started.map { it.layout.cols })
+    }
+
+    @Test
+    fun aFieldChangedBackDuringAnOperationRebuildsToTheShownLayout() {
+        startAlive()
+        leave(MainField.COLUMNS, "2")
+        leave(MainField.COLUMNS, "1")
+        assertStarted(1)
+        finish()
+        assertEquals(listOf(2, 1), work.started.map { it.layout.cols })
+    }
+
+    @Test
+    fun aFieldLeftDuringAnOperationDoesNotRebuildWhenItEndsWithTheSameLayout() {
+        startAlive()
+        leave(MainField.COLUMNS, "2")
+        leave(MainField.ROWS, "2")
+        leave(MainField.ROWS, "1")
+        finish()
+        assertStarted(1)
+    }
+
+    @Test
+    fun aFieldLeftDuringAnOperationIsForgottenWhenTheCancelRestoresTheFields() {
+        startAlive()
+        leave(MainField.COLUMNS, "2")
+        leave(MainField.ROWS, "2")
+        state.operations.cancelPressed()
+        runner.cancelled()
+        state.operations.onState(runner.state.value)
+        work.releaseReload()
+        assertText(MainField.ROWS, "1")
+        assertText(MainField.COLUMNS, "1")
+        assertStarted(1)
     }
 
     @Test
@@ -332,11 +378,30 @@ class MainScreenFieldsTest {
     private fun assertProfileTwoRows(expected: String) =
         assertEquals(expected, MainSettings.readProfile(store, SettingsProfile.TWO, TEMPLATES)[MainSettings.ROWS])
 
-    private fun assertStarted(expected: Int) = assertEquals(expected, pages.started.size)
+    private fun finish() {
+        val start = work.started.last()
+        val rebuild = start.change as MainChange.Rebuild
+        val arrays = list.arrays
+        val positions = if (rebuild.resetPositions) IntArray(arrays.position.size) { start.defaultPosition } else arrays.position
+        val applied = MainApplied(
+            PageArrays(arrays.rotation, positions, arrays.crops),
+            start.defaultPosition,
+            start.layout,
+            emptyList(),
+            cleared = false,
+            pageSizes = null
+        )
+        runner.finish(FakeResult(applied))
+        state.operations.onState(runner.state.value)
+        work.releaseReload()
+    }
 
-    private fun assertStartedRows(expected: List<Int>) = assertEquals(expected, pages.started.map { it.rows })
+    private fun assertStarted(expected: Int) = assertEquals(expected, work.started.size)
 
-    private fun assertProfilePositions(expected: List<Int?>) = assertEquals(expected, pages.profilePositions)
+    private fun assertStartedRows(expected: List<Int>) = assertEquals(expected, work.started.map { it.layout.rows })
+
+    private fun assertProfilePositions(expected: List<Int?>) =
+        assertEquals(expected, work.started.map { start -> start.defaultPosition.takeIf { (start.change as MainChange.Rebuild).resetPositions } })
 
     private fun assertButtonWrites(expected: Int) = assertEquals(expected, shell.buttonWrites)
 
@@ -388,17 +453,12 @@ class MainScreenFieldsTest {
         lateinit var screen: MainScreenFields
         override val templates = TEMPLATES
         override var hasWorkFile = true
-        var free: CompletableDeferred<Unit>? = null
         var focused: MainField? = null
         val writes = mutableListOf<List<MainField>>()
         var switchWrites = 0
         val refreshed = mutableListOf<MainField>()
         val messages = mutableListOf<MainScreenMessage>()
         var buttonWrites = 0
-
-        override suspend fun awaitFree() {
-            free?.await()
-        }
 
         override fun show(texts: List<MainField>) {
             writes += texts
@@ -429,30 +489,6 @@ class MainScreenFieldsTest {
 
         override fun showButtons() {
             buttonWrites++
-        }
-    }
-
-    private class FakePages : MainScreenPages {
-        lateinit var screen: MainScreenFields
-        lateinit var list: MainScreenList
-        val started = mutableListOf<NupConfig>()
-        val profilePositions = mutableListOf<Int?>()
-        private var running = false
-
-        override fun rebuild(profilePosition: Int?): Boolean {
-            if (running) return false
-            running = true
-            started += screen.layout()
-            profilePositions += profilePosition
-            return true
-        }
-
-        fun finish() {
-            running = false
-            val position = profilePositions.last()
-            val arrays = list.arrays
-            val positions = if (position == null) arrays.position else IntArray(arrays.position.size) { position }
-            list.applied(PageArrays(arrays.rotation, positions, arrays.crops), position ?: list.defaultPosition, started.last())
         }
     }
 

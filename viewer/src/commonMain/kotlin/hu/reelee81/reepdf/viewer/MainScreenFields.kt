@@ -16,8 +16,10 @@ import hu.reelee81.reepdf.core.ProfileLoadRebuild
 import hu.reelee81.reepdf.core.ScaleMode
 import hu.reelee81.reepdf.core.SettingsProfile
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -28,7 +30,7 @@ class MainScreenFields internal constructor(
     private val settings: MainScreenSettings,
     private val profiles: MainScreenProfiles,
     private val shell: MainScreenShell,
-    private val pages: MainScreenPages,
+    private val operations: MainScreenOperations,
     private val list: MainScreenList,
     private val isAlive: () -> Boolean
 ) {
@@ -36,6 +38,7 @@ class MainScreenFields internal constructor(
     private val profileActions = Mutex()
     private var loading = false
     private var rebuildRequested = false
+    private var rebuildWaiting = false
     private var pendingLoads by mutableIntStateOf(0)
 
     var rows by mutableStateOf("")
@@ -109,7 +112,8 @@ class MainScreenFields internal constructor(
             return
         }
         if (field !in LAYOUT_FIELDS || !isAlive() || !shell.hasWorkFile) return
-        if (MainFields.changedOnLeave(field, entered[field], text(field)) && layoutChanged()) rebuild()
+        if (!MainFields.changedOnLeave(field, entered[field], text(field))) return
+        if (layoutChanged()) rebuild() else if (!operations.isFree) rebuildLater()
     }
 
     fun onLandscape(checked: Boolean) {
@@ -139,7 +143,7 @@ class MainScreenFields internal constructor(
     fun saveProfile(profile: SettingsProfile) {
         scope.launch {
             profileActions.withLock {
-                shell.awaitFree()
+                operations.awaitFree()
                 save(profile)
             }
         }
@@ -150,7 +154,7 @@ class MainScreenFields internal constructor(
         scope.launch {
             try {
                 profileActions.withLock {
-                    shell.awaitFree()
+                    operations.awaitFree()
                     load(profile)
                 }
             } finally {
@@ -205,7 +209,7 @@ class MainScreenFields internal constructor(
         }
         val rebuilt = rebuildRequested && shell.hasWorkFile &&
             ProfileLoadRebuild.isNeeded(list.built, layout(), list.positions, list.defaultPosition, profilePosition) &&
-            pages.rebuild(profilePosition)
+            operations.rebuild(profilePosition, MainStarter.PROFILE)
         if (!rebuilt) list.resetPositions(profilePosition)
     }
 
@@ -291,7 +295,28 @@ class MainScreenFields internal constructor(
     }
 
     private fun rebuild() {
-        if (loading) rebuildRequested = true else pages.rebuild(null)
+        if (loading) {
+            rebuildRequested = true
+            return
+        }
+        if (!operations.rebuild(null, MainStarter.FIELDS)) rebuildLater()
+    }
+
+    private fun rebuildLater() {
+        if (rebuildWaiting) return
+        rebuildWaiting = true
+        scope.launch {
+            try {
+                while (true) {
+                    operations.awaitFree()
+                    if (!isProfileBusy && !list.dragging) break
+                    delay(RETRY_MS.milliseconds)
+                }
+            } finally {
+                rebuildWaiting = false
+            }
+            if (isAlive() && shell.hasWorkFile && layoutChanged()) rebuild()
+        }
     }
 
     private fun assign(field: MainField, value: String) = put(field, MainFields.set(field, value))
@@ -308,6 +333,7 @@ class MainScreenFields internal constructor(
     }
 
     private companion object {
+        const val RETRY_MS = 500L
         val LAYOUT_FIELDS = listOf(MainField.ROWS, MainField.COLUMNS, MainField.MARGIN)
         val SIGNATURE_FIELDS = listOf(MainField.X, MainField.Y)
         val NUMBER_FIELDS = LAYOUT_FIELDS + SIGNATURE_FIELDS

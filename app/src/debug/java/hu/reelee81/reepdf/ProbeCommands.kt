@@ -1,11 +1,14 @@
 package hu.reelee81.reepdf
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.CompoundButton
 import android.widget.EditText
@@ -19,6 +22,7 @@ import androidx.core.view.isVisible
 import androidx.core.widget.ImageViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import hu.reelee81.reepdf.core.PdfOperationScreen
+import hu.reelee81.reepdf.core.PdfOperationState
 import java.io.File
 import kotlin.math.abs
 
@@ -34,6 +38,7 @@ class ProbeCommands(private val screen: MainActivity) {
             "hold" -> ProbeHold.hold(screen)
             "release" -> ProbeHold.release()
             "recreate" -> recreate()
+            "back" -> back()
             "tap" -> tap(first)
             "cell" -> cell(first)
             "cellTap" -> cellTap(first, intent.getStringExtra(SECOND))
@@ -57,6 +62,28 @@ class ProbeCommands(private val screen: MainActivity) {
         val errors = FIELDS.map { (name, id) -> "${name}Err=${clean(screen.findViewById<EditText>(id).error)}" }
         val buttons = BUTTONS.map { (name, id) -> "$name=${button(id)}" }
         val positionDialog = shown(R.id.overlay_dialog_position_on_page)
+        val operation = PdfOperations.runner(screen).state.value
+        val progress = shown(R.id.overlay_progress_dialog)
+        val updating = shown(R.id.overlay_progress_dialog_update_ui)
+        val progressText = when {
+            progress -> label(R.id.progress_bar_simple_text)
+            updating -> label(R.id.progress_bar_update_ui_simple_text)
+            else -> "-"
+        }
+        val cancel = if (progress) screen.findViewById<View>(R.id.progress_bar_cancel)?.let { flag(it.isEnabled) } ?: "-" else "-"
+        val dialogs = DIALOGS.filter { (_, id) -> shown(id) }.joinToString(",") { (name, _) -> name }.ifEmpty { "none" }
+        val keepAwake = (screen.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
+        val operations = listOf(
+            "op=${operationName(operation)}",
+            "opKind=${operation.request?.kind?.name ?: "-"}",
+            "opPercent=${(operation as? PdfOperationState.Running)?.percent?.toString() ?: "-"}",
+            "overlay=${(if (progress) 1 else 0) + (if (updating) 2 else 0)}",
+            "overlayText=$progressText",
+            "cancelOn=$cancel",
+            "lock=${flag(screen.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_LOCKED)}",
+            "awake=${flag(keepAwake)}",
+            "dialogs=$dialogs"
+        )
         val list = listOf(
             "allChecked=${checked(R.id.all_select)}",
             "posIcon=${icon(screen.findViewById(R.id.position_select))}",
@@ -86,7 +113,16 @@ class ProbeCommands(private val screen: MainActivity) {
             "cursor=$cursor",
             "hold=${flag(ProbeHold.held)}",
             "instance=${System.identityHashCode(screen)}"
-        ) + errors + buttons + list).joinToString("|")
+        ) + errors + buttons + list + operations).joinToString("|")
+    }
+
+    private fun operationName(state: PdfOperationState): String = when (state) {
+        PdfOperationState.Idle -> "idle"
+        is PdfOperationState.Running -> "running"
+        is PdfOperationState.Cancelling -> "cancelling"
+        is PdfOperationState.Done -> "done"
+        is PdfOperationState.Cancelled -> "cancelled"
+        is PdfOperationState.Failed -> "failed"
     }
 
     private fun cell(index: String?): String {
@@ -105,9 +141,10 @@ class ProbeCommands(private val screen: MainActivity) {
     }
 
     private fun cellTap(index: String?, target: String?): String {
-        val id = CELL_TAPS[target] ?: return "error=tap"
+        val id = CELL_TAPS[target]
+        if (id == null && target != OPEN) return "error=tap"
         val view = when (val lookup = cellView(index)) {
-            is CellLookup.Found -> lookup.view.findViewById<View>(id)
+            is CellLookup.Found -> if (id == null) lookup.view else lookup.view.findViewById(id)
             is CellLookup.Missing -> return lookup.reply
         }
         if (!view.isShown || !view.isEnabled) return "error=disabled"
@@ -244,6 +281,11 @@ class ProbeCommands(private val screen: MainActivity) {
         return "ok=1"
     }
 
+    private fun back(): String {
+        screen.onBackPressedDispatcher.onBackPressed()
+        return "ok=1"
+    }
+
     private fun tap(name: String?): String {
         val id = TAPS[name] ?: return "error=tap"
         val view = screen.findViewById<View>(id) ?: return "error=missing"
@@ -257,8 +299,9 @@ class ProbeCommands(private val screen: MainActivity) {
         val list = screen.findViewById<ListView>(R.id.sic_listview) ?: return "error=chooser"
         val position = index?.toIntOrNull() ?: return "error=row"
         val row = list.getChildAt(position - list.firstVisiblePosition) ?: return "error=row"
+        val label = ((row as? ViewGroup)?.getChildAt(0) as? TextView)?.text
         row.performClick()
-        return "ok=1"
+        return "ok=1|text=${clean(label)}"
     }
 
     private fun file(path: String?, action: (Uri) -> Unit): String {
@@ -270,6 +313,8 @@ class ProbeCommands(private val screen: MainActivity) {
     private fun shown(id: Int): Boolean = screen.findViewById<View>(id)?.isVisible == true
 
     private fun text(id: Int): String = clean(screen.findViewById<EditText>(id).text)
+
+    private fun label(id: Int): String = screen.findViewById<TextView>(id)?.let { clean(it.text) } ?: "-"
 
     private fun checked(id: Int): String = flag(screen.findViewById<CompoundButton>(id).isChecked)
 
@@ -283,6 +328,7 @@ class ProbeCommands(private val screen: MainActivity) {
         const val SECOND = "b"
         const val START = "c"
         const val END = "d"
+        const val OPEN = "open"
 
         val FIELDS = mapOf(
             "rows" to R.id.number_of_rows,
@@ -321,7 +367,28 @@ class ProbeCommands(private val screen: MainActivity) {
             "posCell6" to R.id.ponp_cell_6,
             "posCell7" to R.id.ponp_cell_7,
             "posCell8" to R.id.ponp_cell_8,
-            "posCell9" to R.id.ponp_cell_9
+            "posCell9" to R.id.ponp_cell_9,
+            "progressCancel" to R.id.progress_bar_cancel,
+            "exitCancel" to R.id.ea_btn_cancel,
+            "exitOk" to R.id.ea_btn_exit,
+            "chooserOk" to R.id.sic_ok,
+            "warningsOk" to R.id.iw_btn_ok,
+            "print" to R.id.print_pdf,
+            "save" to R.id.save_pdf_file,
+            "send" to R.id.send_pdf
+        )
+
+        val DIALOGS = listOf(
+            "chooser" to R.id.overlay_dialog_signature_chooser,
+            "password" to R.id.overlay_dialog_password,
+            "timestamp" to R.id.overlay_dialog_timestamp,
+            "battery" to R.id.overlay_dialog_battery_optimization,
+            "notifications" to R.id.overlay_dialog_notifications,
+            "about" to R.id.overlay_dialog_about,
+            "position" to R.id.overlay_dialog_position_on_page,
+            "maxCoordinates" to R.id.overlay_dialog_max_coordinates,
+            "importWarnings" to R.id.overlay_dialog_import_warnings,
+            "exitApp" to R.id.overlay_dialog_exit_app
         )
 
         val BUTTONS = listOf(
