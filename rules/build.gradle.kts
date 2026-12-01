@@ -9,7 +9,11 @@ kotlin {
 
     android {
         namespace = "hu.reelee81.reepdf.rules"
-        compileSdk = 37
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 2
+            }
+        }
         minSdk = 26
     }
 

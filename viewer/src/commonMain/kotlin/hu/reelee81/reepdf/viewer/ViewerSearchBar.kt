@@ -17,14 +17,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -87,9 +93,19 @@ internal fun ViewerSearchBar(
         backgroundColor = colors.appControlActivatedBgColor.default
     )
 
+    val field = remember { TextFieldState(search.query) }
+    val page by rememberUpdatedState(currentPage)
+    val typed = remember(search) { InputTransformation { search.setQuery(asCharSequence().toString(), page()) } }
+
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
         keyboard?.show()
+    }
+    LaunchedEffect(search.query) {
+        if (field.text.toString() != search.query) field.setTextAndPlaceCursorAtEnd(search.query)
+    }
+    LaunchedEffect(field, search) {
+        snapshotFlow { field.text.toString() }.collect { search.setQuery(it, page()) }
     }
 
     Box(modifier.fillMaxWidth().height(BAR_HEIGHT).background(colors.pdfViewerSbBgColor.default)) {
@@ -105,32 +121,32 @@ internal fun ViewerSearchBar(
         }
         CompositionLocalProvider(LocalTextSelectionColors provides selectionColors) {
             BasicTextField(
-                value = search.query,
-                onValueChange = { search.setQuery(it, currentPage()) },
+                state = field,
                 modifier = Modifier.align(Alignment.CenterStart)
                     .padding(start = BOX_START, end = BOX_END)
                     .fillMaxWidth()
                     .height(BOX_HEIGHT)
                     .background(viewerColors.searchBox, RoundedCornerShape(BOX_RADIUS))
                     .focusRequester(focusRequester),
+                inputTransformation = typed,
                 textStyle = textStyle,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = {
+                onKeyboardAction = {
                     keyboard?.hide()
                     focusManager.clearFocus()
-                }),
-                singleLine = true,
+                },
+                lineLimits = TextFieldLineLimits.SingleLine,
                 cursorBrush = SolidColor(colors.appControlActivatedOtherColor.default),
-                decorationBox = { field ->
+                decorator = { innerField ->
                     Row(
                         Modifier.fillMaxSize().padding(start = TEXT_START, end = STATUS_END),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                            if (search.query.isEmpty()) {
+                            if (field.text.isEmpty()) {
                                 BasicText(hint, style = textStyle.copy(color = viewerColors.searchHint), maxLines = 1)
                             }
-                            field()
+                            innerField()
                         }
                         if (status != null) {
                             Spacer(Modifier.width(STATUS_GAP))

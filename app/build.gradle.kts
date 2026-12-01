@@ -20,15 +20,19 @@ fun parseLocalesConfig(file: File): List<String> {
 
 android {
     namespace = "hu.reelee81.reepdf"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "hu.reelee81.reepdf"
         minSdk = 26
         targetSdk = 37
-        versionCode = 332
-        versionName = "3.32"
+        versionCode = 333
+        versionName = "3.33"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
