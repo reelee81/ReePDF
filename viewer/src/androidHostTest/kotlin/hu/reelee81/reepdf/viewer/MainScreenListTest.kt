@@ -5,6 +5,7 @@ import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainListButtons
 import hu.reelee81.reepdf.core.MainPages
+import hu.reelee81.reepdf.core.MainScreenSaved
 import hu.reelee81.reepdf.core.MainValues
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.PageArrays
@@ -251,6 +252,54 @@ class MainScreenListTest {
     }
 
     @Test
+    fun aReloadHeadsForItsTargetOrTheShownSpot() {
+        val shown = MainListSpot(3, -12)
+        assertHeading(MainListSpot(7, -3, setOf(2)), MainReload(7, -3, restorePrevious = false, selected = setOf(2)), shown)
+        assertHeading(MainListSpot(3, -12, setOf(1)), MainReload(null, 40, restorePrevious = true, selected = setOf(1)), shown)
+        assertHeading(MainListSpot(null, 0, null), MainReload(null, 40, restorePrevious = false, selected = null), shown)
+        assertHeading(MainListSpot(null, 0, null), MainReload(null, 40, restorePrevious = true, selected = null), MainListSpot(null, 0))
+    }
+
+    @Test
+    fun theRecordCarriesTheHeadingUntilTheListReachesIt() {
+        load(4)
+        list.select(1, checked = true)
+        val live = MainScreenSaved.Spot(2, -5, 30)
+        val heading = list.headTo(MainReload(7, -3, restorePrevious = false, selected = setOf(0, 70)), MainListSpot(2, -5))
+        list.clear()
+        assertSpot(MainScreenSaved.Spot(7, -3, 30), live)
+        assertSavedSelection(setOf(0, 70))
+        list.reached(MainListSpot(7, -3, setOf(0, 70)))
+        assertSpot(MainScreenSaved.Spot(7, -3, 30), live)
+        list.reached(heading)
+        assertSpot(live, live)
+        assertSavedSelection(emptySet())
+    }
+
+    @Test
+    fun aHeadingToTheTopRecordsNoSpotAndNoSelection() {
+        list.headTo(MainReload(null, 0, restorePrevious = false, selected = null), MainListSpot(2, -5))
+        assertSpot(MainScreenSaved.Spot(MainScreenSaved.NO_POSITION, 0, 30), MainScreenSaved.Spot(2, -5, 30))
+        assertSpot(MainScreenSaved.Spot(MainScreenSaved.NO_POSITION, 0, MainScreenSaved.NO_POSITION), null)
+        assertSavedSelection(emptySet())
+    }
+
+    @Test
+    fun onlyTheNewestHeadingCountsAndAClearedWorkspaceDropsIt() {
+        val first = list.headTo(MainReload(7, -3, restorePrevious = false, selected = setOf(1)), MainListSpot(null, 0))
+        val newest = list.headTo(MainReload(9, -1, restorePrevious = false, selected = setOf(2)), MainListSpot(null, 0))
+        list.reached(first)
+        assertSpot(MainScreenSaved.Spot(9, -1, 0), MainScreenSaved.Spot(0, 0, 0))
+        assertSavedSelection(setOf(2))
+        list.arraysCleared()
+        assertSpot(MainScreenSaved.Spot(0, 0, 0), MainScreenSaved.Spot(0, 0, 0))
+        list.headTo(newest)
+        list.workspaceCleared()
+        assertSavedSelection(emptySet())
+        assertSpot(null, null)
+    }
+
+    @Test
     fun theMainScreenIsBusyWhileADragWaitsForItsReorder() {
         val calls = mutableListOf<String>()
         val runner = FakeRunner(calls)
@@ -261,6 +310,7 @@ class MainScreenListTest {
             shell,
             runner,
             FakeWork(runner, calls),
+            FakeStartup(calls),
             MainOperationBackup()
         )
         assertFalse(state.isBusy)
@@ -297,7 +347,22 @@ class MainScreenListTest {
     private fun assertSavedBits() {
         val oneByOne = BitSet()
         for (slot in list.selectedSlots()) oneByOne.set(slot)
-        assertArrayEquals(oneByOne.toByteArray(), BitSet.valueOf(list.selectedBits()).toByteArray())
+        assertArrayEquals(oneByOne.toByteArray(), BitSet.valueOf(list.savedSelection()).toByteArray())
+    }
+
+    private fun assertHeading(expected: MainListSpot, reload: MainReload, shown: MainListSpot) {
+        val heading = list.headTo(reload, shown)
+        assertEquals(listOf(expected.first, expected.offset, expected.selected), listOf(heading.first, heading.offset, heading.selected))
+    }
+
+    private fun assertSpot(expected: MainScreenSaved.Spot?, live: MainScreenSaved.Spot?) {
+        val spot = list.savedSpot(live)
+        assertEquals(expected?.let { listOf(it.first, it.offset, it.rootScroll) }, spot?.let { listOf(it.first, it.offset, it.rootScroll) })
+    }
+
+    private fun assertSavedSelection(expected: Set<Int>) {
+        val bits = BitSet.valueOf(list.savedSelection())
+        assertEquals(expected, bits.stream().toArray().toSet())
     }
 
     private fun assertMarks(expected: List<Int>) = assertEquals(expected, List(list.count) { list.cell(it).mark })

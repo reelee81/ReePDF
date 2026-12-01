@@ -5,6 +5,7 @@ import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainOperations
 import hu.reelee81.reepdf.core.MainPages
+import hu.reelee81.reepdf.core.MainScreenSaved
 import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.MainValues
 import hu.reelee81.reepdf.core.PageArrays
@@ -35,7 +36,7 @@ class MainScreenOperationsTest {
     private val shell = FakeShell(calls)
     private val backup = MainOperationBackup()
     private val profiles = FakeProfiles()
-    private val state = MainScreenState(scope, FakeSettings(), profiles, shell, runner, work, backup)
+    private val state = MainScreenState(scope, FakeSettings(), profiles, shell, runner, work, FakeStartup(calls), backup)
     private val operations = state.operations
     private val list = state.list
     private val fields = state.fields
@@ -267,6 +268,20 @@ class MainScreenOperationsTest {
         assertFalse(operations.blocked)
         assertFalse(operations.handedOver)
         assertEquals(PdfOperationState.Idle, runner.state.value)
+    }
+
+    @Test
+    fun aRecordDuringTheReloadAfterAnOperationCarriesItsTarget() {
+        list.select(1, checked = true)
+        operations.rotate(1)
+        finish(MainApplied(list.arrays, 5, fields.layout(), listOf(1), cleared = false, pageSizes = null))
+        list.clear()
+        assertRecord(MainScreenSaved.Spot(MainScreenSaved.NO_POSITION, 0, 40), listOf(3, -12, 40), setOf(1))
+        list.loaded(MainListCells(4, null, null, 595f, 842f))
+        list.restoreSelection(setOf(1))
+        list.reached(work.headings.single())
+        list.select(2, checked = true)
+        assertRecord(MainScreenSaved.Spot(8, -1, 40), listOf(8, -1, 40), setOf(1, 2))
     }
 
     @Test
@@ -572,6 +587,12 @@ class MainScreenOperationsTest {
         assertEquals(expected.restorePrevious, reload.restorePrevious)
         assertEquals(expected.selected, reload.selected)
         assertEquals(expected.thumbnailsFrom, reload.thumbnailsFrom)
+    }
+
+    private fun assertRecord(live: MainScreenSaved.Spot, spot: List<Int>, selected: Set<Int>) {
+        val record = state.startup.saved(live, null)
+        assertEquals(spot, record.spot?.let { listOf(it.first, it.offset, it.rootScroll) })
+        assertEquals(selected, record.selected)
     }
 
     private class FakeShell(private val calls: MutableList<String>) : MainScreenShell {

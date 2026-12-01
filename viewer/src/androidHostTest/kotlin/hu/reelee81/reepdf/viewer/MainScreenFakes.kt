@@ -1,10 +1,14 @@
 package hu.reelee81.reepdf.viewer
 
+import hu.reelee81.reepdf.core.FileNameTemplates
+import hu.reelee81.reepdf.core.MainPlacerResult
 import hu.reelee81.reepdf.core.MainProgressText
+import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PdfOperationKind
 import hu.reelee81.reepdf.core.PdfOperationRequest
 import hu.reelee81.reepdf.core.PdfOperationResult
 import hu.reelee81.reepdf.core.PdfOperationState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -63,6 +67,7 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
 
     val started = mutableListOf<MainStart>()
     val reloads = mutableListOf<MainReload>()
+    val headings = mutableListOf<MainListSpot>()
     var arraysRead = MainArraysRead(null, workspaceLeft = true)
     var refusesLaunch = false
 
@@ -142,9 +147,10 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
         calls += "resumePrefetch"
     }
 
-    override fun reload(reload: MainReload, onStarted: (() -> Unit)?) {
+    override fun reload(reload: MainReload, heading: MainListSpot, onStarted: (() -> Unit)?) {
         calls += "reload"
         reloads += reload
+        headings += heading
         pendingReloads.addLast(onStarted)
     }
 
@@ -195,5 +201,56 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
 
     override fun maybeRecreate() {
         calls += "maybeRecreate"
+    }
+}
+
+internal class FakeStartup(private val calls: MutableList<String>) : MainStartupShell {
+    private val savedArrays = CompletableDeferred<PageArrays?>()
+
+    var workspace = MainWorkspaceRead(nup = true, parts = true, current = true)
+    var workspaceRead: CompletableDeferred<Unit>? = null
+    var ready: (suspend () -> Boolean)? = null
+
+    override var ending = false
+    override val languages = listOf(FileNameTemplates("Label_1_", "Label_2_"), FileNameTemplates("Sheet_1_", "Sheet_2_"))
+
+    fun arraysArrive(arrays: PageArrays?) {
+        savedArrays.complete(arrays)
+    }
+
+    override suspend fun readSavedArrays(): PageArrays? {
+        calls += "readSavedArrays"
+        return savedArrays.await()
+    }
+
+    override suspend fun readWorkspace(): MainWorkspaceRead {
+        calls += "readWorkspace"
+        workspaceRead?.await()
+        return workspace
+    }
+
+    override fun observe() {
+        calls += "observe"
+    }
+
+    override fun scrollRoot(y: Int) {
+        calls += "scrollRoot $y"
+    }
+
+    override fun sign(result: MainPlacerResult) {
+        calls += "sign ${result.signaturePath}"
+    }
+
+    override fun reopenChooser(signaturePath: String) {
+        calls += "chooser $signaturePath"
+    }
+
+    override fun editedInViewer(uri: String) {
+        calls += "viewer $uri"
+    }
+
+    override fun abandonWorkspace(ready: suspend () -> Boolean) {
+        calls += "abandonWorkspace"
+        this.ready = ready
     }
 }

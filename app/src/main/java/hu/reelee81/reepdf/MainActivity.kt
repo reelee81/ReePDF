@@ -113,6 +113,7 @@ import hu.reelee81.reepdf.core.IncomingFileKind
 import hu.reelee81.reepdf.core.IncomingFileKind.isSupportedImageFileName
 import hu.reelee81.reepdf.core.IncomingFileKind.isSupportedImageMime
 import hu.reelee81.reepdf.core.MainBack
+import hu.reelee81.reepdf.core.MainCropResult
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainFailure
 import hu.reelee81.reepdf.core.MainField
@@ -120,22 +121,20 @@ import hu.reelee81.reepdf.core.MainFieldError
 import hu.reelee81.reepdf.core.MainFields
 import hu.reelee81.reepdf.core.MainOperations
 import hu.reelee81.reepdf.core.MainPages
+import hu.reelee81.reepdf.core.MainPlacerResult
 import hu.reelee81.reepdf.core.MainProgressText
-import hu.reelee81.reepdf.core.MainScreenRestore
+import hu.reelee81.reepdf.core.MainScreenSaved
 import hu.reelee81.reepdf.core.MainSetting
 import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.MainValues
-import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.OutputFileName
 import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PageArraysFile
 import hu.reelee81.reepdf.core.PageBatch
 import hu.reelee81.reepdf.core.PageSizes
-import hu.reelee81.reepdf.core.PdfCrops
 import hu.reelee81.reepdf.core.PdfOperationKind
 import hu.reelee81.reepdf.core.PdfOperationResult
 import hu.reelee81.reepdf.core.PdfOperationRunner
-import hu.reelee81.reepdf.core.PdfOperationScreen
 import hu.reelee81.reepdf.core.PdfOperationState
 import hu.reelee81.reepdf.core.PrefsXmlFile
 import hu.reelee81.reepdf.core.ProgressMath
@@ -176,7 +175,9 @@ import hu.reelee81.reepdf.viewer.MainScreenShell
 import hu.reelee81.reepdf.viewer.MainScreenState
 import hu.reelee81.reepdf.viewer.MainStart
 import hu.reelee81.reepdf.viewer.MainStarter
+import hu.reelee81.reepdf.viewer.MainStartupShell
 import hu.reelee81.reepdf.viewer.MainTick
+import hu.reelee81.reepdf.viewer.MainWorkspaceRead
 import hu.reelee81.reepdf.viewer.ViewerEditSettings
 import hu.reelee81.reepdf.viewer.ViewerEditSettingsFormat
 import hu.reelee81.reepdf.viewer.ViewerSignatureFormat
@@ -185,7 +186,6 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
-import java.util.BitSet
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.Locale
@@ -211,10 +211,6 @@ class MainActivity : AppCompatActivity() {
 
     private companion object {
         const val PREFS_NAME_FRAGMENT = EditorProfiles.APP_PREFS
-        const val STATE_LIST_FIRST = "state_list_first"
-        const val STATE_LIST_OFFSET = "state_list_offset"
-        const val STATE_ROOT_SCROLL = "state_root_scroll"
-        const val STATE_LOCK_UNTIL_RELOAD = "state_lock_until_reload"
 
         private const val SOURCE_TEMP_NAME = "source_temp"
         private const val NUP_TEMP_NAME = "nup_temp.pdf"
@@ -252,13 +248,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var signaturesDir: File
     private lateinit var signaturePickerLauncher: ActivityResultLauncher<Intent>
     private lateinit var signaturePlacerLauncher: ActivityResultLauncher<Intent>
-    private var placerResult: PlacerResult? = null
     private var placerChooserSignature: String? = null
     private lateinit var pageCropperLauncher: ActivityResultLauncher<Intent>
-    private var cropResult: CropResult? = null
-    private var viewerResult: Uri? = null
     private var pageCropperOpen = false
-    private var startupRestoreDone = false
     private lateinit var numberOfRows: TextInputEditText
     private lateinit var numberOfColumns: TextInputEditText
     private lateinit var margin: TextInputEditText
@@ -303,8 +295,6 @@ class MainActivity : AppCompatActivity() {
     private var orientationLockPrevRequested: Int? = null
     private var uiModeRecreateScheduled: Boolean = false
     private var lastConfigSnapshotForDiff: Configuration? = null
-    private var pageArraysLoad: Job? = null
-    private var workspaceFilesRead: Job? = null
 
     @Volatile private var isFoldableDevice: Boolean = false
     @Volatile private var deferOrientationUnlockUntilThumbnailsReady: Boolean = false
@@ -325,7 +315,7 @@ class MainActivity : AppCompatActivity() {
 
     private val activeJobs = CopyOnWriteArrayList<Job>()
     private val pendingIncomingIntentRetry = Runnable { processPendingIncomingIntents() }
-    private val workspaceFilesCheck = Runnable { checkWorkspaceFiles() }
+    private val workspaceFilesCheck = Runnable { screen.startup.checkWorkspace() }
 
     private val screenSettings: MainScreenSettings = object : MainScreenSettings {
         override fun <T> locked(block: (SettingsStore) -> T): T = synchronized(prefsBackupLock) { block(settings) }
@@ -385,6 +375,8 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this@MainActivity, getString(failureText(message.failure), message.reason), Toast.LENGTH_LONG).show()
                 MainScreenMessage.PdfSaved ->
                     Toast.makeText(this@MainActivity, getString(R.string.pdf_saved_successfully), Toast.LENGTH_LONG).show()
+                MainScreenMessage.WorkspaceCleared ->
+                    Toast.makeText(this@MainActivity, getString(R.string.workspace_files_cleared), Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -477,11 +469,8 @@ class MainActivity : AppCompatActivity() {
             if (::adapter.isInitialized) runCatching { adapter.resumePrefetch() }
         }
 
-        override fun reload(reload: MainReload, onStarted: (() -> Unit)?) = reloadThumbnailsFromNup(
-            targetIndex = reload.first,
-            targetOffsetPx = reload.offset,
-            restorePrevious = reload.restorePrevious,
-            indicesToSelect = reload.selected,
+        override fun reload(reload: MainReload, heading: MainListSpot, onStarted: (() -> Unit)?) = reloadThumbnailsFromNup(
+            heading = heading,
             onStarted = onStarted,
             pageSizes = reload.pageSizes,
             thumbnailsFrom = reload.thumbnailsFrom
@@ -530,8 +519,59 @@ class MainActivity : AppCompatActivity() {
         override fun maybeRecreate() = maybeRunDeferredUiModeRecreate()
     }
 
-    internal val screen: MainScreenState =
-        MainScreenState(lifecycleScope, screenSettings, screenProfiles, screenShell, screenRunner, screenWork, PdfOperations.stateBackup)
+    private val screenStartup: MainStartupShell = object : MainStartupShell {
+        override val ending: Boolean
+            get() = isFinishing || isDestroyed
+
+        override val languages: List<FileNameTemplates>
+            get() = defaultFileNameTemplatesOfAllLanguages()
+
+        override suspend fun readSavedArrays(): PageArrays? {
+            val pages = pageArrays()
+            val nup = nupTempFile()
+            val parts = sourceDir()
+            val workspace = PdfOperations.workspace
+            val workspaceRead = workspace.mark()
+            val (arrays, found) = withContext(Dispatchers.IO) { pages.read(nup) to workspaceFiles(nup, parts) }
+            workspace.confirm(workspaceRead, found)
+            return arrays
+        }
+
+        override suspend fun readWorkspace(): MainWorkspaceRead {
+            val workspace = PdfOperations.workspace
+            val read = workspace.mark()
+            val nup = nupTempFile()
+            val parts = sourceDir()
+            val found = withContext(Dispatchers.IO) { workspaceFiles(nup, parts) }
+            return MainWorkspaceRead(found.nup, found.parts, workspace.isCurrent(read))
+        }
+
+        override fun observe() = observeOperations()
+
+        override fun scrollRoot(y: Int) {
+            val nsv = findViewById<NestedScrollView>(R.id.root_scroll)
+            nsv?.post { nsv.scrollTo(0, y) }
+        }
+
+        override fun sign(result: MainPlacerResult) {
+            selectedDpiIndexForSignature = result.dpiIndex
+            signWithSignature(
+                File(result.signaturePath), result.xMm, result.yMm, result.dpiIndex, result.scanEffect, result.grayscale, MainStarter.RESULT
+            )
+        }
+
+        override fun reopenChooser(signaturePath: String) {
+            if (!binding.overlayDialogSignatureChooser.isVisible) showSignatureDialog(signaturePath)
+        }
+
+        override fun editedInViewer(uri: String) = handleEditedPdfFromViewer(uri.toUri())
+
+        override fun abandonWorkspace(ready: suspend () -> Boolean) = clearCacheDir(ready)
+    }
+
+    internal val screen: MainScreenState = MainScreenState(
+        lifecycleScope, screenSettings, screenProfiles, screenShell, screenRunner, screenWork, screenStartup, PdfOperations.stateBackup
+    )
 
     private val savePrefsLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK && result.data?.data != null) {
@@ -749,6 +789,12 @@ class MainActivity : AppCompatActivity() {
         signaturePosY = findViewById(R.id.signature_position_y)
         fileNameField = findViewById(R.id.file_name)
 
+        val savedByScreen = listOf(
+            numberOfRows, numberOfColumns, margin, signaturePosX, signaturePosY, fileNameField,
+            landscape, drawFrameSwitch, scaleSwitch, passwordOutCb, findViewById(R.id.all_select)
+        )
+        for (view in savedByScreen) view.isSaveEnabled = false
+
         labelTooltip.attach(
             listOf(
                 R.id.save_reeprofile1_pages, R.id.add_signature, R.id.load_reeprofile1_pages,
@@ -801,8 +847,7 @@ class MainActivity : AppCompatActivity() {
                 ?.toUri()
 
             if (result.resultCode == RESULT_OK && editedUri != null) {
-                viewerResult = editedUri
-                applyViewerResult()
+                screen.startup.viewerArrived(editedUri.toString())
             } else {
                 lifecycleScope.launch(Dispatchers.IO) {
                     cleanupCacheExceptTemps()
@@ -818,14 +863,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         signaturePlacerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            placerResult = PlacerResult.from(result.data, result.resultCode == RESULT_OK)
-            applyPlacerResult()
+            screen.startup.placerArrived(placerResultOf(result.data, result.resultCode == RESULT_OK))
         }
 
         pageCropperLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             pageCropperOpen = false
-            receiveCropResult(CropResult.from(result.data, result.resultCode == RESULT_OK))
-            applyCropResult()
+            screen.startup.cropArrived(cropResultOf(result.data, result.resultCode == RESULT_OK))
         }
 
         saveDocumentLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -1017,96 +1060,8 @@ class MainActivity : AppCompatActivity() {
         }
         setIntent(Intent())
 
-        savedInstanceState?.getIntArray("state_last_built_nup")
-            ?.takeIf { it.size == 7 }
-            ?.let { values ->
-                screen.list.built = NupConfig(
-                    rows = values[0],
-                    cols = values[1],
-                    marginMm = values[2],
-                    isLandscape = values[3] != 0,
-                    drawFrame = values[4] != 0,
-                    scaleIndividually = values[5] != 0,
-                    fitIndividually = values[6] != 0
-                )
-            }
-
-        screen.operations.saveTargetAsked(
-            savedInstanceState?.getString("state_pending_save_path"),
-            savedInstanceState?.getString("state_pending_save_name")
-        )
-        placerResult = PlacerResult.from(savedInstanceState)
-        receiveCropResult(CropResult.from(savedInstanceState))
-        viewerResult = savedInstanceState?.getString("state_viewer_result")?.toUri()
-
-        val bundleIndicesToSelect: Set<Int>? = savedInstanceState
-            ?.getByteArray("state_selected_bits")
-            ?.let { bytes ->
-                val bits = BitSet.valueOf(bytes)
-                buildSet {
-                    var idx = bits.nextSetBit(0)
-                    while (idx >= 0) {
-                        add(idx)
-                        idx = bits.nextSetBit(idx + 1)
-                    }
-                }
-            }
-            ?.takeIf { it.isNotEmpty() }
-
-        val operationPending = PdfOperationScreen.isPending(PdfOperations.runner(this).state.value)
-
-        if (savedInstanceState == null) {
-            removeObsoleteSettings()
-        } else {
-            loadPageArrays()
-        }
-
-        val saved = savedInstanceState?.let { state ->
-            MainScreenRestore.Saved(
-                firstVisible = state.getInt(STATE_LIST_FIRST, RecyclerView.NO_POSITION).takeIf { it != RecyclerView.NO_POSITION },
-                firstOffset = state.getInt(STATE_LIST_OFFSET),
-                selected = bundleIndicesToSelect,
-                hasPageArrays = state.containsKey(STATE_LIST_FIRST),
-                rootScroll = state.getInt(STATE_ROOT_SCROLL, -1).takeIf { it >= 0 },
-                lockUntilReload = state.getBoolean(STATE_LOCK_UNTIL_RELOAD)
-            )
-        }
-        val plan = MainScreenRestore.plan(saved, operationPending)
-
-        when (plan) {
-            is MainScreenRestore.Plan.AwaitOperation -> {
-                dropPendingResults()
-                screen.operations.awaitOperation(MainListSpot(plan.firstVisible, plan.firstOffset, plan.selected))
-            }
-            is MainScreenRestore.Plan.Reload -> {
-                if (plan.lockUntilReload) {
-                    screen.operations.showUpdate(getString(R.string.in_progress_ui))
-                    lockScreenOrientation()
-                }
-
-                reloadThumbnailsFromNup(
-                    targetIndex = plan.firstVisible,
-                    targetOffsetPx = plan.firstOffset,
-                    restorePrevious = plan.restorePrevious,
-                    indicesToSelect = plan.selected,
-                    thumbnailsFrom = 0,
-                    onStarted = {
-                        afterPageArrays {
-                            screen.operations.hideUpdate()
-                            unlockScreenOrientation()
-                            finishStartupRestore()
-                        }
-                    }
-                )
-            }
-        }
-
-        plan.rootScroll?.let { y ->
-            val nsv = findViewById<NestedScrollView>(R.id.root_scroll)
-            nsv?.post { nsv.scrollTo(0, y) }
-        }
-
-        afterPageArrays { observeOperations() }
+        if (savedInstanceState == null) removeObsoleteSettings()
+        screen.startup.restore(savedInstanceState?.mainScreen())
 
         updateButtonsState()
 
@@ -1200,32 +1155,6 @@ class MainActivity : AppCompatActivity() {
     private fun hasSourceParts(): Boolean = PdfOperations.workspace.parts
 
     private fun pageArrays(): PageArraysFile = PageArraysFile(cacheRoot)
-
-    private fun loadPageArrays() {
-        val pages = pageArrays()
-        val nup = nupTempFile()
-        val parts = sourceDir()
-        val workspace = PdfOperations.workspace
-        val workspaceRead = workspace.mark()
-        pageArraysLoad = lifecycleScope.launch {
-            val (arrays, found) = withContext(Dispatchers.IO) { pages.read(nup) to workspaceFiles(nup, parts) }
-            arrays?.let(screen.list::arraysLoaded)
-            workspace.confirm(workspaceRead, found)
-            pageArraysLoad = null
-        }
-    }
-
-    private fun afterPageArrays(block: () -> Unit) {
-        val load = pageArraysLoad
-        if (load == null) {
-            block()
-        } else {
-            lifecycleScope.launch {
-                load.join()
-                block()
-            }
-        }
-    }
 
     private fun removeObsoleteSettings() {
         val prefs = appPrefs
@@ -1463,38 +1392,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        val selectedBits = BitSet.valueOf(screen.list.selectedBits())
-        if (!selectedBits.isEmpty) {
-            outState.putByteArray("state_selected_bits", selectedBits.toByteArray())
-        }
-        screen.list.built?.let { cfg ->
-            outState.putIntArray(
-                "state_last_built_nup",
-                intArrayOf(
-                    cfg.rows,
-                    cfg.cols,
-                    cfg.marginMm,
-                    if (cfg.isLandscape) 1 else 0,
-                    if (cfg.drawFrame) 1 else 0,
-                    if (cfg.scaleIndividually) 1 else 0,
-                    if (cfg.fitIndividually) 1 else 0
-                )
-            )
-        }
-        screen.operations.pendingSavePath?.let { outState.putString("state_pending_save_path", it) }
-        screen.operations.pendingSaveName?.let { outState.putString("state_pending_save_name", it) }
         val reopenChooser = placerChooserSignature?.takeIf { ::binding.isInitialized && binding.overlayDialogSignatureChooser.isVisible }
-        (placerResult ?: reopenChooser?.let(PlacerResult::cancelled))?.saveTo(outState)
-        cropResult?.saveTo(outState)
-        viewerResult?.let { outState.putString("state_viewer_result", it.toString()) }
-
-        if (::binding.isInitialized) {
+        val spot = if (::binding.isInitialized) {
             val (first, offset) = thumbnailListSpot()
-            outState.putInt(STATE_LIST_FIRST, first)
-            outState.putInt(STATE_LIST_OFFSET, offset)
-            outState.putInt(STATE_ROOT_SCROLL, findViewById<NestedScrollView>(R.id.root_scroll)?.scrollY ?: -1)
-            outState.putBoolean(STATE_LOCK_UNTIL_RELOAD, true)
+            MainScreenSaved.Spot(first, offset, findViewById<NestedScrollView>(R.id.root_scroll)?.scrollY ?: -1)
+        } else {
+            null
         }
+        outState.putMainScreen(screen.startup.saved(spot, reopenChooser))
     }
 
     private fun lockScreenOrientation() {
@@ -1541,36 +1446,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isBusyForIncomingIntent(): Boolean = !screen.operations.busy().takesIncoming
-
-    private fun checkWorkspaceFiles() {
-        binding.root.removeCallbacks(workspaceFilesCheck)
-        if (!readyForWorkspaceCheck()) return
-        val workspace = PdfOperations.workspace
-        val read = workspace.mark()
-        val nup = nupTempFile()
-        val parts = sourceDir()
-        workspaceFilesRead?.cancel()
-        workspaceFilesRead = lifecycleScope.launch {
-            val found = withContext(Dispatchers.IO) { workspaceFiles(nup, parts) }
-            if ((found.nup && found.parts) || !workspace.isCurrent(read) || !readyForWorkspaceCheck()) return@launch
-
-            clearCacheDir()
-            screen.list.workspaceCleared()
-            resetThumbDocKey("workspaceFilesCleared")
-            clearThumbnails()
-            updateButtonsState()
-            Toast.makeText(this@MainActivity, getString(R.string.workspace_files_cleared), Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun readyForWorkspaceCheck(): Boolean {
-        if (isFinishing || isDestroyed || screen.list.count == 0) return false
-        if (isBusyForIncomingIntent() || screen.operations.rebuilding) {
-            binding.root.postDelayed(workspaceFilesCheck, PENDING_INTENT_RETRY_MS)
-            return false
-        }
-        return true
-    }
 
     private fun processPendingIncomingIntents() {
         binding.root.removeCallbacks(pendingIncomingIntentRetry)
@@ -1890,10 +1765,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onRestoreInstanceState(savedInstanceState: Bundle) {
         super.onRestoreInstanceState(savedInstanceState)
-
-        val restored = fileNameField.text?.toString().orEmpty()
-        val localized = MainSettings.localizedTemplate(restored, defaultFileNameTemplatesOfAllLanguages(), fileNameTemplates())
-        if (localized != restored) fileNameField.setText(localized)
 
         window?.decorView?.post {
             try {
@@ -2565,98 +2436,18 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun applyPlacerResult() {
-        val result = placerResult ?: return
-        if (!startupRestoreDone || screen.operations.blocked) return
-        placerResult = null
-        if (result.saved) {
-            selectedDpiIndexForSignature = result.dpiIndex
-            signWithSignature(
-                File(result.signaturePath), result.xMm, result.yMm, result.dpiIndex, result.scanEffect, result.grayscale, MainStarter.RESULT
-            )
-        } else if (!binding.overlayDialogSignatureChooser.isVisible) {
-            showSignatureDialog(result.signaturePath)
-        }
-    }
-
-    private fun finishStartupRestore() {
-        startupRestoreDone = true
-        applyPlacerResult()
-        applyCropResult()
-        applyViewerResult()
-    }
-
-    private fun dropPendingResults() {
-        startupRestoreDone = true
-        placerResult = null
-        cropResult = null
-        viewerResult = null
-    }
-
-    private fun applyViewerResult() {
-        val uri = viewerResult ?: return
-        if (!startupRestoreDone || screen.operations.blocked) return
-        viewerResult = null
-        handleEditedPdfFromViewer(uri)
-    }
-
-    private class PlacerResult(
-        val saved: Boolean,
-        val xMm: Float,
-        val yMm: Float,
-        val signaturePath: String,
-        val dpiIndex: Int,
-        val scanEffect: Boolean,
-        val grayscale: Boolean
-    ) {
-        fun saveTo(bundle: Bundle) {
-            bundle.putBoolean(STATE_PLACER_SAVED, saved)
-            bundle.putFloat(STATE_PLACER_X, xMm)
-            bundle.putFloat(STATE_PLACER_Y, yMm)
-            bundle.putString(STATE_PLACER_SIGNATURE, signaturePath)
-            bundle.putInt(STATE_PLACER_DPI, dpiIndex)
-            bundle.putBoolean(STATE_PLACER_SCAN, scanEffect)
-            bundle.putBoolean(STATE_PLACER_GRAY, grayscale)
-        }
-
-        companion object {
-            private const val STATE_PLACER_SAVED = "state_placer_saved"
-            private const val STATE_PLACER_X = "state_placer_x"
-            private const val STATE_PLACER_Y = "state_placer_y"
-            private const val STATE_PLACER_SIGNATURE = "state_placer_signature"
-            private const val STATE_PLACER_DPI = "state_placer_dpi"
-            private const val STATE_PLACER_SCAN = "state_placer_scan"
-            private const val STATE_PLACER_GRAY = "state_placer_gray"
-
-            fun cancelled(signaturePath: String) = PlacerResult(false, 0f, 0f, signaturePath, 0, scanEffect = false, grayscale = false)
-
-            fun from(bundle: Bundle?): PlacerResult? {
-                val path = bundle?.getString(STATE_PLACER_SIGNATURE) ?: return null
-                return PlacerResult(
-                    bundle.getBoolean(STATE_PLACER_SAVED),
-                    bundle.getFloat(STATE_PLACER_X),
-                    bundle.getFloat(STATE_PLACER_Y),
-                    path,
-                    bundle.getInt(STATE_PLACER_DPI),
-                    bundle.getBoolean(STATE_PLACER_SCAN),
-                    bundle.getBoolean(STATE_PLACER_GRAY)
-                )
-            }
-
-            fun from(intent: Intent?, saved: Boolean): PlacerResult? {
-                val path = intent?.getStringExtra(SignaturePlacer.EXTRA_SIGNATURE) ?: return null
-                if (saved && (!intent.hasExtra(SignaturePlacer.EXTRA_X_MM) || !intent.hasExtra(SignaturePlacer.EXTRA_Y_MM))) return null
-                return PlacerResult(
-                    saved,
-                    intent.getFloatExtra(SignaturePlacer.EXTRA_X_MM, 0f),
-                    intent.getFloatExtra(SignaturePlacer.EXTRA_Y_MM, 0f),
-                    path,
-                    intent.getIntExtra(SignaturePlacer.EXTRA_DPI_INDEX, 0),
-                    intent.getBooleanExtra(SignaturePlacer.EXTRA_SCAN_EFFECT, false),
-                    intent.getBooleanExtra(SignaturePlacer.EXTRA_GRAYSCALE, false)
-                )
-            }
-        }
+    private fun placerResultOf(intent: Intent?, saved: Boolean): MainPlacerResult? {
+        val path = intent?.getStringExtra(SignaturePlacer.EXTRA_SIGNATURE) ?: return null
+        if (saved && (!intent.hasExtra(SignaturePlacer.EXTRA_X_MM) || !intent.hasExtra(SignaturePlacer.EXTRA_Y_MM))) return null
+        return MainPlacerResult(
+            saved,
+            intent.getFloatExtra(SignaturePlacer.EXTRA_X_MM, 0f),
+            intent.getFloatExtra(SignaturePlacer.EXTRA_Y_MM, 0f),
+            path,
+            intent.getIntExtra(SignaturePlacer.EXTRA_DPI_INDEX, 0),
+            intent.getBooleanExtra(SignaturePlacer.EXTRA_SCAN_EFFECT, false),
+            intent.getBooleanExtra(SignaturePlacer.EXTRA_GRAYSCALE, false)
+        )
     }
 
     private fun readImageBounds(path: String): Pair<Int, Int> {
@@ -2734,13 +2525,7 @@ class MainActivity : AppCompatActivity() {
             }
         } catch (_: Exception) { }
 
-        val longOpRunning = runCatching {
-            screen.operations.blocked || screen.operations.progressShown
-        }.getOrDefault(false)
-
-        if (!longOpRunning) {
-            screen.fields.storeCurrent()
-        }
+        screen.paused()
 
         if (pendingCacheCleanupAfterExternalReturn) {
             didPauseForExternalAction = true
@@ -2805,18 +2590,8 @@ class MainActivity : AppCompatActivity() {
         }.onFailure {
         }
 
-        screen.fields.storeCurrent()
         (findViewById<RecyclerView>(R.id.rv_thumbnails).adapter as? ThumbnailAdapter)?.close()
-        screen.operations.abandonHandover()
-        if (isFinishing && !isChangingConfigurations && session == sessions.get()) {
-            val operations = PdfOperations.runner(this)
-            val cancelled = PdfOperationScreen.onFinishing(operations.state.value)
-            cancelled?.let { operations.cancel(it) }
-            clearCacheDir(ready = {
-                if (cancelled != null) operations.state.first { !it.isBusy || it.request?.id != cancelled }
-                true
-            })
-        }
+        screen.destroyed(finishing = isFinishing && !isChangingConfigurations, newest = session == sessions.get())
         super.onDestroy()
     }
 
@@ -3605,13 +3380,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun reloadThumbnailsFromNup(
-        targetIndex: Int? = null,
-        targetOffsetPx: Int = 0,
-        restorePrevious: Boolean = true,
-        indicesToSelect: Set<Int>? = null,
-        onStarted: (() -> Unit)? = null,
-        pageSizes: PageSizes? = null,
-        thumbnailsFrom: Int? = null
+        heading: MainListSpot,
+        onStarted: (() -> Unit)?,
+        pageSizes: PageSizes?,
+        thumbnailsFrom: Int?
     ) {
         val myGen = ++reloadThumbnailsGeneration
         screen.operations.reloadStarted(thumbnailsFrom)
@@ -3621,8 +3393,6 @@ class MainActivity : AppCompatActivity() {
             deferOrientationUnlockUntilThumbnailsReady = true
             deferredOrientationUnlockRequested = false
         }
-
-        val (firstVisiblePosition, offset) = thumbnailListSpot()
 
         clearThumbnails()
         screen.list.reloadStarted()
@@ -3760,14 +3530,13 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            if (myGen != reloadThumbnailsGeneration) {
+            if (!screen.list.loadedWithArrays(cells) { myGen == reloadThumbnailsGeneration }) {
                 releaseDeferredUnlockAndInvokeOnStarted()
                 return@launch
             }
 
-            screen.list.loaded(cells)
-
             if (cells.groups == 0) {
+                screen.list.reached(heading)
                 updateButtonsState()
 
                 releaseDeferredUnlockAndInvokeOnStarted()
@@ -3779,16 +3548,13 @@ class MainActivity : AppCompatActivity() {
             binding.rvThumbnails.post {
                 val lm2 = binding.rvThumbnails.layoutManager as? LinearLayoutManager
 
-                when {
-                    targetIndex != null -> lm2?.scrollToPositionWithOffset(targetIndex, targetOffsetPx)
-                    restorePrevious && firstVisiblePosition != RecyclerView.NO_POSITION ->
-                        lm2?.scrollToPositionWithOffset(firstVisiblePosition, offset)
-                }
+                heading.first?.let { lm2?.scrollToPositionWithOffset(it, heading.offset) }
 
-                indicesToSelect?.let { set ->
+                heading.selected?.let { set ->
                     for (i in screen.list.restoreSelection(set)) adapter.notifyItemChanged(i, "force")
                     updateButtonsState()
                 }
+                screen.list.reached(heading)
 
                 timeoutRunnable = Runnable {
                     if (isFinishing || isDestroyed) return@Runnable
@@ -4029,57 +3795,16 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun receiveCropResult(result: CropResult?) {
-        cropResult = result ?: return
-        screen.list.cropAllPages = result.allPages
-    }
-
-    private fun applyCropResult() {
-        val result = cropResult ?: return
-        if (!startupRestoreDone || screen.operations.blocked) return
-        cropResult = null
-        val frame = result.frame ?: return
-        if (result.group < 0) return
-        val crop = PdfCrops.fromDisplay(frame[0], frame[1], frame[2], frame[3], result.quarterTurns)
-        screen.operations.crop(result.group, crop, result.allPages)
-    }
-
-    private class CropResult(val group: Int, val quarterTurns: Int, val allPages: Boolean, val frame: FloatArray?) {
-        fun saveTo(bundle: Bundle) {
-            bundle.putInt(STATE_CROP_GROUP, group)
-            bundle.putInt(STATE_CROP_TURNS, quarterTurns)
-            bundle.putBoolean(STATE_CROP_ALL_PAGES, allPages)
-            frame?.let { bundle.putFloatArray(STATE_CROP_FRAME, it) }
-        }
-
-        companion object {
-            private const val STATE_CROP_GROUP = "state_crop_group"
-            private const val STATE_CROP_TURNS = "state_crop_turns"
-            private const val STATE_CROP_ALL_PAGES = "state_crop_all_pages"
-            private const val STATE_CROP_FRAME = "state_crop_frame"
-
-            fun from(bundle: Bundle?): CropResult? {
-                if (bundle == null || !bundle.containsKey(STATE_CROP_ALL_PAGES)) return null
-                return CropResult(
-                    bundle.getInt(STATE_CROP_GROUP),
-                    bundle.getInt(STATE_CROP_TURNS),
-                    bundle.getBoolean(STATE_CROP_ALL_PAGES),
-                    bundle.getFloatArray(STATE_CROP_FRAME)?.takeIf { it.size == 4 }
-                )
-            }
-
-            fun from(intent: Intent?, saved: Boolean): CropResult? {
-                if (intent == null || !intent.hasExtra(PageCropper.EXTRA_ALL_PAGES)) return null
-                val frame = intent.getFloatArrayExtra(PageCropper.EXTRA_FRAME)?.takeIf { it.size == 4 }
-                if (saved && frame == null) return null
-                return CropResult(
-                    intent.getIntExtra(PageCropper.EXTRA_GROUP, -1),
-                    intent.getIntExtra(PageCropper.EXTRA_TURNS, 0),
-                    intent.getBooleanExtra(PageCropper.EXTRA_ALL_PAGES, false),
-                    if (saved) frame else null
-                )
-            }
-        }
+    private fun cropResultOf(intent: Intent?, saved: Boolean): MainCropResult? {
+        if (intent == null || !intent.hasExtra(PageCropper.EXTRA_ALL_PAGES)) return null
+        val frame = intent.getFloatArrayExtra(PageCropper.EXTRA_FRAME)?.takeIf { it.size == 4 }
+        if (saved && frame == null) return null
+        return MainCropResult(
+            intent.getIntExtra(PageCropper.EXTRA_GROUP, -1),
+            intent.getIntExtra(PageCropper.EXTRA_TURNS, 0),
+            intent.getBooleanExtra(PageCropper.EXTRA_ALL_PAGES, false),
+            if (saved) frame else null
+        )
     }
 
     private fun startLayoutChange(start: MainStart): Long? {

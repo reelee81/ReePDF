@@ -29,6 +29,7 @@ sealed interface MainScreenMessage {
     data object SelectAPage : MainScreenMessage
     data class OperationFailed(val failure: MainFailure, val reason: String?) : MainScreenMessage
     data object PdfSaved : MainScreenMessage
+    data object WorkspaceCleared : MainScreenMessage
 }
 
 interface MainScreenShell {
@@ -49,9 +50,13 @@ class MainScreenState(
     shell: MainScreenShell,
     runner: MainScreenRunner,
     work: MainOperationShell,
+    startupShell: MainStartupShell,
     backup: MainOperationBackup
 ) {
     var isAlive by mutableStateOf(false)
+        private set
+
+    var isEnded = false
         private set
 
     val list: MainScreenList = MainScreenList(shell) { fields.layout() }
@@ -60,10 +65,25 @@ class MainScreenState(
 
     val fields: MainScreenFields = MainScreenFields(scope, settings, profiles, shell, operations, list) { isAlive }
 
+    val startup: MainScreenStartup = MainScreenStartup(scope, runner, startupShell, work, shell, this)
+
     val isBusy: Boolean
         get() = fields.isProfileBusy || list.dragging
 
     fun resumed() {
         isAlive = true
+        startup.resumed()
+    }
+
+    fun paused() {
+        if (!operations.blocked && !operations.progressShown) fields.storeCurrent()
+    }
+
+    fun destroyed(finishing: Boolean, newest: Boolean) {
+        isAlive = false
+        isEnded = true
+        fields.storeCurrent()
+        operations.abandonHandover()
+        if (finishing && newest) startup.abandon()
     }
 }

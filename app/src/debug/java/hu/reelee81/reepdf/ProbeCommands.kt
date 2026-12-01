@@ -12,14 +12,17 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.CompoundButton
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
+import androidx.core.view.children
 import androidx.core.view.isVisible
 import androidx.core.widget.ImageViewCompat
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import hu.reelee81.reepdf.core.PdfOperationScreen
 import hu.reelee81.reepdf.core.PdfOperationState
@@ -30,20 +33,21 @@ class ProbeCommands(private val screen: MainActivity) {
     fun run(intent: Intent): String {
         val first = intent.getStringExtra(FIRST)
         return when (intent.getStringExtra(COMMAND)) {
-            "state" -> state()
+            "state", "stateBehind" -> state()
             "field" -> field(first, intent.getStringExtra(SECOND).orEmpty())
             "type" -> type(first, intent.getStringExtra(SECOND).orEmpty())
             "edit" -> edit(first, intent.getStringExtra(SECOND).orEmpty(), intent.getStringExtra(START), intent.getStringExtra(END))
             "done" -> done(first)
             "hold" -> ProbeHold.hold(screen)
             "release" -> ProbeHold.release()
-            "recreate" -> recreate()
+            "recreate", "recreateMain" -> recreate()
             "back" -> back()
             "tap" -> tap(first)
             "cell" -> cell(first)
             "cellTap" -> cellTap(first, intent.getStringExtra(SECOND))
             "icon" -> iconInfo(first)
             "row" -> row(first)
+            "rowEdit" -> rowEdit(first)
             "saveXml" -> file(first, screen::writeSettingsXml)
             "loadXml" -> file(first, screen::readSettingsXml)
             else -> "error=command"
@@ -113,7 +117,35 @@ class ProbeCommands(private val screen: MainActivity) {
             "cursor=$cursor",
             "hold=${flag(ProbeHold.held)}",
             "instance=${System.identityHashCode(screen)}"
-        ) + errors + buttons + list + operations).joinToString("|")
+        ) + errors + buttons + list + operations + restored()).joinToString("|")
+    }
+
+    private fun restored(): List<String> {
+        val list = screen.findViewById<RecyclerView>(R.id.rv_thumbnails)
+        val manager = list.layoutManager as? LinearLayoutManager
+        val first = manager?.findFirstVisibleItemPosition() ?: RecyclerView.NO_POSITION
+        val view = manager?.findViewByPosition(first)
+        val offset = if (view == null) 0 else {
+            val margin = (view.layoutParams as? RecyclerView.LayoutParams)?.topMargin ?: 0
+            manager.getDecoratedTop(view) - margin - list.paddingTop
+        }
+        val built = screen.screen.list.built?.let { config ->
+            listOf(
+                config.rows,
+                config.cols,
+                config.marginMm,
+                flag(config.isLandscape),
+                flag(config.drawFrame),
+                flag(config.scaleIndividually),
+                flag(config.fitIndividually)
+            ).joinToString(",")
+        } ?: "-"
+        return listOf(
+            "built=$built",
+            "listFirst=$first",
+            "listOffset=$offset",
+            "rootScroll=${screen.findViewById<View>(R.id.root_scroll).scrollY}"
+        )
     }
 
     private fun operationName(state: PdfOperationState): String = when (state) {
@@ -278,7 +310,7 @@ class ProbeCommands(private val screen: MainActivity) {
         screen.window.decorView.post {
             if (!screen.isFinishing && !screen.isDestroyed) screen.recreate()
         }
-        return "ok=1"
+        return "ok=1|resumed=${flag(screen === ProbeScreens.main)}|instance=${System.identityHashCode(screen)}"
     }
 
     private fun back(): String {
@@ -302,6 +334,23 @@ class ProbeCommands(private val screen: MainActivity) {
         val label = ((row as? ViewGroup)?.getChildAt(0) as? TextView)?.text
         row.performClick()
         return "ok=1|text=${clean(label)}"
+    }
+
+    private fun rowEdit(index: String?): String {
+        if (!shown(R.id.overlay_dialog_signature_chooser)) return "error=chooser"
+        val list = screen.findViewById<ListView>(R.id.sic_listview) ?: return "error=chooser"
+        val position = index?.toIntOrNull() ?: return "error=row"
+        val row = list.getChildAt(position - list.firstVisiblePosition) ?: return "error=row"
+        val edit = imageButton(row) ?: return "error=edit"
+        if (!edit.isShown || !edit.isEnabled) return "error=disabled"
+        edit.performClick()
+        return "ok=1"
+    }
+
+    private fun imageButton(view: View): ImageButton? = when (view) {
+        is ImageButton -> view
+        is ViewGroup -> view.children.firstNotNullOfOrNull(::imageButton)
+        else -> null
     }
 
     private fun file(path: String?, action: (Uri) -> Unit): String {

@@ -1,0 +1,651 @@
+package hu.reelee81.reepdf.viewer
+
+import hu.reelee81.reepdf.core.EditorTransfer
+import hu.reelee81.reepdf.core.FileNameTemplates
+import hu.reelee81.reepdf.core.MainCropResult
+import hu.reelee81.reepdf.core.MainField
+import hu.reelee81.reepdf.core.MainPlacerResult
+import hu.reelee81.reepdf.core.MainSavedFields
+import hu.reelee81.reepdf.core.MainScreenSaved
+import hu.reelee81.reepdf.core.MainSettings
+import hu.reelee81.reepdf.core.MainValues
+import hu.reelee81.reepdf.core.NupConfig
+import hu.reelee81.reepdf.core.PageArrays
+import hu.reelee81.reepdf.core.PageSelection
+import hu.reelee81.reepdf.core.PdfCrops
+import hu.reelee81.reepdf.core.PdfOperationKind
+import hu.reelee81.reepdf.core.ScaleMode
+import hu.reelee81.reepdf.core.SettingsProfile
+import hu.reelee81.reepdf.core.SettingsStore
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MainScreenStartupTest {
+    private val scheduler = TestCoroutineScheduler()
+    private val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(scheduler))
+    private val calls = mutableListOf<String>()
+    private val runner = FakeRunner(calls)
+    private val work = FakeWork(runner, calls)
+    private val startupShell = FakeStartup(calls)
+    private val shell = FakeShell(calls)
+    private val store = FakeStore()
+    private val backup = MainOperationBackup()
+    private val state = MainScreenState(scope, FakeSettings(store), FakeProfiles(), shell, runner, work, startupShell, backup)
+    private val startup = state.startup
+    private val operations = state.operations
+    private val list = state.list
+    private val fields = state.fields
+
+    init {
+        fields.loadCurrent()
+        calls.clear()
+        store.writes = 0
+    }
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+    }
+
+    @Test
+    fun aFreshStartReloadsAtOnceAndObservesWithoutReadingArrays() {
+        startup.restore(null)
+        settle()
+        assertCalls("reload", "observe")
+        assertReload(work.reloads.single(), first = null, offset = 0, restorePrevious = true, selected = null, thumbnailsFrom = 0)
+        assertFalse(operations.blocked)
+        work.releaseReload()
+        assertCalls("reload", "observe", "hideUpdate", "unlock")
+        assertTrue(startup.done)
+    }
+
+    @Test
+    fun aRecreatedScreenRestoresBehindTheUpdateWindowAndObservesOnlyAfterTheArrays() {
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = null))
+        settle()
+        assertCalls("notify Updating -2", "resetProgress", "showUpdate Updating", "lock", "reload", "scrollRoot 291", "readSavedArrays")
+        assertReload(work.reloads.single(), first = 12, offset = -240, restorePrevious = false, selected = setOf(1, 3), thumbnailsFrom = 0)
+        assertEquals(BUILT, list.built)
+        assertTrue(operations.blocked)
+        work.releaseReload()
+        settle()
+        assertFalse(startup.done)
+        assertTrue(operations.blocked)
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        assertSame(ARRAYS, list.arrays)
+        assertEquals(listOf("observe", "hideUpdate", "unlock"), calls.takeLast(3))
+        assertFalse(operations.blocked)
+        assertTrue(startup.done)
+    }
+
+    @Test
+    fun theCellsWaitForTheSavedArrays() {
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = null))
+        var positionsWhenShown: List<Int>? = null
+        var shown: Boolean? = null
+        scope.launch {
+            shown = list.loadedWithArrays(MainListCells(2, null, null, 595f, 842f)) {
+                positionsWhenShown = list.positions.toList()
+                true
+            }
+        }
+        settle()
+        assertNull(shown)
+        assertEquals(0, list.count)
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        assertEquals(true, shown)
+        assertEquals(2, list.count)
+        assertEquals(listOf(9, 3), positionsWhenShown)
+    }
+
+    @Test
+    fun aStaleReloadShowsNoCells() {
+        var shown: Boolean? = null
+        scope.launch { shown = list.loadedWithArrays(MainListCells(2, null, null, 595f, 842f)) { false } }
+        settle()
+        assertEquals(false, shown)
+        assertEquals(0, list.count)
+    }
+
+    @Test
+    fun aSavedArrayNeverOverwritesANewerOne() {
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = null))
+        val newer = PageArrays(IntArray(2), intArrayOf(1, 1), emptyMap())
+        list.applied(newer, 1, BUILT)
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        assertSame(newer, list.arrays)
+        assertTrue(list.arraysArrived)
+    }
+
+    @Test
+    fun aRecreatedScreenDuringAnOperationAwaitsItAndDropsTheSavedResults() {
+        runner.start(PdfOperationKind.IMPORT, "Importing")
+        startup.restore(record(placer = SIGNED, crop = CROPPED, viewer = EDITED, fields = null))
+        settle()
+        assertFalse("reload" in calls)
+        assertFalse("lock" in calls)
+        assertTrue(startup.done)
+        assertTrue(list.cropAllPages)
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        operations.onState(runner.state.value)
+        runner.finish(FakeResult(null))
+        operations.onState(runner.state.value)
+        settle()
+        assertReload(work.reloads.single(), first = 12, offset = -240, restorePrevious = false, selected = setOf(1, 3), thumbnailsFrom = null)
+        assertResults()
+    }
+
+    @Test
+    fun aSecondRecreationDuringTheStartupRecordsWhereTheListIsGoing() {
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = null))
+        assertRecord(EMPTY_LIST, first = 12, offset = -240, selected = setOf(1, 3))
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        list.loaded(MainListCells(8, null, null, 595f, 842f))
+        assertRecord(EMPTY_LIST, first = 12, offset = -240, selected = setOf(1, 3))
+        list.restoreSelection(setOf(1, 3))
+        list.reached(work.headings.single())
+        list.select(5, checked = true)
+        assertRecord(MainScreenSaved.Spot(6, -2, 291), first = 6, offset = -2, selected = setOf(1, 3, 5))
+    }
+
+    @Test
+    fun aSecondRecreationDuringAnAwaitedOperationRecordsItsSpotAndThenTheReloadAfterIt() {
+        runner.start(PdfOperationKind.IMPORT, "Importing")
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = null))
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        operations.onState(runner.state.value)
+        assertRecord(EMPTY_LIST, first = 12, offset = -240, selected = setOf(1, 3))
+        runner.finish(FakeResult(MainApplied(ARRAYS, 5, BUILT, listOf(0, 4), cleared = false, pageSizes = null)))
+        operations.onState(runner.state.value)
+        settle()
+        assertRecord(EMPTY_LIST, first = 12, offset = -240, selected = setOf(0, 4))
+    }
+
+    @Test
+    fun aCancelledAwaitedOperationKeepsItsSpotUntilTheRestoringReload() {
+        backup.saveSelection(listOf(2), 5, -7)
+        runner.start(PdfOperationKind.ROTATION, "Rotation")
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = null))
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        operations.onState(runner.state.value)
+        runner.cancelled()
+        operations.onState(runner.state.value)
+        assertRecord(EMPTY_LIST, first = 12, offset = -240, selected = setOf(1, 3))
+        settle()
+        assertRecord(EMPTY_LIST, first = 5, offset = -7, selected = setOf(2))
+    }
+
+    @Test
+    fun aClearedWorkspaceAfterAnAwaitedOperationRecordsTheEmptyList() {
+        runner.start(PdfOperationKind.DELETE_GROUP, "Deleting")
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = null))
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        operations.onState(runner.state.value)
+        runner.finish(FakeResult(MainApplied(PageArrays(IntArray(0), IntArray(0), emptyMap()), 5, null, emptyList(), cleared = true, pageSizes = null)))
+        operations.onState(runner.state.value)
+        settle()
+        assertRecord(EMPTY_LIST, first = MainScreenSaved.NO_POSITION, offset = 0, selected = null)
+    }
+
+    @Test
+    fun theSavedResultsWaitForTheStartupAndApplyInTheirOrder() {
+        startup.restore(record(placer = SIGNED, crop = CROPPED, viewer = EDITED, fields = null))
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        assertResults()
+        work.releaseReload()
+        settle()
+        assertResults("sign $SIGNATURE", "launch CROP")
+        assertEquals(MainChange.Crop(2, PdfCrops.fromDisplay(0f, 0f, 1f, 0.5f, 0), true), work.started.single().change)
+        endOperation()
+        assertResults("sign $SIGNATURE", "launch CROP", "viewer $EDITED")
+    }
+
+    @Test
+    fun aResultArrivingOnABusyScreenIsAppliedOnceItIsFree() {
+        started()
+        operations.emptyPage()
+        startup.viewerArrived(EDITED)
+        settle()
+        assertResults("launch EMPTY_PAGE")
+        endOperation()
+        assertResults("launch EMPTY_PAGE", "viewer $EDITED")
+    }
+
+    @Test
+    fun aResultArrivingWhileTheRunnerIsTakenIsKeptUntilItIsIdle() {
+        started()
+        runner.start(PdfOperationKind.OPEN, "Opening")
+        startup.cropArrived(CROPPED)
+        settle()
+        assertResults()
+        runner.finish(null)
+        runner.acknowledge(1)
+        settle()
+        assertResults("launch CROP")
+    }
+
+    @Test
+    fun aCancelledPlacerReopensTheChooserAndTheNextResultFollows() {
+        started()
+        startup.placerArrived(MainPlacerResult.cancelled(SIGNATURE))
+        startup.viewerArrived(EDITED)
+        assertResults("chooser $SIGNATURE", "viewer $EDITED")
+    }
+
+    @Test
+    fun aCropResultTakesItsAllPagesSettingAtOnce() {
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = null))
+        startup.cropArrived(CROPPED)
+        assertTrue(list.cropAllPages)
+        assertResults()
+        startup.cropArrived(null)
+        assertTrue(list.cropAllPages)
+    }
+
+    @Test
+    fun theWorkspaceIsReadOnlyOnALiveScreenWithPages() {
+        startup.checkWorkspace()
+        settle()
+        list.loaded(MainListCells(4, null, null, 595f, 842f))
+        startupShell.ending = true
+        startup.checkWorkspace()
+        settle()
+        assertFalse("readWorkspace" in calls)
+        startupShell.ending = false
+        startup.checkWorkspace()
+        settle()
+        assertCalls("readWorkspace")
+    }
+
+    @Test
+    fun aMissingWorkspaceIsClearedWithAMessage() {
+        list.loaded(MainListCells(4, null, null, 595f, 842f))
+        list.applied(ARRAYS, 5, BUILT)
+        startupShell.workspace = MainWorkspaceRead(nup = false, parts = true, current = true)
+        startup.checkWorkspace()
+        settle()
+        assertCalls(
+            "readWorkspace", "clearWorkspace", "resetThumbnails workspaceFilesCleared", "clearThumbnails", "showButtons", "tell WorkspaceCleared"
+        )
+        assertNull(list.built)
+        assertEquals(0, list.positions.size)
+    }
+
+    @Test
+    fun anOutdatedReadOrAWholeWorkspaceChangesNothing() {
+        list.loaded(MainListCells(4, null, null, 595f, 842f))
+        startupShell.workspace = MainWorkspaceRead(nup = true, parts = false, current = false)
+        startup.checkWorkspace()
+        settle()
+        startupShell.workspace = MainWorkspaceRead(nup = true, parts = true, current = true)
+        startup.checkWorkspace()
+        settle()
+        assertCalls("readWorkspace", "readWorkspace")
+    }
+
+    @Test
+    fun aBusyScreenReadsTheWorkspaceHalfASecondLater() {
+        list.loaded(MainListCells(4, null, null, 595f, 842f))
+        work.passwordShown = true
+        startup.checkWorkspace()
+        settle()
+        elapse(499)
+        assertFalse("readWorkspace" in calls)
+        work.passwordShown = false
+        elapse(1)
+        assertCalls("readWorkspace")
+    }
+
+    @Test
+    fun aWorkspaceFoundMissingWhileTheScreenGotBusyIsReadAgainLater() {
+        list.loaded(MainListCells(4, null, null, 595f, 842f))
+        startupShell.workspace = MainWorkspaceRead(nup = false, parts = false, current = true)
+        val reading = CompletableDeferred<Unit>()
+        startupShell.workspaceRead = reading
+        startup.checkWorkspace()
+        settle()
+        work.backgroundWork = true
+        reading.complete(Unit)
+        settle()
+        assertCalls("readWorkspace")
+        work.backgroundWork = false
+        elapse(500)
+        assertCalls("readWorkspace", "readWorkspace", "clearWorkspace", "resetThumbnails workspaceFilesCleared", "clearThumbnails", "showButtons", "tell WorkspaceCleared")
+    }
+
+    @Test
+    fun aSweptAwayScreenCancelsItsOperationAndClearsAfterItsOwnEnd() {
+        runner.start(PdfOperationKind.SIGN, "Signing")
+        calls.clear()
+        state.destroyed(finishing = true, newest = true)
+        assertCalls("cancel 1", "abandonWorkspace")
+        var ready: Boolean? = null
+        scope.launch { ready = startupShell.ready?.invoke() }
+        settle()
+        assertNull(ready)
+        runner.cancelled()
+        settle()
+        assertEquals(true, ready)
+    }
+
+    @Test
+    fun onlyTheNewestSweptAwayScreenClears() {
+        state.destroyed(finishing = true, newest = false)
+        state.destroyed(finishing = false, newest = true)
+        assertCalls()
+        state.destroyed(finishing = true, newest = true)
+        assertCalls("abandonWorkspace")
+        var ready: Boolean? = null
+        scope.launch { ready = startupShell.ready?.invoke() }
+        settle()
+        assertEquals(true, ready)
+    }
+
+    @Test
+    fun aDestroyedScreenStoresItsFieldsAndStartsNothing() {
+        started()
+        state.resumed()
+        list.loaded(MainListCells(4, null, null, 595f, 842f))
+        list.applied(ARRAYS, 5, BUILT)
+        fields.onFocus(MainField.ROWS, focused = true)
+        fields.onText(MainField.ROWS, "3")
+        state.destroyed(finishing = false, newest = true)
+        fields.onFocus(MainField.ROWS, focused = false)
+        operations.emptyPage()
+        settle()
+        assertTrue(work.started.isEmpty())
+        assertFalse(state.isAlive)
+        assertEquals("3", storedRows())
+    }
+
+    @Test
+    fun pausingStoresTheFieldsOnlyWithoutALongOperation() {
+        started()
+        fields.onText(MainField.ROWS, "3")
+        state.paused()
+        assertEquals("3", storedRows())
+        operations.emptyPage()
+        fields.onText(MainField.ROWS, "4")
+        state.paused()
+        assertEquals("3", storedRows())
+    }
+
+    @Test
+    fun theRecordCarriesTheShownFieldsAndTheFocusedLayoutField() {
+        fields.onFocus(MainField.ROWS, focused = true)
+        fields.onText(MainField.ROWS, "3")
+        fields.onPassword(true)
+        val record = startup.saved(MainScreenSaved.Spot(4, -8, 12), SIGNATURE)
+        val saved = requireNotNull(record.fields)
+        assertEquals(listOf("3", "1", "0"), listOf(saved.rows, saved.columns, saved.margin))
+        assertEquals(listOf(false, true), listOf(saved.landscape, saved.password))
+        assertEquals(MainField.ROWS, saved.focus)
+        assertEquals("1", saved.entered)
+        val placer = requireNotNull(record.placer)
+        assertFalse(placer.saved)
+        assertEquals(SIGNATURE, placer.signaturePath)
+        fields.onFocus(MainField.ROWS, focused = false)
+        fields.onFocus(MainField.X, focused = true)
+        assertNull(startup.saved(null, null).fields?.focus)
+    }
+
+    @Test
+    fun restoringTheRecordShowsTheFieldsOnceAndLocalizesADefaultFileName() {
+        val writes = shell.writes
+        val switches = shell.switchWrites
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = savedFields("3", focus = null, entered = null, name = "Label_1_", landscape = true)))
+        assertEquals(listOf("3", "1", "0", "10", "20"), listOf(fields.rows, fields.columns, fields.margin, fields.x, fields.y))
+        assertEquals("Sheet_1_", fields.name)
+        assertEquals(listOf(true, true, true), listOf(fields.landscape, fields.frame, fields.password))
+        assertEquals(ScaleMode.FIT, fields.scale)
+        assertEquals(writes + 1, shell.writes)
+        assertEquals(switches + 1, shell.switchWrites)
+        assertEquals(0, store.writes)
+    }
+
+    @Test
+    fun anOwnFileNameIsRestoredAsItWas() {
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = savedFields("2", focus = null, entered = null, name = "Own_[YYYY]", landscape = false)))
+        assertEquals("Own_[YYYY]", fields.name)
+    }
+
+    @Test
+    fun aFieldLeftByTheRecreationIsRebuiltAfterTheStartup() {
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = savedFields("3", MainField.ROWS, "2", name = "Label_2_", landscape = false)))
+        state.resumed()
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        assertTrue(work.started.isEmpty())
+        work.releaseReload()
+        settle()
+        val start = work.started.single()
+        assertEquals(PdfOperationKind.LAYOUT, start.kind)
+        assertEquals(3, start.layout.rows)
+    }
+
+    @Test
+    fun aFieldLeftByTheRecreationWaitsForTheResume() {
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = savedFields("3", MainField.ROWS, "2", name = "Label_2_", landscape = false)))
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        work.releaseReload()
+        settle()
+        assertTrue(work.started.isEmpty())
+        state.resumed()
+        assertEquals(PdfOperationKind.LAYOUT, work.started.single().kind)
+        state.resumed()
+        assertEquals(1, work.started.size)
+    }
+
+    @Test
+    fun aFieldLeftDuringARunningOperationIsRebuiltAfterIt() {
+        runner.start(PdfOperationKind.IMPORT, "Importing")
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = savedFields("3", MainField.ROWS, "2", name = "Label_2_", landscape = false)))
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        operations.onState(runner.state.value)
+        state.resumed()
+        settle()
+        assertTrue(work.started.isEmpty())
+        runner.finish(FakeResult(null))
+        operations.onState(runner.state.value)
+        settle()
+        assertEquals(PdfOperationKind.LAYOUT, work.started.single().kind)
+    }
+
+    @Test
+    fun anUnchangedFieldLeftByTheRecreationRebuildsNothing() {
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = savedFields("2", MainField.ROWS, "2", name = "Label_2_", landscape = false)))
+        state.resumed()
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        work.releaseReload()
+        settle()
+        assertTrue(work.started.isEmpty())
+    }
+
+    @Test
+    fun aSecondRecreationKeepsTheUnappliedLeave() {
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = savedFields("3", MainField.ROWS, "2", name = "Label_2_", landscape = false)))
+        fields.onFocus(MainField.ROWS, focused = true)
+        val saved = requireNotNull(startup.saved(null, null).fields)
+        assertEquals(MainField.ROWS, saved.focus)
+        assertEquals("2", saved.entered)
+    }
+
+    private fun started() {
+        startup.restore(null)
+        settle()
+        work.releaseReload()
+        settle()
+        calls.clear()
+    }
+
+    private fun endOperation() {
+        runner.finish(FakeResult(null))
+        operations.onState(runner.state.value)
+        settle()
+    }
+
+    private fun settle() = scheduler.runCurrent()
+
+    private fun elapse(ms: Long) {
+        scheduler.advanceTimeBy(ms.milliseconds)
+        scheduler.runCurrent()
+    }
+
+    private fun storedRows(): String = MainSettings.readCurrent(store, MainSettings.ROWS, TEMPLATES)
+
+    private fun assertCalls(vararg expected: String) = assertEquals(expected.toList(), calls.toList())
+
+    private fun assertResults(vararg expected: String) = assertEquals(
+        expected.toList(),
+        calls.filter { it.startsWith("sign ") || it.startsWith("chooser ") || it.startsWith("viewer ") || it.startsWith("launch ") }
+    )
+
+    private fun assertReload(reload: MainReload, first: Int?, offset: Int, restorePrevious: Boolean, selected: Set<Int>?, thumbnailsFrom: Int?) {
+        assertEquals(first, reload.first)
+        assertEquals(offset, reload.offset)
+        assertEquals(restorePrevious, reload.restorePrevious)
+        assertEquals(selected, reload.selected)
+        assertEquals(thumbnailsFrom, reload.thumbnailsFrom)
+    }
+
+    private fun assertRecord(live: MainScreenSaved.Spot, first: Int, offset: Int, selected: Set<Int>?) {
+        val record = startup.saved(live, null)
+        assertEquals(listOf(first, offset, live.rootScroll), record.spot?.let { listOf(it.first, it.offset, it.rootScroll) })
+        assertEquals(selected, record.selected)
+    }
+
+    private fun record(placer: MainPlacerResult?, crop: MainCropResult?, viewer: String?, fields: MainSavedFields?) = MainScreenSaved(
+        spot = MainScreenSaved.Spot(12, -240, 291),
+        selection = PageSelection.of(8, listOf(1, 3)).toLongArray(),
+        built = BUILT,
+        savePath = null,
+        saveName = null,
+        placer = placer,
+        crop = crop,
+        viewerResult = viewer,
+        fields = fields
+    )
+
+    private fun savedFields(rows: String, focus: MainField?, entered: String?, name: String, landscape: Boolean) = MainSavedFields(
+        rows = rows,
+        columns = "1",
+        margin = "0",
+        x = "10",
+        y = "20",
+        name = name,
+        landscape = landscape,
+        frame = true,
+        scale = ScaleMode.FIT,
+        password = true,
+        focus = focus,
+        entered = entered
+    )
+
+    private class FakeShell(private val calls: MutableList<String>) : MainScreenShell {
+        var writes = 0
+        var switchWrites = 0
+
+        override val templates = TEMPLATES
+        override val hasWorkFile = true
+
+        override fun show(texts: List<MainField>) {
+            if (texts.size == MainField.entries.size) writes++
+        }
+
+        override fun showSwitches() {
+            switchWrites++
+        }
+
+        override fun refresh(field: MainField) = Unit
+
+        override fun clearFocus(fields: List<MainField>) = Unit
+
+        override fun tell(message: MainScreenMessage) {
+            calls += "tell $message"
+        }
+
+        override fun showButtons() {
+            calls += "showButtons"
+        }
+    }
+
+    private class FakeStore : SettingsStore {
+        private val values = HashMap<String, EditorTransfer.Value>()
+        var writes = 0
+
+        override fun text(key: String): String? = (values[key] as? EditorTransfer.Value.Text)?.text
+
+        override fun number(key: String): Int? = (values[key] as? EditorTransfer.Value.Number)?.number
+
+        override fun flag(key: String): Boolean? = (values[key] as? EditorTransfer.Value.Flag)?.flag
+
+        override fun write(values: Map<String, EditorTransfer.Value>) {
+            writes++
+            this.values.putAll(values)
+        }
+    }
+
+    private class FakeSettings(private val store: SettingsStore) : MainScreenSettings {
+        override fun <T> locked(block: (SettingsStore) -> T): T = block(store)
+    }
+
+    private class FakeProfiles : MainScreenProfiles {
+        override suspend fun loadEditor() = Unit
+
+        override suspend fun read(profile: SettingsProfile): MainValues = throw UnsupportedOperationException()
+
+        override suspend fun save(values: Map<String, EditorTransfer.Value>) = Unit
+    }
+
+    private companion object {
+        const val SIGNATURE = "/files/Signatures/sign_label.png"
+        const val EDITED = "content://example/cache/edited.pdf"
+        val EMPTY_LIST = MainScreenSaved.Spot(MainScreenSaved.NO_POSITION, 0, 291)
+        val TEMPLATES = FileNameTemplates("Sheet_1_", "Sheet_2_")
+        val BUILT = NupConfig(
+            rows = 2,
+            cols = 1,
+            marginMm = 0,
+            isLandscape = false,
+            drawFrame = true,
+            scaleIndividually = true,
+            fitIndividually = true
+        )
+        val ARRAYS = PageArrays(IntArray(2), intArrayOf(9, 3), emptyMap())
+        val SIGNED = MainPlacerResult(
+            saved = true,
+            xMm = 12f,
+            yMm = 30f,
+            signaturePath = SIGNATURE,
+            dpiIndex = 1,
+            scanEffect = false,
+            grayscale = true
+        )
+        val CROPPED = MainCropResult(group = 2, quarterTurns = 0, allPages = true, frame = floatArrayOf(0f, 0f, 1f, 0.5f))
+    }
+}

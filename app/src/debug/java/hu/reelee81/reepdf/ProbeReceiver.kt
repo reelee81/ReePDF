@@ -6,10 +6,12 @@ import android.content.Intent
 
 class ProbeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        resultData = if (intent.getStringExtra("k").orEmpty().startsWith("cropper")) {
-            ProbeScreens.cropper?.let { ProbeCropper(it).run(intent) } ?: "cropper=0"
-        } else {
-            ProbeScreens.main?.let { ProbeCommands(it).run(intent) } ?: "main=0"
+        val command = intent.getStringExtra("k").orEmpty()
+        resultData = when {
+            command.startsWith("cropper") -> ProbeScreens.cropper?.let { ProbeCropper(it).run(intent) } ?: "cropper=0"
+            command.startsWith("placer") -> ProbeScreens.placer?.let { ProbePlacer(it).run(intent) } ?: "placer=0"
+            command == "recreateMain" || command == "stateBehind" -> ProbeScreens.latestMain?.let { ProbeCommands(it).run(intent) } ?: "main=0"
+            else -> ProbeScreens.main?.let { ProbeCommands(it).run(intent) } ?: "main=0"
         }
     }
 }

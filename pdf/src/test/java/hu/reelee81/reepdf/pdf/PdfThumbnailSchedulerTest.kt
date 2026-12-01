@@ -181,7 +181,8 @@ class PdfThumbnailSchedulerTest {
     fun retainingOtherKeysAbortsTheRunningRenderReleasesItsTargetAndRendersTheKeptOne() {
         val harness = Harness()
         val started = CountDownLatch(1)
-        harness.draw = { page, abort -> if (page == 0) waitForAbort(abort, started) }
+        val held = CountDownLatch(1)
+        harness.draw = { page, abort -> if (page == 0) waitForAbort(abort, started) else held.await(5, TimeUnit.SECONDS) }
 
         harness.request("k0", 0)
         started.reached()
@@ -190,6 +191,7 @@ class PdfThumbnailSchedulerTest {
 
         assertFalse(harness.scheduler.isPending("k0"))
         assertTrue(harness.scheduler.isPending("k1"))
+        held.countDown()
         val (key, result) = harness.next()
         assertEquals("100x100-1", harness.nextReleased())
         harness.nothingMore()
@@ -392,7 +394,8 @@ class PdfThumbnailSchedulerTest {
     fun aRunningRenderThatLeavesTheFocusStopsAndTheFocusedOneFollows() {
         val harness = Harness()
         val started = CountDownLatch(1)
-        harness.draw = { page, abort -> if (page == 0) waitForAbort(abort, started) }
+        val held = CountDownLatch(1)
+        harness.draw = { page, abort -> if (page == 0) waitForAbort(abort, started) else held.await(5, TimeUnit.SECONDS) }
 
         harness.request("k0", 0)
         started.reached()
@@ -401,6 +404,7 @@ class PdfThumbnailSchedulerTest {
 
         assertFalse(harness.scheduler.isPending("k0"))
         assertTrue(harness.scheduler.isPending("k1"))
+        held.countDown()
         val (key, result) = harness.next()
         assertEquals("100x100-1", harness.nextReleased())
         harness.nothingMore()

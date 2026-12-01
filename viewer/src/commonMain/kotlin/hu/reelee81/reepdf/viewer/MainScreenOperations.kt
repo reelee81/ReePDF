@@ -127,7 +127,7 @@ interface MainOperationShell {
     fun unlockOrientation()
     fun pausePrefetch()
     fun resumePrefetch()
-    fun reload(reload: MainReload, onStarted: (() -> Unit)?)
+    fun reload(reload: MainReload, heading: MainListSpot, onStarted: (() -> Unit)?)
     fun dropReloads()
     fun clearThumbnails()
     fun removed(slots: List<Int>)
@@ -220,6 +220,7 @@ class MainScreenOperations internal constructor(
 
     fun awaitOperation(spot: MainListSpot) {
         restoreSpot = spot
+        screen.list.headTo(spot)
     }
 
     fun abandonHandover() {
@@ -289,7 +290,7 @@ class MainScreenOperations internal constructor(
     }
 
     fun rebuild(profilePosition: Int?, starter: MainStarter): Boolean {
-        if (rebuilding || !busy().startsOperation(starter.waitsForScreen)) return false
+        if (screen.isEnded || rebuilding || !busy().startsOperation(starter.waitsForScreen)) return false
         rebuilding = true
         val list = screen.list
         return change(
@@ -382,6 +383,10 @@ class MainScreenOperations internal constructor(
         pageSizesShare = null
     }
 
+    internal fun reload(reload: MainReload, onStarted: (() -> Unit)?) {
+        work.reload(reload, screen.list.headTo(reload, work.listSpot()), onStarted)
+    }
+
     private fun selectedGroups(): List<Int> {
         val list = screen.list
         return list.groups(list.selectedSlots()).sorted()
@@ -406,7 +411,7 @@ class MainScreenOperations internal constructor(
         savesSelection: Boolean,
         launch: (MainStart) -> Long?
     ): Boolean {
-        if (!busy().startsOperation(starter.waitsForScreen)) return false
+        if (screen.isEnded || !busy().startsOperation(starter.waitsForScreen)) return false
         val list = screen.list
         val slots = list.selectedSlots()
         val start = MainStart(
@@ -524,7 +529,7 @@ class MainScreenOperations internal constructor(
         if (kind == PdfOperationKind.DELETE_SELECTED) work.removed(list.removeSelected())
 
         val warns = kind == PdfOperationKind.IMPORT
-        work.reload(
+        reload(
             MainReload(
                 first = restore?.first,
                 offset = restore?.offset ?: 0,
@@ -567,7 +572,7 @@ class MainScreenOperations internal constructor(
     }
 
     private fun reloadAfter(restore: MainListSpot) {
-        work.reload(MainReload(restore.first, restore.offset, restorePrevious = false, selected = restore.selected), null)
+        reload(MainReload(restore.first, restore.offset, restorePrevious = false, selected = restore.selected), null)
     }
 
     private fun restoreCancelled(kind: PdfOperationKind?) {
@@ -621,7 +626,7 @@ class MainScreenOperations internal constructor(
         }
 
         work.acceptProgress()
-        work.reload(MainReload(saved.first, saved.offset, restorePrevious = true, selected = saved.selected, thumbnailsFrom = 0)) {
+        reload(MainReload(saved.first, saved.offset, restorePrevious = true, selected = saved.selected, thumbnailsFrom = 0)) {
             work.unlockOrientation()
             hideUpdate()
             cancelRestoring = false

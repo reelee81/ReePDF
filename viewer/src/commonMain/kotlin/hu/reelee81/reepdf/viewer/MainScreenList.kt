@@ -8,11 +8,13 @@ import androidx.compose.runtime.setValue
 import hu.reelee81.reepdf.core.CropperStart
 import hu.reelee81.reepdf.core.MainListButtons
 import hu.reelee81.reepdf.core.MainPages
+import hu.reelee81.reepdf.core.MainScreenSaved
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.NupGeometry
 import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PageSelection
 import hu.reelee81.reepdf.core.PdfCropRect
+import kotlinx.coroutines.CompletableDeferred
 
 class MainListCells(
     val groups: Int,
@@ -38,6 +40,9 @@ class MainScreenList internal constructor(private val shell: MainScreenShell, pr
     private var dragTo by mutableIntStateOf(NO_DRAG)
     private var pendingOrder: List<Int>? = null
     private var allMark: AllMark? = null
+    private var arraysVersion = 0
+    private var arrivals: CompletableDeferred<Unit>? = null
+    private var heading: MainListSpot? = null
 
     var cells by mutableStateOf(MainListCells.EMPTY)
         private set
@@ -134,11 +139,38 @@ class MainScreenList internal constructor(private val shell: MainScreenShell, pr
         return (0 until count).filter { order.group(it) in chosen }
     }
 
-    fun selectedBits(): LongArray {
+    fun savedSelection(): LongArray {
+        heading?.let { spot ->
+            val chosen = spot.selected.orEmpty()
+            return PageSelection.of((chosen.maxOrNull() ?: -1) + 1, chosen).toLongArray()
+        }
         val order = order()
         val chosen = selection
         if (order.isIdentity) return chosen.toLongArray()
         return PageSelection.of(count, (0 until count).filter { order.group(it) in chosen }).toLongArray()
+    }
+
+    fun savedSpot(live: MainScreenSaved.Spot?): MainScreenSaved.Spot? {
+        val spot = heading ?: return live
+        return MainScreenSaved.Spot(spot.first ?: MainScreenSaved.NO_POSITION, spot.offset, live?.rootScroll ?: MainScreenSaved.NO_POSITION)
+    }
+
+    internal fun headTo(spot: MainListSpot) {
+        heading = spot
+    }
+
+    internal fun headTo(reload: MainReload, current: MainListSpot): MainListSpot {
+        val spot = when {
+            reload.first != null -> MainListSpot(reload.first, reload.offset, reload.selected)
+            reload.restorePrevious && current.first != null -> MainListSpot(current.first, current.offset, reload.selected)
+            else -> MainListSpot(null, 0, reload.selected)
+        }
+        heading = spot
+        return spot
+    }
+
+    fun reached(spot: MainListSpot) {
+        if (heading === spot) heading = null
     }
 
     fun select(slot: Int, checked: Boolean) {
@@ -191,6 +223,32 @@ class MainScreenList internal constructor(private val shell: MainScreenShell, pr
         reloading = false
     }
 
+    suspend fun loadedWithArrays(cells: MainListCells, current: () -> Boolean): Boolean {
+        awaitArrays()
+        if (!current()) return false
+        loaded(cells)
+        return true
+    }
+
+    val arraysArrived: Boolean
+        get() = arrivals == null
+
+    suspend fun awaitArrays() {
+        arrivals?.await()
+    }
+
+    fun arraysReading(): Int {
+        arrivals = CompletableDeferred()
+        return arraysVersion
+    }
+
+    fun arraysRead(version: Int, arrays: PageArrays?) {
+        if (arrays != null && version == arraysVersion) arraysLoaded(arrays)
+        val waiting = arrivals
+        arrivals = null
+        waiting?.complete(Unit)
+    }
+
     fun dragStarted() {
         dragging = true
         dragFrom = NO_DRAG
@@ -229,28 +287,35 @@ class MainScreenList internal constructor(private val shell: MainScreenShell, pr
     }
 
     fun arraysLoaded(arrays: PageArrays) {
-        this.arrays = arrays
+        replaceArrays(arrays)
     }
 
     fun applied(arrays: PageArrays, defaultPosition: Int, built: NupConfig?) {
-        this.arrays = arrays
+        replaceArrays(arrays)
         this.defaultPosition = defaultPosition
         this.built = built
     }
 
     fun arraysCleared() {
-        arrays = EMPTY_ARRAYS
+        replaceArrays(EMPTY_ARRAYS)
+        heading = null
     }
 
     fun workspaceCleared() {
-        arrays = EMPTY_ARRAYS
+        replaceArrays(EMPTY_ARRAYS)
         built = null
+        heading = null
     }
 
     fun resetPositions(position: Int) {
         defaultPosition = position
-        arrays = PageArrays(arrays.rotation, IntArray(arrays.position.size) { position }, arrays.crops)
+        replaceArrays(PageArrays(arrays.rotation, IntArray(arrays.position.size) { position }, arrays.crops))
         shell.showButtons()
+    }
+
+    private fun replaceArrays(arrays: PageArrays) {
+        this.arrays = arrays
+        arraysVersion++
     }
 
     private fun order(): Order = Order(dragFrom, dragTo, slots)

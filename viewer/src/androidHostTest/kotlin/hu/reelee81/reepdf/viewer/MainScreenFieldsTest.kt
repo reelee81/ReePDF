@@ -30,7 +30,7 @@ class MainScreenFieldsTest {
     private val calls = mutableListOf<String>()
     private val runner = FakeRunner(calls)
     private val work = FakeWork(runner, calls)
-    private val state = MainScreenState(scope, FakeSettings(store), profiles, shell, runner, work, MainOperationBackup())
+    private val state = MainScreenState(scope, FakeSettings(store), profiles, shell, runner, work, FakeStartup(calls), MainOperationBackup())
     private val fields = state.fields
     private val list = state.list
 

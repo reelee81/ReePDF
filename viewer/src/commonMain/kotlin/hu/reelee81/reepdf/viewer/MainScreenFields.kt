@@ -4,9 +4,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainFieldError
 import hu.reelee81.reepdf.core.MainFields
+import hu.reelee81.reepdf.core.MainSavedFields
 import hu.reelee81.reepdf.core.MainSetting
 import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.MainValues
@@ -40,6 +42,8 @@ class MainScreenFields internal constructor(
     private var rebuildRequested = false
     private var rebuildWaiting = false
     private var pendingLoads by mutableIntStateOf(0)
+    private var focused: MainField? = null
+    private var restoredLeave: Pair<MainField, String?>? = null
 
     var rows by mutableStateOf("")
         private set
@@ -109,11 +113,52 @@ class MainScreenFields internal constructor(
     fun onFocus(field: MainField, focused: Boolean) {
         if (focused) {
             entered[field] = text(field)
+            this.focused = field
             return
         }
-        if (field !in LAYOUT_FIELDS || !isAlive() || !shell.hasWorkFile) return
-        if (!MainFields.changedOnLeave(field, entered[field], text(field))) return
-        if (layoutChanged()) rebuild() else if (!operations.isFree) rebuildLater()
+        if (this.focused == field) this.focused = null
+        left(field, entered[field])
+    }
+
+    fun saved(): MainSavedFields {
+        val leave = restoredLeave ?: focused?.takeIf { it in LAYOUT_FIELDS }?.let { it to entered[it] }
+        return MainSavedFields(
+            rows = rows,
+            columns = columns,
+            margin = margin,
+            x = x,
+            y = y,
+            name = name,
+            landscape = landscape,
+            frame = frame,
+            scale = scale,
+            password = password,
+            focus = leave?.first,
+            entered = leave?.second
+        )
+    }
+
+    fun restoreSaved(saved: MainSavedFields, languages: List<FileNameTemplates>) {
+        assign(MainField.ROWS, saved.rows)
+        assign(MainField.COLUMNS, saved.columns)
+        assign(MainField.MARGIN, saved.margin)
+        assign(MainField.X, saved.x)
+        assign(MainField.Y, saved.y)
+        assign(MainField.NAME, MainSettings.localizedTemplate(saved.name, languages, shell.templates))
+        landscape = saved.landscape
+        frame = saved.frame
+        scale = saved.scale
+        password = saved.password
+        restoredLeave = saved.focus?.takeIf { it in LAYOUT_FIELDS }?.let { it to saved.entered }
+        shell.show(TEXT_FIELDS)
+        shell.showSwitches()
+    }
+
+    fun leaveRestored() {
+        if (!isAlive()) return
+        val (field, enteredText) = restoredLeave ?: return
+        restoredLeave = null
+        left(field, enteredText)
     }
 
     fun onLandscape(checked: Boolean) {
@@ -286,6 +331,12 @@ class MainScreenFields internal constructor(
     private fun stored(setting: MainSetting<String>): String {
         val templates = shell.templates
         return settings.locked { MainSettings.readCurrent(it, setting, templates) }
+    }
+
+    private fun left(field: MainField, enteredText: String?) {
+        if (field !in LAYOUT_FIELDS || !isAlive() || !shell.hasWorkFile) return
+        if (!MainFields.changedOnLeave(field, enteredText, text(field))) return
+        if (layoutChanged()) rebuild() else if (!operations.isFree) rebuildLater()
     }
 
     private fun layoutChanged(): Boolean = list.built != layout()
