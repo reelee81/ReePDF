@@ -204,6 +204,34 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
     }
 }
 
+internal class FakeDialogShell(private val calls: MutableList<String>) : MainDialogShell {
+    override val version = "3.35"
+
+    override fun showLayer(shown: Boolean) {
+        calls += "layer $shown"
+    }
+
+    override fun exitApp() {
+        calls += "exitApp"
+    }
+
+    override fun openBatterySettings() {
+        calls += "batterySettings"
+    }
+
+    override fun openNotificationSettings() {
+        calls += "notificationSettings"
+    }
+
+    override fun openLink(url: String) {
+        calls += "link $url"
+    }
+
+    override fun writeEmail(address: String) {
+        calls += "email $address"
+    }
+}
+
 internal class FakeStartup(private val calls: MutableList<String>) : MainStartupShell {
     private val savedArrays = CompletableDeferred<PageArrays?>()
 

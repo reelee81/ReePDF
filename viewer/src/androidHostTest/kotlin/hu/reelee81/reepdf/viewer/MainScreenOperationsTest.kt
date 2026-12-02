@@ -36,7 +36,7 @@ class MainScreenOperationsTest {
     private val shell = FakeShell(calls)
     private val backup = MainOperationBackup()
     private val profiles = FakeProfiles()
-    private val state = MainScreenState(scope, FakeSettings(), profiles, shell, runner, work, FakeStartup(calls), backup)
+    private val state = MainScreenState(scope, FakeSettings(), profiles, shell, runner, work, FakeStartup(calls), backup, FakeDialogShell(calls))
     private val operations = state.operations
     private val list = state.list
     private val fields = state.fields

@@ -1,25 +1,18 @@
 package hu.reelee81.reepdf.viewer
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
@@ -65,60 +58,59 @@ internal fun ViewerSignaturePadDialog(
     val density = LocalDensity.current
     val title = stringResource(if (pad.slot == 0) Res.string.edit_signature_1 else Res.string.edit_signature_2)
     val drawing = remember { mutableStateOf<PointerId?>(null) }
-    BoxWithConstraints(
-        Modifier.fillMaxSize()
-            .background(overlayColor)
-            .pointerInput(drawing) { blockOthersWhileDrawing(drawing) }
-            .pointerInput(Unit) { detectTapGestures { } },
-        contentAlignment = Alignment.Center
-    ) {
-        val chrome = TOP_PADDING + TITLE_HEIGHT + WIDTH_SLIDER_HEIGHT + PAD_GAP + BUTTONS_HEIGHT + BOTTOM_PADDING
-        val panelWidth = dialogWidth(maxWidth, mainPanelWidth)
-        val byHeight = (maxHeight - DIALOG_EDGE * 2 - chrome) / ViewerSignature.HEIGHT
-        val padWidth = minOf(panelWidth - SIDE_PADDING * 2, byHeight).coerceAtLeast(MIN_PAD_WIDTH)
-        val padPixels = with(density) { padWidth.toPx() }
-        Column(
-            Modifier.padding(vertical = DIALOG_EDGE)
-                .width(maxOf(panelWidth, padWidth + SIDE_PADDING * 2))
-                .background(colors.alertdialogBackgroundColor.default, RoundedCornerShape(PANEL_RADIUS))
-                .verticalScroll(rememberScrollState())
-                .padding(start = SIDE_PADDING, top = TOP_PADDING, end = SIDE_PADDING, bottom = BOTTOM_PADDING),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(Modifier.fillMaxWidth().height(TITLE_HEIGHT), contentAlignment = Alignment.Center) {
-                BasicText(
-                    text = title,
-                    style = TextStyle(
-                        color = colors.normalTextColor.default,
-                        fontSize = with(density) { TITLE_SIZE.toSp() },
-                        fontFamily = fontFamily,
-                        textAlign = TextAlign.Center
-                    ),
-                    maxLines = 1
-                )
-            }
-            ViewerWidthSlider(
-                values = ViewerSignature.WIDTHS,
-                index = pad.widthIndex,
-                thickness = { it * padPixels / ViewerSignature.PAD_WIDTH_ON_PAGE },
+    ViewerDialogOverlay(overlayColor, onOutside = null, modifier = Modifier.pointerInput(drawing) { blockOthersWhileDrawing(drawing) }) {
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val chrome = TOP_PADDING + TITLE_HEIGHT + WIDTH_SLIDER_HEIGHT + PAD_GAP + BUTTONS_HEIGHT + BOTTOM_PADDING
+            val panelWidth = dialogWidth(maxWidth, mainPanelWidth)
+            val byHeight = (maxHeight - DIALOG_EDGE * 2 - chrome) / ViewerSignature.HEIGHT
+            val padWidth = minOf(panelWidth - SIDE_PADDING * 2, byHeight).coerceAtLeast(MIN_PAD_WIDTH)
+            val padPixels = with(density) { padWidth.toPx() }
+            ViewerDialogPanel(
                 colors = colors,
-                fontFamily = fontFamily,
-                onChoose = editor::chooseSignatureWidth,
-                modifier = Modifier.fillMaxWidth()
-            )
-            SignaturePad(
-                pad = pad,
-                drawing = drawing,
-                description = title,
-                ink = colors.normalTextColor.default,
-                viewerColors = viewerColors,
-                modifier = Modifier.size(padWidth, padWidth * ViewerSignature.HEIGHT)
-            )
-            Spacer(Modifier.height(PAD_GAP))
-            Row(Modifier.fillMaxWidth()) {
-                ViewerTextButton(stringResource(Res.string.cancel_text), colors, fontFamily, editor.signatures::cancelPad, Modifier.weight(1f))
-                ViewerTextButton(stringResource(Res.string.clear_text), colors, fontFamily, pad::clear, Modifier.weight(1f), enabled = !pad.isEmpty)
-                ViewerTextButton(stringResource(Res.string.ok_text), colors, fontFamily, editor::confirmSignaturePad, Modifier.weight(1f), enabled = !pad.isEmpty)
+                mainPanelWidth = mainPanelWidth,
+                padding = PaddingValues(start = SIDE_PADDING, top = TOP_PADDING, end = SIDE_PADDING, bottom = BOTTOM_PADDING),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                scroll = rememberScrollState()
+            ) {
+                Box(Modifier.fillMaxWidth().height(TITLE_HEIGHT), contentAlignment = Alignment.Center) {
+                    BasicText(
+                        text = title,
+                        style = TextStyle(
+                            color = colors.normalTextColor.default,
+                            fontSize = with(density) { TITLE_SIZE.toSp() },
+                            fontFamily = fontFamily,
+                            textAlign = TextAlign.Center
+                        ),
+                        maxLines = 1
+                    )
+                }
+                ViewerWidthSlider(
+                    values = ViewerSignature.WIDTHS,
+                    index = pad.widthIndex,
+                    thickness = { it * padPixels / ViewerSignature.PAD_WIDTH_ON_PAGE },
+                    colors = colors,
+                    fontFamily = fontFamily,
+                    onChoose = editor::chooseSignatureWidth,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                SignaturePad(
+                    pad = pad,
+                    drawing = drawing,
+                    description = title,
+                    ink = colors.normalTextColor.default,
+                    viewerColors = viewerColors,
+                    modifier = Modifier.size(padWidth, padWidth * ViewerSignature.HEIGHT)
+                )
+                Spacer(Modifier.height(PAD_GAP))
+                ViewerDialogButtons(
+                    listOf(
+                        ViewerDialogButton(stringResource(Res.string.cancel_text), editor.signatures::cancelPad),
+                        ViewerDialogButton(stringResource(Res.string.clear_text), pad::clear, enabled = !pad.isEmpty),
+                        ViewerDialogButton(stringResource(Res.string.ok_text), editor::confirmSignaturePad, enabled = !pad.isEmpty)
+                    ),
+                    colors,
+                    fontFamily
+                )
             }
         }
     }
@@ -192,6 +184,5 @@ private val TITLE_HEIGHT = 48.dp
 private val TITLE_SIZE = 20.dp
 private val PAD_GAP = 8.dp
 private val BUTTONS_HEIGHT = 48.dp
-private val PANEL_RADIUS = 12.dp
 private val MIN_PAD_WIDTH = 120.dp
 private val STROKE_STEP = 1.dp

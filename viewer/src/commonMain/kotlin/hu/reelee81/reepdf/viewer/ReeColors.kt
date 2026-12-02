@@ -24,6 +24,7 @@ class ReeColors private constructor(night: Boolean) {
     val progressIndicatorColor = ReeColor(p.teal100)
     val progressInfoTextColor = ReeColor(if (night) p.darkLight100 else p.darkLight000)
     val progressTrackColor = ReeColor(if (night) p.darkLight025 else p.darkLight100)
+    val signatureChooserTitleTextColor = ReeColor(if (night) p.darkLight100 else p.darkLight000)
     val switchThumbColor = ReeColor(
         if (night) p.darkLight100 else p.darkLight095,
         ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight080),

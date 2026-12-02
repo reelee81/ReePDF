@@ -158,23 +158,22 @@ class MainOperationsTest {
     }
 
     @Test
-    fun theBackButtonClosesTheFirstOpenDialogInTheExistingOrder() {
-        val order = listOf(
-            MainDialog.SIGNATURE_CHOOSER,
-            MainDialog.PASSWORD,
-            MainDialog.TIMESTAMP,
-            MainDialog.BATTERY_OPTIMIZATION,
-            MainDialog.NOTIFICATIONS,
-            MainDialog.ABOUT,
-            MainDialog.POSITION,
-            MainDialog.MAX_COORDINATES,
-            MainDialog.IMPORT_WARNINGS,
-            MainDialog.EXIT_APP
-        )
+    fun theBackButtonClosesTheTopmostOpenDialog() {
         for (open in allDialogSets()) {
-            val expected = order.firstOrNull { it in open }?.let(MainBack::Close) ?: MainBack.Exit
-            assertBack(expected, open, progressShown = false)
+            for (order in listOf(open, open.reversed())) {
+                val expected = order.firstOrNull()?.let(MainBack::Close) ?: MainBack.Exit
+                assertBack(expected, order, progressShown = false)
+            }
         }
+    }
+
+    @Test
+    fun theCoordinateWarningOpenedOverTheChooserClosesFirst() {
+        assertBack(
+            MainBack.Close(MainDialog.MAX_COORDINATES),
+            listOf(MainDialog.MAX_COORDINATES, MainDialog.SIGNATURE_CHOOSER),
+            progressShown = false
+        )
     }
 
     @Test
@@ -257,8 +256,8 @@ class MainOperationsTest {
         assertEquals("$step $kind changed=$changed cleared=$cleared", expected, MainOperations.ending(step, kind, changed, cleared))
     }
 
-    private fun assertBack(expected: MainBack, open: Set<MainDialog>, progressShown: Boolean) {
-        assertEquals("$open", expected, MainOperations.back(open, progressShown))
+    private fun assertBack(expected: MainBack, openTopFirst: List<MainDialog>, progressShown: Boolean) {
+        assertEquals("$openTopFirst", expected, MainOperations.back(openTopFirst, progressShown))
     }
 
     private fun assertExitAsks(expected: Boolean, pages: Int, reloading: Boolean) {
@@ -280,9 +279,9 @@ class MainOperationsTest {
         assertEquals(expected, MainOperations.notifiesScreenProgress(operationOwned, handedOver, holding))
     }
 
-    private fun allDialogSets(): List<Set<MainDialog>> {
+    private fun allDialogSets(): List<List<MainDialog>> {
         val dialogs = MainDialog.entries
-        return (0 until (1 shl dialogs.size)).map { bits -> dialogs.filterIndexed { i, _ -> (bits shr i) and 1 == 1 }.toSet() }
+        return (0 until (1 shl dialogs.size)).map { bits -> dialogs.filterIndexed { i, _ -> (bits shr i) and 1 == 1 } }
     }
 
     private companion object {

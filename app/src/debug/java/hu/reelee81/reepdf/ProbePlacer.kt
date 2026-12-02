@@ -9,6 +9,9 @@ class ProbePlacer(private val screen: SignaturePlacer) {
         "placer" -> state()
         "placerSave" -> finish(save = true)
         "placerDiscard" -> finish(save = false)
+        "placerSet" -> set(intent.getStringExtra(FIRST), intent.getStringExtra(SECOND))
+        "placerBack" -> back()
+        "placerOrient" -> ProbeWindow.orient(screen, intent.getStringExtra(FIRST))
         else -> "error=command"
     }
 
@@ -17,13 +20,15 @@ class ProbePlacer(private val screen: SignaturePlacer) {
 
     private fun state(): String {
         val state = placer ?: return "placer=1|ready=0"
-        return listOf(
+        return (listOf(
             "placer=1",
             "ready=${flag(state.isReady)}",
             "x=${state.xMm}",
             "y=${state.yMm}",
-            "asking=${flag(state.asking)}"
-        ).joinToString("|")
+            "asking=${flag(state.asking)}",
+            "dialogs=${if (state.asking) "question" else "none"}",
+            "panels=none"
+        ) + ProbeWindow.keys(screen)).joinToString("|")
     }
 
     private fun finish(save: Boolean): String {
@@ -33,9 +38,25 @@ class ProbePlacer(private val screen: SignaturePlacer) {
         return "ok=1"
     }
 
-    private fun flag(value: Boolean): String = if (value) "1" else "0"
+    private fun set(x: String?, y: String?): String {
+        val state = placer ?: return "error=state"
+        if (!state.isReady) return "error=ready"
+        val xMm = x?.toFloatOrNull() ?: return "error=x"
+        val yMm = y?.toFloatOrNull() ?: return "error=y"
+        state.resume(xMm, yMm, question = false, spot = null)
+        return "ok=1|" + state()
+    }
+
+    private fun back(): String {
+        screen.onBack()
+        return "ok=1"
+    }
+
+    private fun flag(value: Boolean): String = ProbeWindow.flag(value)
 
     private companion object {
         const val COMMAND = "k"
+        const val FIRST = "a"
+        const val SECOND = "b"
     }
 }

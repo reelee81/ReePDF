@@ -9,6 +9,9 @@ class ProbeCropper(private val screen: PageCropper) {
         "cropper" -> state()
         "cropperSet" -> set(intent.getStringExtra(FIRST), intent.getStringExtra(SECOND))
         "cropperSave" -> save()
+        "cropperBack" -> back()
+        "cropperDiscard" -> discard()
+        "cropperOrient" -> ProbeWindow.orient(screen, intent.getStringExtra(FIRST))
         else -> "error=command"
     }
 
@@ -18,12 +21,15 @@ class ProbeCropper(private val screen: PageCropper) {
     private fun state(): String {
         val state = cropper ?: return "cropper=1|ready=0"
         val frame = state.frame
-        return listOf(
+        return (listOf(
             "cropper=1",
             "ready=${flag(state.isReady)}",
             "frame=${frame.left},${frame.top},${frame.right},${frame.bottom}",
-            "all=${flag(state.allPages)}"
-        ).joinToString("|")
+            "all=${flag(state.allPages)}",
+            "asking=${flag(state.asking)}",
+            "dialogs=${if (state.asking) "question" else "none"}",
+            "panels=none"
+        ) + ProbeWindow.keys(screen)).joinToString("|")
     }
 
     private fun set(frame: String?, all: String?): String {
@@ -41,7 +47,18 @@ class ProbeCropper(private val screen: PageCropper) {
         return "ok=1"
     }
 
-    private fun flag(value: Boolean): String = if (value) "1" else "0"
+    private fun back(): String {
+        screen.onBack()
+        return "ok=1"
+    }
+
+    private fun discard(): String {
+        if (cropper?.isReady != true) return "error=ready"
+        screen.onDiscard()
+        return "ok=1"
+    }
+
+    private fun flag(value: Boolean): String = ProbeWindow.flag(value)
 
     private companion object {
         const val COMMAND = "k"

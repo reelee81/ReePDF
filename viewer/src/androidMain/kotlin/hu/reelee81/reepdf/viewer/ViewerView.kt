@@ -80,5 +80,12 @@ fun pageCropperView(
     }
 }
 
+fun mainDialogView(context: Context, dialogs: MainScreenDialogs, regularFont: Int, mediumFont: Int, mainPanelWidth: Int): View {
+    val fontFamily = fontFamily(regularFont, mediumFont)
+    return ComposeView(context).apply {
+        setContent { MainDialogLayer(dialogs, fontFamily, dimensionResource(mainPanelWidth)) }
+    }
+}
+
 private fun fontFamily(regularFont: Int, mediumFont: Int) =
     FontFamily(Font(regularFont, FontWeight.Normal), Font(mediumFont, FontWeight.Medium))

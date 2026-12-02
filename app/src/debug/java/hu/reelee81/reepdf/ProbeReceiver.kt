@@ -10,6 +10,7 @@ class ProbeReceiver : BroadcastReceiver() {
         resultData = when {
             command.startsWith("cropper") -> ProbeScreens.cropper?.let { ProbeCropper(it).run(intent) } ?: "cropper=0"
             command.startsWith("placer") -> ProbeScreens.placer?.let { ProbePlacer(it).run(intent) } ?: "placer=0"
+            command == "viewer" || command.startsWith("vw") -> ProbeScreens.viewer?.let { ProbeViewer(it).run(intent) } ?: "viewer=0"
             command == "recreateMain" || command == "stateBehind" -> ProbeScreens.latestMain?.let { ProbeCommands(it).run(intent) } ?: "main=0"
             else -> ProbeScreens.main?.let { ProbeCommands(it).run(intent) } ?: "main=0"
         }

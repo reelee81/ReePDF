@@ -148,9 +148,9 @@ object MainOperations {
             is PdfOperationScreen.Step.Discarded -> MainEnding.DISCARDED
         }
 
-    fun back(open: Set<MainDialog>, progressShown: Boolean): MainBack {
+    fun back(openTopFirst: List<MainDialog>, progressShown: Boolean): MainBack {
         if (progressShown) return MainBack.Ignore
-        val dialog = MainDialog.entries.firstOrNull { it in open } ?: return MainBack.Exit
+        val dialog = openTopFirst.firstOrNull() ?: return MainBack.Exit
         return MainBack.Close(dialog)
     }
 

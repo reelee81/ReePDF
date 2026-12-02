@@ -76,7 +76,7 @@ class ProbeCommands(private val screen: MainActivity) {
             else -> "-"
         }
         val cancel = if (progress) screen.findViewById<View>(R.id.progress_bar_cancel)?.let { flag(it.isEnabled) } ?: "-" else "-"
-        val dialogs = ProbeDialogs.DIALOGS.filter { (_, id) -> shown(id) }.joinToString(",") { (name, _) -> name }.ifEmpty { "none" }
+        val dialogs = ProbeDialogs(screen).openNames()
         val keepAwake = (screen.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
         val operations = listOf(
             "op=${operationName(operation)}",
@@ -320,6 +320,7 @@ class ProbeCommands(private val screen: MainActivity) {
     }
 
     private fun tap(name: String?): String {
+        ProbeDialogs(screen).tap(name)?.let { return it }
         val id = TAPS[name] ?: return "error=tap"
         val view = screen.findViewById<View>(id) ?: return "error=missing"
         if (!view.isShown || !view.isEnabled) return "error=disabled"
@@ -419,22 +420,13 @@ class ProbeCommands(private val screen: MainActivity) {
             "posCell8" to R.id.ponp_cell_8,
             "posCell9" to R.id.ponp_cell_9,
             "progressCancel" to R.id.progress_bar_cancel,
-            "exitCancel" to R.id.ea_btn_cancel,
-            "exitOk" to R.id.ea_btn_exit,
             "chooserOk" to R.id.sic_ok,
-            "warningsOk" to R.id.iw_btn_ok,
             "print" to R.id.print_pdf,
             "save" to R.id.save_pdf_file,
             "send" to R.id.send_pdf,
             "time" to R.id.add_time,
             "tsOk" to R.id.dts_btn_ok,
             "tsCancel" to R.id.dts_btn_cancel,
-            "coordinatesOk" to R.id.dmc_btn_ok,
-            "batteryOk" to R.id.bo_btn_ok,
-            "batteryCancel" to R.id.bo_btn_cancel,
-            "notifOk" to R.id.nt_btn_ok,
-            "notifCancel" to R.id.nt_btn_cancel,
-            "aboutOk" to R.id.about_btn_ok,
             "chooserNew" to R.id.sic_new,
             "chooserRemove" to R.id.sic_remove,
             "pwOk" to R.id.pwd_ok,

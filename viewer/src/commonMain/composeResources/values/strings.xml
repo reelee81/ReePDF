@@ -110,4 +110,26 @@
     <string name="edit_scroll">Scroll without drawing</string>
     <string name="pdf_edits_restore_incomplete">The unsaved edits could not be fully restored.</string>
     <string name="pdf_edits_save_interrupted">Saving was interrupted, the edits are kept. Save again.</string>
+    <string name="app_name">ReePDF</string>
+    <string name="battery_optimization">Battery optimization</string>
+    <string name="allow_notifications">Allow notifications</string>
+    <string name="signature_image_too_large">The signature image is too large.</string>
+    <string name="max_coordinates_x_y_mm">Max coordinates X: %1$d mm, Y: %2$d mm</string>
+    <string name="import_warnings_title">Incomplete import</string>
+    <string name="import_warning_missing_content">%1$s: some form fields or annotations are missing.</string>
+    <string name="import_warning_earlier_revision">%1$s: only an earlier saved version could be opened; later changes are missing.</string>
+    <string name="exit_app_question">Are you sure you want to exit the app?</string>
+    <string name="exit_text">EXIT</string>
+    <string name="battery_optimization_text">For long PDF operations (1000+ pages), we recommend disabling battery optimization for this app; otherwise, the system may stop processing when you put the app in the background or lock the screen.\n\nThe location of this setting differs between manufacturers, but usually:\nSettings\n→ Apps\n→ Manage apps\n→ ReePDF\n→ “Power usage” or “Battery”\n\nTo be absolutely sure:\n• Some manufacturers are very aggressive with battery saving (for example when the screen is locked), so the process may still be paused.\n• Stay on the app screen during long operations: the app then keeps the display awake until the processing finishes.</string>
+    <string name="allow_notifications_text">During long PDF operations, the app shows the processing progress in a notification, without sound, and runs as a foreground service, so processing can continue in the background.\n\nWhile notifications are not allowed, the foreground service cannot be used, and the system may stop processing while the app is in the background.\n\nOK opens the app's notification settings, where you can turn them on.</string>
+    <string name="about_readme">Readme:</string>
+    <string name="about_privacy">Privacy:</string>
+    <string name="about_license">License:</string>
+    <string name="about_third_party">Third-party licenses:</string>
+    <string name="about_source">App source code (as required by the AGPL):</string>
+    <string name="about_contact">Contact:</string>
+    <plurals name="import_warning_skipped_pages">
+        <item quantity="one">%1$s: %2$d page could not be repaired and was left out.</item>
+        <item quantity="other">%1$s: %2$d pages could not be repaired and were left out.</item>
+    </plurals>
 </resources>

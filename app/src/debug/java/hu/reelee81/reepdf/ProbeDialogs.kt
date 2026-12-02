@@ -1,8 +1,8 @@
 package hu.reelee81.reepdf
 
 import android.content.Intent
-import android.content.pm.ActivityInfo
-import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -11,18 +11,22 @@ import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.createBitmap
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.children
 import androidx.core.view.isVisible
 import com.google.android.material.progressindicator.BaseProgressIndicator
+import hu.reelee81.reepdf.core.MainDialog
+import hu.reelee81.reepdf.viewer.MainScreenDialog
+import hu.reelee81.reepdf.viewer.MainScreenDialogs
 
 class ProbeDialogs(private val screen: MainActivity) {
     fun run(intent: Intent): String {
         val first = intent.getStringExtra(FIRST)
         return when (intent.getStringExtra(COMMAND)) {
             "menu" -> menu(first)
-            "orient" -> orient(first)
+            "orient" -> ProbeWindow.orient(screen, first)
             "secure" -> secure(first)
             "pw" -> password(first.orEmpty())
             "pwEye" -> eye()
@@ -35,26 +39,18 @@ class ProbeDialogs(private val screen: MainActivity) {
     }
 
     fun state(): List<String> {
-        val config = screen.resources.configuration
         val insets = ViewCompat.getRootWindowInsets(screen.window.decorView)
-        return listOf(
-            "night=${flag((config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)}",
-            "orientation=${if (config.orientation == Configuration.ORIENTATION_LANDSCAPE) "land" else "port"}",
-            "requested=${screen.requestedOrientation}",
-            "widthDp=${config.screenWidthDp}",
-            "heightDp=${config.screenHeightDp}",
-            "sw=${config.smallestScreenWidthDp}",
+        return ProbeWindow.keys(screen) + listOf(
             "secure=${flag(secured())}",
             "softInput=${screen.window.attributes.softInputMode}",
             "ime=${flag(insets?.isVisible(WindowInsetsCompat.Type.ime()) == true)}",
-            "bars=${insets?.getInsets(WindowInsetsCompat.Type.systemBars())?.let { "${it.left},${it.top},${it.right},${it.bottom}" } ?: "-"}",
             "queueHeld=${flag(ProbeQueue.held)}",
             "dialogOrder=${order()}",
             "panels=${panels()}",
             "overlayPercent=${percent()}",
             "overlayBar=${bar()}",
-            "coordinatesText=${textOf(R.id.overlay_dialog_max_coordinates, R.id.dmc_text)}",
-            "warnText=${textOf(R.id.overlay_dialog_import_warnings, R.id.iw_text)}",
+            "coordinatesText=${coordinatesText()}",
+            "warnText=${warnText()}",
             "tsChecked=${timestampChecked()}"
         ) + passwordState()
     }
@@ -64,13 +60,6 @@ class ProbeDialogs(private val screen: MainActivity) {
         val menu = screen.findViewById<Toolbar>(R.id.toolbar)?.menu ?: return "error=toolbar"
         if (menu.findItem(id) == null) return "error=missing"
         return if (menu.performIdentifierAction(id, 0)) "ok=1" else "error=refused"
-    }
-
-    private fun orient(name: String?): String {
-        val value = ORIENTATIONS[name] ?: return "error=orientation"
-        if (screen.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_LOCKED) return "error=locked"
-        screen.requestedOrientation = value
-        return "ok=1"
     }
 
     private fun secured(): Boolean = (screen.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
@@ -139,23 +128,51 @@ class ProbeDialogs(private val screen: MainActivity) {
             .ifEmpty { "none" }
     }
 
+    fun openNames(): String = DIALOGS.filter { (_, kind) -> isOpen(kind) }.joinToString(",") { (name, _) -> name }.ifEmpty { "none" }
+
+    fun tap(name: String?): String? {
+        val (kind, action) = TAPS[name] ?: return null
+        if (!dialogs().isOpen(kind)) return "error=disabled"
+        action(dialogs())
+        return "ok=1"
+    }
+
+    private fun dialogs(): MainScreenDialogs = screen.screen.dialogs
+
+    private fun isOpen(kind: MainDialog): Boolean = VIEW_OVERLAYS[kind]?.let(::shown) ?: dialogs().isOpen(kind)
+
     private fun outside(name: String?): String {
-        val id = DIALOGS.toMap()[name] ?: return "error=dialog"
+        val kind = DIALOGS.toMap()[name] ?: return "error=dialog"
+        val id = VIEW_OVERLAYS[kind]
+        if (id == null) {
+            if (!dialogs().isOpen(kind)) return "error=closed"
+            dialogs().close(kind)
+            return "ok=1"
+        }
         val overlay = screen.findViewById<View>(id) ?: return "error=missing"
         if (!overlay.isShown) return "error=closed"
         overlay.performClick()
         return "ok=1"
     }
 
-    private fun shownOverlays(): List<Pair<String, View>> = OVERLAYS
-        .mapNotNull { (name, id) -> screen.findViewById<View>(id)?.takeIf { it.isVisible }?.let { name to it } }
-        .sortedBy { (_, view) -> (view.parent as? ViewGroup)?.indexOfChild(view) ?: -1 }
+    private fun shownLayers(): List<View> {
+        val root = screen.findViewById<ViewGroup>(R.id.main) ?: return emptyList()
+        return (0 until root.childCount).map(root::getChildAt).filter { it.isVisible }
+    }
 
-    private fun order(): String = shownOverlays().joinToString(",") { it.first }.ifEmpty { "none" }
+    private fun order(): String = shownLayers()
+        .flatMap { layer ->
+            if (layer === screen.dialogLayer) dialogs().shown.map { nameOfKind(it.kind) }
+            else listOfNotNull(OVERLAYS.firstOrNull { (_, id) -> id == layer.id }?.first)
+        }
+        .joinToString(",")
+        .ifEmpty { "none" }
 
-    private fun panels(): String = shownOverlays()
-        .mapNotNull { (name, overlay) ->
-            (overlay as? ViewGroup)?.getChildAt(0)?.let { panel ->
+    private fun panels(): String = shownLayers()
+        .mapNotNull { layer ->
+            if (layer === screen.dialogLayer) return@mapNotNull runCatching { composePanel(layer) }.getOrNull()
+            val name = OVERLAYS.firstOrNull { (_, id) -> id == layer.id }?.first ?: return@mapNotNull null
+            (layer as? ViewGroup)?.getChildAt(0)?.let { panel ->
                 val at = IntArray(2)
                 panel.getLocationOnScreen(at)
                 "$name:${at[0]},${at[1]},${at[0] + panel.width},${at[1] + panel.height}"
@@ -163,6 +180,39 @@ class ProbeDialogs(private val screen: MainActivity) {
         }
         .joinToString(";")
         .ifEmpty { "none" }
+
+    private fun composePanel(layer: View): String? {
+        val top = dialogs().shown.lastOrNull() ?: return null
+        if (layer.width <= 0 || layer.height <= 0) return null
+        val rows = opaqueSpan(layer, 1, layer.height, layer.width / 2, 0) ?: return null
+        val columns = opaqueSpan(layer, layer.width, 1, 0, (rows.first + rows.last) / 2) ?: return null
+        val at = IntArray(2)
+        layer.getLocationOnScreen(at)
+        return "${nameOfKind(top.kind)}:${at[0] + columns.first},${at[1] + rows.first},${at[0] + columns.last + 1},${at[1] + rows.last + 1}"
+    }
+
+    private fun opaqueSpan(layer: View, width: Int, height: Int, left: Int, top: Int): IntRange? {
+        val bitmap = createBitmap(width, height)
+        val canvas = Canvas(bitmap)
+        canvas.translate(-left.toFloat(), -top.toFloat())
+        layer.draw(canvas)
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        bitmap.recycle()
+        val first = pixels.indexOfFirst { Color.alpha(it) > OVERLAY_ALPHA }
+        if (first < 0) return null
+        return first..pixels.indexOfLast { Color.alpha(it) > OVERLAY_ALPHA }
+    }
+
+    private fun coordinatesText(): String {
+        val dialog = dialogs().shown.filterIsInstance<MainScreenDialog.MaxCoordinates>().lastOrNull() ?: return "-"
+        return "${dialog.x},${dialog.y}" + if (dialog.imageTooLarge) ",tooLarge" else ""
+    }
+
+    private fun warnText(): String {
+        val dialog = dialogs().shown.filterIsInstance<MainScreenDialog.ImportWarnings>().lastOrNull() ?: return "-"
+        return dialog.lines.joinToString(";") { "${it.kind}:${clean(it.name)}:${it.pages}" }
+    }
 
     private fun percent(): String {
         val id = when {
@@ -183,13 +233,11 @@ class ProbeDialogs(private val screen: MainActivity) {
         return if (indicator.isIndeterminate) "ind" else "det"
     }
 
-    private fun textOf(overlay: Int, text: Int): String = if (shown(overlay)) label(text) else "-"
-
     private fun shown(id: Int): Boolean = screen.findViewById<View>(id)?.isVisible == true
 
     private fun label(id: Int): String = screen.findViewById<TextView>(id)?.let { clean(it.text) } ?: "-"
 
-    private fun flag(value: Boolean): String = if (value) "1" else "0"
+    private fun flag(value: Boolean): String = ProbeWindow.flag(value)
 
     private fun clean(text: CharSequence?): String = text?.toString().orEmpty().replace(Regex("[|\"\\n\\r]"), "_")
 
@@ -199,23 +247,46 @@ class ProbeDialogs(private val screen: MainActivity) {
 
         val COMMANDS = setOf("menu", "orient", "secure", "pw", "pwEye", "tsRow", "outside", "queueHold", "queueRelease")
 
-        val DIALOGS = listOf(
-            "chooser" to R.id.overlay_dialog_signature_chooser,
-            "password" to R.id.overlay_dialog_password,
-            "timestamp" to R.id.overlay_dialog_timestamp,
-            "battery" to R.id.overlay_dialog_battery_optimization,
-            "notifications" to R.id.overlay_dialog_notifications,
-            "about" to R.id.overlay_dialog_about,
-            "position" to R.id.overlay_dialog_position_on_page,
-            "maxCoordinates" to R.id.overlay_dialog_max_coordinates,
-            "importWarnings" to R.id.overlay_dialog_import_warnings,
-            "exitApp" to R.id.overlay_dialog_exit_app
+        private const val OVERLAY_ALPHA = 0x80
+
+        private val DIALOGS = listOf(
+            "chooser" to MainDialog.SIGNATURE_CHOOSER,
+            "password" to MainDialog.PASSWORD,
+            "timestamp" to MainDialog.TIMESTAMP,
+            "battery" to MainDialog.BATTERY_OPTIMIZATION,
+            "notifications" to MainDialog.NOTIFICATIONS,
+            "about" to MainDialog.ABOUT,
+            "position" to MainDialog.POSITION,
+            "maxCoordinates" to MainDialog.MAX_COORDINATES,
+            "importWarnings" to MainDialog.IMPORT_WARNINGS,
+            "exitApp" to MainDialog.EXIT_APP
         )
 
-        private val OVERLAYS = DIALOGS + listOf(
+        private val VIEW_OVERLAYS = mapOf(
+            MainDialog.SIGNATURE_CHOOSER to R.id.overlay_dialog_signature_chooser,
+            MainDialog.PASSWORD to R.id.overlay_dialog_password,
+            MainDialog.TIMESTAMP to R.id.overlay_dialog_timestamp,
+            MainDialog.POSITION to R.id.overlay_dialog_position_on_page
+        )
+
+        private val OVERLAYS = VIEW_OVERLAYS.map { (kind, id) -> nameOfKind(kind) to id } + listOf(
             "progress" to R.id.overlay_progress_dialog,
             "update" to R.id.overlay_progress_dialog_update_ui
         )
+
+        private val TAPS: Map<String, Pair<MainDialog, (MainScreenDialogs) -> Unit>> = mapOf(
+            "exitCancel" to (MainDialog.EXIT_APP to { it.close(MainDialog.EXIT_APP) }),
+            "exitOk" to (MainDialog.EXIT_APP to MainScreenDialogs::exit),
+            "warningsOk" to (MainDialog.IMPORT_WARNINGS to { it.close(MainDialog.IMPORT_WARNINGS) }),
+            "coordinatesOk" to (MainDialog.MAX_COORDINATES to { it.close(MainDialog.MAX_COORDINATES) }),
+            "batteryOk" to (MainDialog.BATTERY_OPTIMIZATION to MainScreenDialogs::openBatterySettings),
+            "batteryCancel" to (MainDialog.BATTERY_OPTIMIZATION to { it.close(MainDialog.BATTERY_OPTIMIZATION) }),
+            "notifOk" to (MainDialog.NOTIFICATIONS to MainScreenDialogs::openNotificationSettings),
+            "notifCancel" to (MainDialog.NOTIFICATIONS to { it.close(MainDialog.NOTIFICATIONS) }),
+            "aboutOk" to (MainDialog.ABOUT to { it.close(MainDialog.ABOUT) })
+        )
+
+        private fun nameOfKind(kind: MainDialog): String = DIALOGS.first { it.second == kind }.first
 
         private val MENU = mapOf(
             "light" to R.id.action_theme_light,
@@ -224,12 +295,6 @@ class ProbeDialogs(private val screen: MainActivity) {
             "battery" to R.id.action_battery_optimization,
             "notifications" to R.id.action_notifications,
             "about" to R.id.action_about
-        )
-
-        private val ORIENTATIONS = mapOf(
-            "portrait" to ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
-            "landscape" to ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
-            "auto" to ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         )
 
         private val PASSWORD_KEYS = listOf("pwTitle", "pwFile", "pwFileLines", "pwFileCut", "pwHint", "pwError", "pwLen", "pwVisible")

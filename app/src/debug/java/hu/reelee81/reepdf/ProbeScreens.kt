@@ -10,6 +10,7 @@ object ProbeScreens : Application.ActivityLifecycleCallbacks {
     private var created: WeakReference<MainActivity>? = null
     private var cropping: WeakReference<PageCropper>? = null
     private var placing: WeakReference<SignaturePlacer>? = null
+    private var viewing: WeakReference<PdfViewer>? = null
 
     val main: MainActivity?
         get() = resumed?.get()
@@ -23,16 +24,21 @@ object ProbeScreens : Application.ActivityLifecycleCallbacks {
     val placer: SignaturePlacer?
         get() = placing?.get()
 
+    val viewer: PdfViewer?
+        get() = viewing?.get()
+
     override fun onActivityResumed(activity: Activity) {
         if (activity is MainActivity) resumed = WeakReference(activity)
         if (activity is PageCropper) cropping = WeakReference(activity)
         if (activity is SignaturePlacer) placing = WeakReference(activity)
+        if (activity is PdfViewer) viewing = WeakReference(activity)
     }
 
     override fun onActivityPaused(activity: Activity) {
         if (resumed?.get() === activity) resumed = null
         if (cropping?.get() === activity) cropping = null
         if (placing?.get() === activity) placing = null
+        if (viewing?.get() === activity) viewing = null
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {

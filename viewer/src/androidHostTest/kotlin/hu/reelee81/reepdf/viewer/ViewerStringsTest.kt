@@ -24,6 +24,15 @@ class ViewerStringsTest {
         }
     }
 
+    @Test
+    fun viewerPluralsAreTranslatedAndNotInTheApp() {
+        for (folder in listOf("values", "values-hu")) {
+            val viewer = entries(viewerFile(folder), "plurals")
+            assertEquals(VIEWER_PLURALS, viewer.keys)
+            assertEquals(emptySet<String>(), VIEWER_PLURALS.filter { it in entries(appFile(folder), "plurals") }.toSet())
+        }
+    }
+
     private fun assertMatchesApp(folder: String) {
         val viewer = viewerStrings(folder) - VIEWER_ONLY
         val app = appStrings(folder)
@@ -34,16 +43,18 @@ class ViewerStringsTest {
     private fun asComposeText(androidText: String): String =
         if (FORMAT_ARGUMENT.containsMatchIn(androidText)) androidText.replace("%%", "%") else androidText
 
-    private fun viewerStrings(folder: String): Map<String, String> =
-        strings(File("src/commonMain/composeResources/$folder/strings.xml"))
+    private fun viewerStrings(folder: String): Map<String, String> = entries(viewerFile(folder), "string")
 
-    private fun appStrings(folder: String): Map<String, String> =
-        strings(File("../app/src/main/res/$folder/strings.xml"))
+    private fun appStrings(folder: String): Map<String, String> = entries(appFile(folder), "string")
 
-    private fun strings(file: File): Map<String, String> {
+    private fun viewerFile(folder: String) = File("src/commonMain/composeResources/$folder/strings.xml")
+
+    private fun appFile(folder: String) = File("../app/src/main/res/$folder/strings.xml")
+
+    private fun entries(file: File, tag: String): Map<String, String> {
         val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder()
             .parse(file)
-            .getElementsByTagName("string")
+            .getElementsByTagName(tag)
         return (0 until nodes.length).associate { index ->
             val element = nodes.item(index) as Element
             element.getAttribute("name") to element.textContent
@@ -152,7 +163,23 @@ class ViewerStringsTest {
             "mark_color_crimson",
             "mark_color_slate_blue",
             "mark_color_dark_olive_green",
-            "mark_color_tan"
+            "mark_color_tan",
+            "signature_image_too_large",
+            "max_coordinates_x_y_mm",
+            "import_warnings_title",
+            "import_warning_missing_content",
+            "import_warning_earlier_revision",
+            "exit_app_question",
+            "exit_text",
+            "battery_optimization_text",
+            "allow_notifications_text",
+            "about_readme",
+            "about_privacy",
+            "about_license",
+            "about_third_party",
+            "about_source",
+            "about_contact"
         )
+        val VIEWER_PLURALS = setOf("import_warning_skipped_pages")
     }
 }

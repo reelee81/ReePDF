@@ -22,6 +22,7 @@ import android.os.Build
 import android.os.Build.VERSION_CODES
 import android.os.Bundle
 import android.os.IBinder
+import android.os.Looper
 import android.os.StrictMode
 import android.os.SystemClock
 import android.print.PrintAttributes
@@ -149,7 +150,6 @@ import hu.reelee81.reepdf.core.WorkspacePresence
 import hu.reelee81.reepdf.databinding.ActivityMainBinding
 import hu.reelee81.reepdf.pdf.MuPdfSignedPageRenderer
 import hu.reelee81.reepdf.pdf.PdfImportOperation
-import hu.reelee81.reepdf.pdf.PdfImportWarning
 import hu.reelee81.reepdf.pdf.PdfIo
 import hu.reelee81.reepdf.pdf.PdfLayoutChangeOperation
 import hu.reelee81.reepdf.pdf.PdfOutputOperation
@@ -163,10 +163,13 @@ import hu.reelee81.reepdf.pdf.SignedPageRenderer
 import hu.reelee81.reepdf.viewer.MainApplied
 import hu.reelee81.reepdf.viewer.MainArraysRead
 import hu.reelee81.reepdf.viewer.MainChange
+import hu.reelee81.reepdf.viewer.MainDialogShell
+import hu.reelee81.reepdf.viewer.MainImportWarning
 import hu.reelee81.reepdf.viewer.MainListCells
 import hu.reelee81.reepdf.viewer.MainListSpot
 import hu.reelee81.reepdf.viewer.MainOperationShell
 import hu.reelee81.reepdf.viewer.MainReload
+import hu.reelee81.reepdf.viewer.MainScreenDialog
 import hu.reelee81.reepdf.viewer.MainScreenMessage
 import hu.reelee81.reepdf.viewer.MainScreenProfiles
 import hu.reelee81.reepdf.viewer.MainScreenRunner
@@ -181,6 +184,7 @@ import hu.reelee81.reepdf.viewer.MainWorkspaceRead
 import hu.reelee81.reepdf.viewer.ViewerEditSettings
 import hu.reelee81.reepdf.viewer.ViewerEditSettingsFormat
 import hu.reelee81.reepdf.viewer.ViewerSignatureFormat
+import hu.reelee81.reepdf.viewer.mainDialogView
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -505,7 +509,7 @@ class MainActivity : AppCompatActivity() {
 
         override fun showImportWarnings(result: PdfOperationResult?) {
             val warnings = (result as? PdfLayoutChangeOperation.Result)?.importWarnings.orEmpty()
-            if (warnings.isNotEmpty()) this@MainActivity.showImportWarnings(warnings)
+            screen.dialogs.showImportWarnings(warnings.map { MainImportWarning(it.name, it.skippedPages, it.missingContent, it.earlierRevision) })
         }
 
         override fun deliver(kind: PdfOperationKind?, result: PdfOperationResult?) = deliverOutput(kind, result)
@@ -569,9 +573,67 @@ class MainActivity : AppCompatActivity() {
         override fun abandonWorkspace(ready: suspend () -> Boolean) = clearCacheDir(ready)
     }
 
+    private val screenDialogs: MainDialogShell = object : MainDialogShell {
+        override val version: String
+            get() = BuildConfig.VERSION_NAME
+
+        override fun showLayer(shown: Boolean) = showDialogLayer(shown)
+
+        override fun exitApp() = finishAndRemoveTask()
+
+        override fun openBatterySettings() {
+            try {
+                val intent = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", packageName, null)
+                )
+                startActivity(intent)
+            } catch (_: Exception) {
+
+            }
+        }
+
+        override fun openNotificationSettings() {
+            try {
+                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                startActivity(intent)
+            } catch (_: Exception) {
+                try {
+                    val intent = Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", packageName, null)
+                    )
+                    startActivity(intent)
+                } catch (_: Exception) {
+
+                }
+            }
+        }
+
+        override fun openLink(url: String) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+            } catch (_: Exception) {
+                Toast.makeText(this@MainActivity, getString(R.string.no_app_can_open_link), Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        override fun writeEmail(address: String) {
+            try {
+                startActivity(Intent(Intent.ACTION_SENDTO, "mailto:$address".toUri()))
+            } catch (_: Exception) {
+                Toast.makeText(this@MainActivity, getString(R.string.no_email_app), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     internal val screen: MainScreenState = MainScreenState(
-        lifecycleScope, screenSettings, screenProfiles, screenShell, screenRunner, screenWork, screenStartup, PdfOperations.stateBackup
+        lifecycleScope, screenSettings, screenProfiles, screenShell, screenRunner, screenWork, screenStartup, PdfOperations.stateBackup, screenDialogs
     )
+
+    internal var dialogLayer: View? = null
+        private set
 
     private val savePrefsLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK && result.data?.data != null) {
@@ -708,6 +770,12 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         reapplyPanelsMaxWidthFromResources()
+        binding.root.post {
+            Looper.myQueue().addIdleHandler {
+                if (!isDestroyed) dialogLayer()
+                false
+            }
+        }
 
         lastNightMask = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
 
@@ -1075,27 +1143,56 @@ class MainActivity : AppCompatActivity() {
                     requestExit()
                     return
                 }
-                val open = MainDialog.entries.filter { dialogOverlay(it).isVisible }.toSet()
-                when (val back = MainOperations.back(open, screen.operations.progressShown)) {
+                when (val back = MainOperations.back(openDialogsTopFirst(), screen.operations.progressShown)) {
                     MainBack.Ignore -> Unit
-                    is MainBack.Close -> dialogOverlay(back.dialog).performClick()
+                    is MainBack.Close -> closeDialog(back.dialog)
                     MainBack.Exit -> requestExit()
                 }
             }
         })
     }
 
-    private fun dialogOverlay(dialog: MainDialog): View = when (dialog) {
+    private fun openDialogsTopFirst(): List<MainDialog> {
+        val root = binding.root
+        return (root.childCount - 1 downTo 0).map(root::getChildAt).filter { it.isVisible }.flatMap { child ->
+            if (child === dialogLayer) screen.dialogs.shown.asReversed().map { it.kind }
+            else MainDialog.entries.filter { dialogOverlay(it) === child }
+        }
+    }
+
+    private fun closeDialog(dialog: MainDialog) {
+        if (screen.dialogs.isOpen(dialog)) screen.dialogs.close(dialog) else dialogOverlay(dialog)?.performClick()
+    }
+
+    private fun dialogOverlay(dialog: MainDialog): View? = when (dialog) {
         MainDialog.SIGNATURE_CHOOSER -> binding.overlayDialogSignatureChooser
         MainDialog.PASSWORD -> binding.overlayDialogPassword
         MainDialog.TIMESTAMP -> binding.overlayDialogTimestamp
-        MainDialog.BATTERY_OPTIMIZATION -> binding.overlayDialogBatteryOptimization
-        MainDialog.NOTIFICATIONS -> binding.overlayDialogNotifications
-        MainDialog.ABOUT -> binding.overlayDialogAbout
         MainDialog.POSITION -> binding.overlayDialogPositionOnPage
-        MainDialog.MAX_COORDINATES -> binding.overlayDialogMaxCoordinates
-        MainDialog.IMPORT_WARNINGS -> binding.overlayDialogImportWarnings
-        MainDialog.EXIT_APP -> binding.overlayDialogExitApp
+        MainDialog.BATTERY_OPTIMIZATION,
+        MainDialog.NOTIFICATIONS,
+        MainDialog.ABOUT,
+        MainDialog.MAX_COORDINATES,
+        MainDialog.IMPORT_WARNINGS,
+        MainDialog.EXIT_APP -> null
+    }
+
+    private fun dialogLayer(): View = dialogLayer ?: mainDialogView(this, screen.dialogs, R.font.roboto_regular, R.font.roboto_medium, R.dimen.dp_9999_main).also { layer ->
+        layer.isClickable = true
+        layer.elevation = resources.getDimension(R.dimen.dp_9999)
+        layer.isVisible = false
+        val fill = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        binding.root.addView(layer, binding.root.indexOfChild(binding.overlayProgressDialog), fill)
+        dialogLayer = layer
+    }
+
+    private fun showDialogLayer(shown: Boolean) {
+        val layer = if (shown) dialogLayer() else dialogLayer ?: return
+        layer.isVisible = shown
+        if (!shown) return
+        layer.bringToFront()
+        binding.overlayProgressDialog.bringToFront()
+        binding.overlayProgressDialogUpdateUi.bringToFront()
     }
 
     private fun requestExit() {
@@ -1103,35 +1200,7 @@ class MainActivity : AppCompatActivity() {
             finishAndRemoveTask()
             return
         }
-        showExitAppDialog()
-    }
-
-    private fun showExitAppDialog() {
-
-        val overlay = binding.overlayDialogExitApp
-        val panel = binding.overlayDialogExitAppPanel
-
-        panel.removeAllViews()
-        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_exit_app, panel, false)
-        panel.addView(dialogView)
-
-        overlay.visibility = View.VISIBLE
-
-        overlay.setOnClickListener {
-            overlay.visibility = View.GONE
-            overlay.setOnClickListener(null)
-        }
-        panel.setOnClickListener {
-        }
-
-        dialogView.findViewById<Button>(R.id.ea_btn_cancel)?.setOnClickListener {
-            overlay.visibility = View.GONE
-            overlay.setOnClickListener(null)
-        }
-
-        dialogView.findViewById<Button>(R.id.ea_btn_exit)?.setOnClickListener {
-            finishAndRemoveTask()
-        }
+        screen.dialogs.open(MainScreenDialog.ExitApp)
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -1227,13 +1296,7 @@ class MainActivity : AppCompatActivity() {
             binding.overlayDialogPasswordPanel,
             binding.overlayDialogSignatureChooserPanel,
             binding.overlayDialogTimestampPanel,
-            binding.overlayDialogBatteryOptimizationPanel,
-            binding.overlayDialogNotificationsPanel,
-            binding.overlayDialogAboutPanel,
             binding.overlayDialogPositionOnPagePanel,
-            binding.overlayDialogMaxCoordinatesPanel,
-            binding.overlayDialogImportWarningsPanel,
-            binding.overlayDialogExitAppPanel,
             binding.overlayProgressDialogPanel,
             binding.overlayProgressDialogUpdateUiPanel
         ).forEach { updateMatchConstraintMaxWidth(it, maxPxOverlay) }
@@ -1835,34 +1898,8 @@ class MainActivity : AppCompatActivity() {
         synchronized(prefsBackupLock) { settings.write(values) }
     }
 
-    private fun showMaxCoordinatesAlert(maxXi: Int, maxYi: Int, imageTooLarge: Boolean) {
-        val overlay = binding.overlayDialogMaxCoordinates
-        val panel = binding.overlayDialogMaxCoordinatesPanel
-
-        panel.removeAllViews()
-        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_max_coordinates, panel, false)
-        panel.addView(dialogView)
-
-        overlay.visibility = View.VISIBLE
-
-        overlay.setOnClickListener {
-            overlay.visibility = View.GONE
-            overlay.setOnClickListener(null)
-        }
-        panel.setOnClickListener {
-        }
-
-        val maxCoordinates = getString(R.string.max_coordinates_x_y_mm, maxXi, maxYi)
-        dialogView.findViewById<MaterialTextView>(R.id.dmc_text)?.text =
-            if (imageTooLarge) "${getString(R.string.signature_image_too_large)}\n$maxCoordinates" else maxCoordinates
-
-        val btnOk = dialogView.findViewById<Button>(R.id.dmc_btn_ok)
-
-        btnOk?.setOnClickListener {
-            overlay.visibility = View.GONE
-            overlay.setOnClickListener(null)
-        }
-    }
+    private fun showMaxCoordinatesAlert(maxXi: Int, maxYi: Int, imageTooLarge: Boolean) =
+        screen.dialogs.open(MainScreenDialog.MaxCoordinates(maxXi, maxYi, imageTooLarge))
 
     private fun currentSignatureRefPx(): Float = refPxForSignatureDpi(selectedDpiIndexForSignature)
 
@@ -3902,42 +3939,6 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-    private fun showImportWarnings(warnings: List<PdfImportWarning>) {
-        val lines = warnings.flatMap { warning ->
-            buildList {
-                if (warning.skippedPages > 0) {
-                    add(resources.getQuantityString(R.plurals.import_warning_skipped_pages, warning.skippedPages, warning.name, warning.skippedPages))
-                }
-                if (warning.missingContent) add(getString(R.string.import_warning_missing_content, warning.name))
-                if (warning.earlierRevision) add(getString(R.string.import_warning_earlier_revision, warning.name))
-            }
-        }
-        if (lines.isEmpty()) return
-
-        val overlay = binding.overlayDialogImportWarnings
-        val panel = binding.overlayDialogImportWarningsPanel
-
-        panel.removeAllViews()
-        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_import_warnings, panel, false)
-        panel.addView(dialogView)
-
-        overlay.visibility = View.VISIBLE
-
-        overlay.setOnClickListener {
-            overlay.visibility = View.GONE
-            overlay.setOnClickListener(null)
-        }
-        panel.setOnClickListener {
-        }
-
-        dialogView.findViewById<MaterialTextView>(R.id.iw_text)?.text = lines.joinToString("\n\n")
-
-        dialogView.findViewById<Button>(R.id.iw_btn_ok)?.setOnClickListener {
-            overlay.visibility = View.GONE
-            overlay.setOnClickListener(null)
-        }
-    }
-
     private fun failureText(failure: MainFailure): Int = when (failure) {
         MainFailure.ROTATION -> R.string.failed_to_rotate_selected_groups_with_msg
         MainFailure.POSITION -> R.string.failed_to_position_selected_groups_with_msg
@@ -4853,12 +4854,12 @@ class MainActivity : AppCompatActivity() {
             R.id.action_theme_system-> { setThemeMode("system");true }
 
             R.id.action_battery_optimization -> {
-                launchBatteryOptimizationSettings()
+                screen.dialogs.open(MainScreenDialog.BatteryOptimization)
                 true
             }
 
             R.id.action_notifications -> {
-                launchNotificationSettings()
+                screen.dialogs.open(MainScreenDialog.Notifications)
                 true
             }
 
@@ -4873,155 +4874,11 @@ class MainActivity : AppCompatActivity() {
             }
 
             R.id.action_about -> {
-                showAboutDialog()
+                screen.dialogs.open(MainScreenDialog.About)
                 true
             }
 
             else -> super.onOptionsItemSelected(item)
-        }
-    }
-
-    private fun showAboutDialog() {
-        val overlay = binding.overlayDialogAbout
-        val panel = binding.overlayDialogAboutPanel
-
-        panel.removeAllViews()
-        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_about, panel, false)
-        panel.addView(dialogView)
-
-        overlay.visibility = View.VISIBLE
-
-        overlay.setOnClickListener {
-            overlay.visibility = View.GONE
-            overlay.setOnClickListener(null)
-        }
-        panel.setOnClickListener {
-        }
-
-        dialogView.findViewById<MaterialTextView>(R.id.about_title).text =
-            getString(R.string.about_title, getString(R.string.app_name), BuildConfig.VERSION_NAME)
-
-        listOf(
-            R.id.about_readme_link to R.string.about_readme_url,
-            R.id.about_privacy_link to R.string.about_privacy_url,
-            R.id.about_license_link to R.string.about_license_url,
-            R.id.about_third_party_link to R.string.about_third_party_url,
-            R.id.about_source_link to R.string.about_source_url
-        ).forEach { (viewId, urlId) ->
-            dialogView.findViewById<MaterialTextView>(viewId).setOnClickListener {
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, getString(urlId).toUri()))
-                } catch (_: Exception) {
-                    Toast.makeText(this, getString(R.string.no_app_can_open_link), Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-
-        dialogView.findViewById<MaterialTextView>(R.id.about_contact_link).setOnClickListener {
-            try {
-                startActivity(Intent(Intent.ACTION_SENDTO, ("mailto:" + getString(R.string.about_contact_email)).toUri()))
-            } catch (_: Exception) {
-                Toast.makeText(this, getString(R.string.no_email_app), Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        dialogView.findViewById<Button>(R.id.about_btn_ok)?.setOnClickListener {
-            overlay.visibility = View.GONE
-            overlay.setOnClickListener(null)
-        }
-    }
-
-    private fun launchBatteryOptimizationSettings() {
-
-        val overlay = binding.overlayDialogBatteryOptimization
-        val panel = binding.overlayDialogBatteryOptimizationPanel
-
-        panel.removeAllViews()
-        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_battery_optimization, panel, false)
-        panel.addView(dialogView)
-
-        overlay.visibility = View.VISIBLE
-
-        overlay.setOnClickListener {
-            overlay.visibility = View.GONE
-            overlay.setOnClickListener(null)
-        }
-        panel.setOnClickListener {
-        }
-
-        val btnOk     = dialogView.findViewById<Button>(R.id.bo_btn_ok)
-        val btnCancel = dialogView.findViewById<Button>(R.id.bo_btn_cancel)
-
-        btnCancel?.setOnClickListener {
-
-            overlay.visibility = View.GONE
-            overlay.setOnClickListener(null)
-        }
-
-        btnOk?.setOnClickListener {
-
-            overlay.visibility = View.GONE
-            overlay.setOnClickListener(null)
-
-            try {
-                val intent = Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", packageName, null)
-                )
-                startActivity(intent)
-            } catch (_: Exception) {
-
-            }
-        }
-    }
-
-    private fun launchNotificationSettings() {
-
-        val overlay = binding.overlayDialogNotifications
-        val panel = binding.overlayDialogNotificationsPanel
-
-        panel.removeAllViews()
-        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_notifications, panel, false)
-        panel.addView(dialogView)
-
-        overlay.visibility = View.VISIBLE
-
-        overlay.setOnClickListener {
-            overlay.visibility = View.GONE
-            overlay.setOnClickListener(null)
-        }
-        panel.setOnClickListener {
-        }
-
-        val btnOk     = dialogView.findViewById<Button>(R.id.nt_btn_ok)
-        val btnCancel = dialogView.findViewById<Button>(R.id.nt_btn_cancel)
-
-        btnCancel?.setOnClickListener {
-
-            overlay.visibility = View.GONE
-            overlay.setOnClickListener(null)
-        }
-
-        btnOk?.setOnClickListener {
-
-            overlay.visibility = View.GONE
-            overlay.setOnClickListener(null)
-
-            try {
-                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                startActivity(intent)
-            } catch (_: Exception) {
-                try {
-                    val intent = Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.fromParts("package", packageName, null)
-                    )
-                    startActivity(intent)
-                } catch (_: Exception) {
-
-                }
-            }
         }
     }
 
