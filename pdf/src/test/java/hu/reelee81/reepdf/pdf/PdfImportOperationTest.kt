@@ -1,11 +1,9 @@
 package hu.reelee81.reepdf.pdf
 
 import com.itextpdf.kernel.geom.PageSize
-import com.itextpdf.kernel.pdf.EncryptionConstants
 import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfReader
 import com.itextpdf.kernel.pdf.PdfWriter
-import com.itextpdf.kernel.pdf.WriterProperties
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.PageArrays
@@ -172,7 +170,7 @@ class PdfImportOperationTest {
     @Test
     fun aPasswordProtectedPdfIsAppendedWithItsPassword() {
         writeMarked(source(), 1, firstWidth = 200f)
-        val locked = writeLocked(File(dir, "1_locked.pdf"))
+        val locked = TestPdfs.locked(File(dir, "1_locked.pdf"))
 
         runBlocking {
             operation(listOf(PdfImportOperation.Source(locked, "secret".toByteArray(), null))).execute {}
@@ -303,7 +301,7 @@ class PdfImportOperationTest {
     @Test
     fun theProbeTellsPlainLockedAndBrokenFilesApart() {
         val plain = writeMarked(File(dir, "plain.pdf"), 1, firstWidth = 300f)
-        val locked = writeLocked(File(dir, "locked.pdf"))
+        val locked = TestPdfs.locked(File(dir, "locked.pdf"))
         val broken = File(dir, "broken.pdf").apply { writeText("not a pdf") }
         val accepts = { _: File, _: ByteArray? -> false }
 
@@ -360,20 +358,6 @@ class PdfImportOperationTest {
                 val page = pdf.addNewPage(PageSize(firstWidth + index, 300f))
                 PdfCanvas(page).rectangle(10.0, 10.0, 100.0, 100.0).fill().release()
             }
-        }
-        return file
-    }
-
-    private fun writeLocked(file: File): File {
-        val properties = WriterProperties().setStandardEncryption(
-            "secret".toByteArray(),
-            "owner".toByteArray(),
-            EncryptionConstants.ALLOW_PRINTING,
-            EncryptionConstants.STANDARD_ENCRYPTION_128
-        )
-        PdfDocument(PdfWriter(file.absolutePath, properties)).use { pdf ->
-            val page = pdf.addNewPage(PageSize(300f, 300f))
-            PdfCanvas(page).rectangle(10.0, 10.0, 100.0, 100.0).fill().release()
         }
         return file
     }

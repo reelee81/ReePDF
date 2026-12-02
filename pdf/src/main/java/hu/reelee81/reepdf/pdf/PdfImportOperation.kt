@@ -1,7 +1,6 @@
 package hu.reelee81.reepdf.pdf
 
 import com.itextpdf.kernel.exceptions.BadPasswordException
-import com.itextpdf.kernel.pdf.PdfDocument
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PageGroups
@@ -214,7 +213,7 @@ class PdfImportOperation(
             ensureActive = ensureActive,
             isUsable = { revision ->
                 try {
-                    PdfDocument(PdfIo.reader(revision.absolutePath, source.password)).use { it.numberOfPages > 0 }
+                    PdfIo.document(revision.absolutePath, source.password).use { it.numberOfPages > 0 }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -235,7 +234,7 @@ class PdfImportOperation(
         ownRotations: MutableList<OwnRotations>
     ) {
         val source = if (PdfSourceParts.exists(files.sourceDir)) PdfSourceParts.open(files.sourceDir) else PdfSourceParts.empty(files.sourceDir)
-        val pages = srcPdfs.map { file -> PdfDocument(PdfIo.reader(file.absolutePath, password)).use { it.numberOfPages } }
+        val pages = srcPdfs.map { file -> PdfIo.document(file.absolutePath, password).use { it.numberOfPages } }
         val pieces = pages.mapIndexedNotNull { index, count -> if (count > 0) SourcePartPlan.Piece.Incoming(index, 0, count - 1) else null }
         val plan = SourcePartPlan.append(source.layout, pieces)
         val per = (input.config.rows * input.config.cols).coerceAtLeast(1)
@@ -283,7 +282,7 @@ class PdfImportOperation(
             password: ByteArray?,
             rejectsPassword: (File, ByteArray?) -> Boolean = PdfMuPdfRepair::rejectsPassword
         ): Probe = try {
-            val (encrypted, pageCount) = PdfDocument(PdfIo.reader(file.absolutePath, password)).use {
+            val (encrypted, pageCount) = PdfIo.document(file.absolutePath, password).use {
                 it.reader.isEncrypted to it.numberOfPages
             }
             Probe(canOpen = !encrypted || !rejectsPassword(file, password), noPages = pageCount == 0, failure = null, pages = pageCount)

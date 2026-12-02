@@ -52,7 +52,7 @@ object PdfMarkSave {
         if (edits.isEmpty() && added.isEmpty()) return false
         val progress = progressStage((edits.size + added.size).toLong())
         val editedFonts = HashMap<Int, Set<String>>()
-        PdfDocument(PdfReader(input), PdfIo.workFileWriter(output.absolutePath), StampingProperties().useAppendMode()).use { pdf ->
+        PdfIo.document(PdfReader(input), StampingProperties().useAppendMode()) { PdfIo.workFileWriter(output.absolutePath) }.use { pdf ->
             for ((number, edit) in edits) {
                 ensureActive()
                 val stream = pdf.getPdfObject(number) as? PdfStream
@@ -247,14 +247,14 @@ object PdfMarkSave {
         progressStage: (Long) -> PdfProgress,
         ensureActive: () -> Unit
     ): Blanked {
-        val total = PdfDocument(PdfReader(input).setMemorySavingMode(true)).use { it.numberOfPages }
+        val total = PdfIo.document(PdfReader(input).setMemorySavingMode(true)).use { it.numberOfPages }
         val wanted = pages?.filter { it in 0 until total }?.sorted() ?: (0 until total).toList()
         val progress = progressStage(wanted.size.toLong())
         val found = LinkedHashSet<Int>()
         val withFonts = LinkedHashSet<Int>()
         for (chunk in wanted.chunked(batchSize.coerceAtLeast(1))) {
             ensureActive()
-            PdfDocument(PdfReader(input).setMemorySavingMode(true)).use { pdf ->
+            PdfIo.document(PdfReader(input).setMemorySavingMode(true)).use { pdf ->
                 for (pageIndex in chunk) {
                     val page = pdf.getPage(pageIndex + 1)
                     for (stream in PdfEditProjection.editStreams(page)) {

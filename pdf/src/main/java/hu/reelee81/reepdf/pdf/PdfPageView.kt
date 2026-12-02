@@ -1,7 +1,6 @@
 package hu.reelee81.reepdf.pdf
 
 import com.itextpdf.kernel.geom.Rectangle
-import com.itextpdf.kernel.pdf.PdfDocument
 import java.io.File
 
 class PdfPageView(val left: Float, val bottom: Float, val right: Float, val top: Float, quarterTurns: Int) {
@@ -56,7 +55,7 @@ class PdfPageView(val left: Float, val bottom: Float, val right: Float, val top:
         fun of(box: Rectangle, quarterTurns: Int) = PdfPageView(box.left, box.bottom, box.right, box.top, quarterTurns)
 
         fun read(file: File, pageIndex: Int, quarterTurns: Int): PdfPageView =
-            PdfDocument(PdfIo.reader(file.absolutePath)).use { pdf ->
+            PdfIo.document(file.absolutePath).use { pdf ->
                 require(pageIndex in 0 until pdf.numberOfPages) { "Page ${pageIndex + 1} is outside 1..${pdf.numberOfPages}" }
                 of(PdfCopySupport.visibleBox(pdf.getPage(pageIndex + 1)), quarterTurns)
             }

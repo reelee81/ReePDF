@@ -195,11 +195,11 @@ object PdfNupBuilder {
                 destDoc.setFlushUnusedObjects(true)
 
                 for (pf in partFiles) {
-                    val total = PdfDocument(PdfIo.reader(pf.absolutePath)).use { it.numberOfPages }
+                    val total = PdfIo.document(pf.absolutePath).use { it.numberOfPages }
 
                     var from = 1
                     while (from <= total) {
-                        val to = PdfDocument(PdfIo.reader(pf.absolutePath)).use { partDoc ->
+                        val to = PdfIo.document(pf.absolutePath).use { partDoc ->
                             val end = PdfPageCost.batchEnd(partDoc, from, total, batchSize, budget)
                             partDoc.copyPagesTo(from, end, destDoc)
                             runCatching { PdfCopySupport.flushCopiedObjects(destDoc, partDoc) }

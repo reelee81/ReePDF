@@ -55,7 +55,7 @@ class PdfSourceParts private constructor(val dir: File, private val files: List<
         }
 
         private fun document(part: Int): PdfDocument =
-            opened.getOrPut(part) { PdfDocument(PdfIo.reader(files[part].absolutePath)) }
+            opened.getOrPut(part) { PdfIo.document(files[part].absolutePath) }
 
         override fun close() {
             for (document in opened.values) runCatching { document.close() }
@@ -79,7 +79,7 @@ class PdfSourceParts private constructor(val dir: File, private val files: List<
             var from = localFirst + 1
             val to1 = localLast + 1
             while (from <= to1) {
-                val to = PdfDocument(openPart(files[part])).use { src ->
+                val to = PdfIo.document(openPart(files[part])).use { src ->
                     val end = PdfPageCost.batchEnd(src, from, to1, batch, budget)
                     if (onCopied == null) {
                         src.copyPagesTo(from, end, dest)
@@ -174,7 +174,7 @@ class PdfSourceParts private constructor(val dir: File, private val files: List<
                     is SourcePartPlan.Piece.Incoming -> copyIncoming(inputs, piece, dest, batchSize, progress, budget)
                     is SourcePartPlan.Piece.Replacement -> {
                         val file = checkNotNull(inputs.replacements[piece.key]) { "No replacement for ${piece.key}" }
-                        PdfDocument(PdfIo.reader(file.absolutePath)).use { repl ->
+                        PdfIo.document(file.absolutePath).use { repl ->
                             repl.copyPagesTo(1, 1, dest)
                             runCatching { PdfCopySupport.flushCopiedObjects(dest, repl) }
                         }
@@ -205,7 +205,7 @@ class PdfSourceParts private constructor(val dir: File, private val files: List<
         var from = piece.first + 1
         val to1 = piece.last + 1
         while (from <= to1) {
-            val to = PdfDocument(PdfIo.reader(input.file.absolutePath, input.password)).use { src ->
+            val to = PdfIo.document(input.file.absolutePath, input.password).use { src ->
                 val end = PdfPageCost.batchEnd(src, from, to1, batch, budget)
                 val copier = PdfVisibleAppearanceCopier(copierDir, input.onMissingAppearance, inputs.generateAppearances)
                 if (PdfOptionalContentFilter.of(src) != null) {
@@ -242,7 +242,7 @@ class PdfSourceParts private constructor(val dir: File, private val files: List<
 
         fun open(dir: File): PdfSourceParts {
             val files = partFiles(dir)
-            val counts = files.map { file -> PdfDocument(PdfIo.reader(file.absolutePath)).use { it.numberOfPages } }
+            val counts = files.map { file -> PdfIo.document(file.absolutePath).use { it.numberOfPages } }
             return PdfSourceParts(dir, files, SourcePartLayout(counts))
         }
 

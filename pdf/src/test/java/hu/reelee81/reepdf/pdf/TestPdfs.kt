@@ -1,7 +1,12 @@
 package hu.reelee81.reepdf.pdf
 
+import com.itextpdf.kernel.geom.PageSize
+import com.itextpdf.kernel.pdf.EncryptionConstants
 import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfReader
+import com.itextpdf.kernel.pdf.PdfWriter
+import com.itextpdf.kernel.pdf.WriterProperties
+import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -24,6 +29,20 @@ internal object TestPdfs {
     }
 
     fun outputFolder(name: String): File = File(output, name).apply { mkdirs() }
+
+    fun locked(file: File): File {
+        val properties = WriterProperties().setStandardEncryption(
+            "secret".toByteArray(),
+            "owner".toByteArray(),
+            EncryptionConstants.ALLOW_PRINTING,
+            EncryptionConstants.STANDARD_ENCRYPTION_128
+        )
+        PdfDocument(PdfWriter(file.absolutePath, properties)).use { pdf ->
+            val page = pdf.addNewPage(PageSize(300f, 300f))
+            PdfCanvas(page).rectangle(10.0, 10.0, 100.0, 100.0).fill().release()
+        }
+        return file
+    }
 
     fun assertWorkFile(file: File) {
         val (crossReferenceStream, packedObjects) = layoutOf(file)

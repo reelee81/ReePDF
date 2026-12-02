@@ -119,12 +119,12 @@ class PdfOutputOperation(
                 dest.setFlushUnusedObjects(true)
 
                 val batch = input.batchSize
-                val total = PdfDocument(PdfIo.reader(files.nup.absolutePath)).use { it.numberOfPages }
+                val total = PdfIo.document(files.nup.absolutePath).use { it.numberOfPages }
                 val progress = stage(total.toLong())
                 var from = 1
                 while (from <= total) {
                     ensureActive()
-                    val to = PdfDocument(PdfIo.reader(files.nup.absolutePath)).use { src ->
+                    val to = PdfIo.document(files.nup.absolutePath).use { src ->
                         val end = PdfPageCost.batchEnd(src, from, total, batch, input.budget)
                         src.copyPagesTo(from, end, dest)
                         runCatching { PdfCopySupport.flushCopiedObjects(dest, src) }

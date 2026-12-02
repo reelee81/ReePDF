@@ -1,7 +1,6 @@
 package hu.reelee81.reepdf.pdf
 
 import com.itextpdf.kernel.geom.PageSize
-import com.itextpdf.kernel.pdf.PdfDocument
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.PageSizes
 import kotlin.math.max
@@ -59,7 +58,7 @@ object PdfPageSizes {
 
             for ((part, first, last) in source.layout.runs(startPage, lastPageToRead - 1)) {
                 val partStart = source.layout.start(part)
-                val pdfDoc = PdfDocument(PdfIo.reader(source.file(part).absolutePath))
+                val pdfDoc = PdfIo.document(source.file(part).absolutePath)
                 try {
                     for (local in first..last) {
                         val pageZeroBased = partStart + local

@@ -8,7 +8,7 @@ object PdfPageExtract {
     fun write(source: File, pageNumber: Int, out: File) {
         if (out.exists()) out.delete()
 
-        PdfDocument(PdfIo.reader(source.absolutePath)).use { src ->
+        PdfIo.document(source.absolutePath).use { src ->
             PdfDocument(PdfWriter(out.absolutePath, PdfIo.writerProperties())).use { dest ->
                 dest.setFlushUnusedObjects(true)
                 src.copyPagesTo(pageNumber, pageNumber, dest)

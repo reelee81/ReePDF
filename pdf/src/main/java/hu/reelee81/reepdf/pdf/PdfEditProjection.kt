@@ -193,14 +193,14 @@ object PdfEditProjection {
         val bySource = HashMap<Int, MutableList<Edit>>()
         val removals = HashSet<Int>()
         val replacements = HashMap<Int, ByteArray>()
-        val nupPages = PdfDocument(PdfReader(editedNup).setMemorySavingMode(true)).use { it.numberOfPages }
+        val nupPages = PdfIo.document(PdfReader(editedNup).setMemorySavingMode(true)).use { it.numberOfPages }
         val batch = batchSize.coerceAtLeast(1)
         val scanBatch = batch * SCAN_BATCH_FACTOR
         var from = 1
         while (from <= nupPages) {
             ensureActive()
             val to = min(from + scanBatch - 1, nupPages)
-            PdfDocument(PdfReader(editedNup).setMemorySavingMode(true)).use { pdf ->
+            PdfIo.document(PdfReader(editedNup).setMemorySavingMode(true)).use { pdf ->
                 for (number in from..to) {
                     val page = pdf.getPage(number)
                     val base = pageBase(page)
@@ -274,7 +274,7 @@ object PdfEditProjection {
             }
             val affected = (first..last).filter { bySource.containsKey(it) }
             if (affected.isNotEmpty()) {
-                PdfDocument(PdfReader(editedNup).setMemorySavingMode(true)).use { nup ->
+                PdfIo.document(PdfReader(editedNup).setMemorySavingMode(true)).use { nup ->
                     for (page in affected) {
                         val target = destination.getPage(firstNumber + page - first)
                         for (edit in bySource.getValue(page)) {

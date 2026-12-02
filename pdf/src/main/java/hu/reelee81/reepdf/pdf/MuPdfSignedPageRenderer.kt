@@ -8,7 +8,6 @@ import com.artifex.mupdf.fitz.Matrix
 import com.artifex.mupdf.fitz.Page
 import com.artifex.mupdf.fitz.Pixmap
 import com.artifex.mupdf.fitz.Rect
-import com.itextpdf.kernel.pdf.PdfDocument
 import hu.reelee81.reepdf.core.SignatureGeometry
 import hu.reelee81.reepdf.core.SignedPageEffects
 import java.io.File
@@ -17,7 +16,7 @@ class MuPdfSignedPageRenderer(
     private val warn: (message: String, error: Throwable) -> Unit = { _, _ -> }
 ) : SignedPageRenderer {
     override fun open(layout: File): SignedPageRenderer.Pages {
-        val count = PdfDocument(PdfIo.reader(layout.absolutePath)).use { it.numberOfPages }
+        val count = PdfIo.document(layout.absolutePath).use { it.numberOfPages }
         return Pages(layout, count)
     }
 

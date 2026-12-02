@@ -6,7 +6,9 @@ import com.itextpdf.kernel.pdf.PdfObject
 import com.itextpdf.kernel.pdf.PdfReader
 import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.ReaderProperties
+import com.itextpdf.kernel.pdf.StampingProperties
 import com.itextpdf.kernel.pdf.WriterProperties
+import java.io.Closeable
 
 object PdfIo {
     fun writerProperties(): WriterProperties =
@@ -46,6 +48,28 @@ object PdfIo {
             isCloseStream = true
             setUnethicalReading(true)
         }
+
+    fun document(path: String, password: ByteArray? = null): PdfDocument = document(reader(path, password))
+
+    fun document(reader: PdfReader): PdfDocument = closedOnFailure(reader) { PdfDocument(reader) }
+
+    fun document(reader: PdfReader, properties: StampingProperties, writer: () -> PdfWriter): PdfDocument {
+        val output = closedOnFailure(reader) { writer() }
+        return closedOnFailure(reader, output) { PdfDocument(reader, output, properties) }
+    }
+
+    private inline fun <T> closedOnFailure(vararg parts: Closeable, open: () -> T): T = try {
+        open()
+    } catch (e: Throwable) {
+        for (part in parts) {
+            try {
+                part.close()
+            } catch (closing: Throwable) {
+                e.addSuppressed(closing)
+            }
+        }
+        throw e
+    }
 
     private class DirectObjectWriter(path: String, properties: WriterProperties) : PdfWriter(path, properties) {
         override fun flushObject(pdfObject: PdfObject, canBeInObjStm: Boolean) = super.flushObject(pdfObject, false)

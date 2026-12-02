@@ -50,6 +50,7 @@ class ProbeCommands(private val screen: MainActivity) {
             "rowEdit" -> rowEdit(first)
             "saveXml" -> file(first, screen::writeSettingsXml)
             "loadXml" -> file(first, screen::readSettingsXml)
+            in ProbeDialogs.COMMANDS -> ProbeDialogs(screen).run(intent)
             else -> "error=command"
         }
     }
@@ -75,7 +76,7 @@ class ProbeCommands(private val screen: MainActivity) {
             else -> "-"
         }
         val cancel = if (progress) screen.findViewById<View>(R.id.progress_bar_cancel)?.let { flag(it.isEnabled) } ?: "-" else "-"
-        val dialogs = DIALOGS.filter { (_, id) -> shown(id) }.joinToString(",") { (name, _) -> name }.ifEmpty { "none" }
+        val dialogs = ProbeDialogs.DIALOGS.filter { (_, id) -> shown(id) }.joinToString(",") { (name, _) -> name }.ifEmpty { "none" }
         val keepAwake = (screen.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
         val operations = listOf(
             "op=${operationName(operation)}",
@@ -117,7 +118,7 @@ class ProbeCommands(private val screen: MainActivity) {
             "cursor=$cursor",
             "hold=${flag(ProbeHold.held)}",
             "instance=${System.identityHashCode(screen)}"
-        ) + errors + buttons + list + operations + restored()).joinToString("|")
+        ) + errors + buttons + list + operations + restored() + ProbeDialogs(screen).state()).joinToString("|")
     }
 
     private fun restored(): List<String> {
@@ -424,20 +425,20 @@ class ProbeCommands(private val screen: MainActivity) {
             "warningsOk" to R.id.iw_btn_ok,
             "print" to R.id.print_pdf,
             "save" to R.id.save_pdf_file,
-            "send" to R.id.send_pdf
-        )
-
-        val DIALOGS = listOf(
-            "chooser" to R.id.overlay_dialog_signature_chooser,
-            "password" to R.id.overlay_dialog_password,
-            "timestamp" to R.id.overlay_dialog_timestamp,
-            "battery" to R.id.overlay_dialog_battery_optimization,
-            "notifications" to R.id.overlay_dialog_notifications,
-            "about" to R.id.overlay_dialog_about,
-            "position" to R.id.overlay_dialog_position_on_page,
-            "maxCoordinates" to R.id.overlay_dialog_max_coordinates,
-            "importWarnings" to R.id.overlay_dialog_import_warnings,
-            "exitApp" to R.id.overlay_dialog_exit_app
+            "send" to R.id.send_pdf,
+            "time" to R.id.add_time,
+            "tsOk" to R.id.dts_btn_ok,
+            "tsCancel" to R.id.dts_btn_cancel,
+            "coordinatesOk" to R.id.dmc_btn_ok,
+            "batteryOk" to R.id.bo_btn_ok,
+            "batteryCancel" to R.id.bo_btn_cancel,
+            "notifOk" to R.id.nt_btn_ok,
+            "notifCancel" to R.id.nt_btn_cancel,
+            "aboutOk" to R.id.about_btn_ok,
+            "chooserNew" to R.id.sic_new,
+            "chooserRemove" to R.id.sic_remove,
+            "pwOk" to R.id.pwd_ok,
+            "pwCancel" to R.id.pwd_cancel
         )
 
         val BUTTONS = listOf(

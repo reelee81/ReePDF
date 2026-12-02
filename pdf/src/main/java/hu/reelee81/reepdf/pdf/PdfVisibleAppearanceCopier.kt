@@ -167,7 +167,7 @@ class PdfVisibleAppearanceCopier(
                 page.pdfObject.put(PdfName.Annots, copied)
             }
             generateAppearances(input, output)
-            val opened = PdfDocument(PdfReader(output.absolutePath).setMemorySavingMode(true))
+            val opened = PdfIo.document(PdfReader(output.absolutePath).setMemorySavingMode(true))
             document = opened
             val made = opened.getPage(1).pdfObject.getAsArray(PdfName.Annots)
             val byIndex = HashMap<Int, PdfDictionary>()
@@ -280,7 +280,7 @@ class PdfVisibleAppearanceCopier(
                 page.addAnnotation(regenerated)
                 defaults.getAsArray(PdfName.Fields).add(field.pdfObject)
             }
-            PdfDocument(PdfReader(file.absolutePath).setMemorySavingMode(true)).use { scratch ->
+            PdfIo.document(PdfReader(file.absolutePath).setMemorySavingMode(true)).use { scratch ->
                 val widget = scratch.getPage(1).pdfObject.getAsArray(PdfName.Annots).getAsDictionary(0)
                 val normal = widget.getAsDictionary(PdfName.AP)?.get(PdfName.N)
                 val stream = (normal as? PdfStream)

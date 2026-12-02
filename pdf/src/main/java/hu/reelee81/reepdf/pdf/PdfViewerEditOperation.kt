@@ -1,6 +1,5 @@
 package hu.reelee81.reepdf.pdf
 
-import com.itextpdf.kernel.pdf.PdfDocument
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PdfCropRect
@@ -58,7 +57,7 @@ class PdfViewerEditOperation(
 
                     copyEdited(work)
 
-                    val editedPages = PdfDocument(PdfIo.reader(work.absolutePath)).use { it.numberOfPages }
+                    val editedPages = PdfIo.document(work.absolutePath).use { it.numberOfPages }
                     val source = readableSource()
                     val sourcePages = source.total
                     val per = (input.config.rows * input.config.cols).coerceAtLeast(1)
