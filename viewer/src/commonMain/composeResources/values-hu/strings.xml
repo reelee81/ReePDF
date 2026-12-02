@@ -128,6 +128,16 @@
     <string name="about_third_party">Harmadik féltől származó licencek:</string>
     <string name="about_source">Az AGPL előírása szerint az app forráskódja:</string>
     <string name="about_contact">Kapcsolat:</string>
+    <string name="position_on_page">Pozicionálás az oldal(ak)on</string>
+    <string name="position_top_left">Fent balra</string>
+    <string name="position_top_center">Fent középen</string>
+    <string name="position_top_right">Fent jobbra</string>
+    <string name="position_middle_left">Középen balra</string>
+    <string name="position_center">Középen</string>
+    <string name="position_middle_right">Középen jobbra</string>
+    <string name="position_bottom_left">Lent balra</string>
+    <string name="position_bottom_center">Lent középen</string>
+    <string name="position_bottom_right">Lent jobbra</string>
     <plurals name="import_warning_skipped_pages">
         <item quantity="one">%1$s: %2$d oldal nem javítható, kimaradt.</item>
         <item quantity="other">%1$s: %2$d oldal nem javítható, kimaradt.</item>

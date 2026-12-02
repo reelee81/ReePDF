@@ -1,19 +1,30 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -41,6 +52,16 @@ import hu.reelee81.reepdf.viewer.resources.import_warning_skipped_pages
 import hu.reelee81.reepdf.viewer.resources.import_warnings_title
 import hu.reelee81.reepdf.viewer.resources.max_coordinates_x_y_mm
 import hu.reelee81.reepdf.viewer.resources.ok_text
+import hu.reelee81.reepdf.viewer.resources.position_bottom_center
+import hu.reelee81.reepdf.viewer.resources.position_bottom_left
+import hu.reelee81.reepdf.viewer.resources.position_bottom_right
+import hu.reelee81.reepdf.viewer.resources.position_center
+import hu.reelee81.reepdf.viewer.resources.position_middle_left
+import hu.reelee81.reepdf.viewer.resources.position_middle_right
+import hu.reelee81.reepdf.viewer.resources.position_on_page
+import hu.reelee81.reepdf.viewer.resources.position_top_center
+import hu.reelee81.reepdf.viewer.resources.position_top_left
+import hu.reelee81.reepdf.viewer.resources.position_top_right
 import hu.reelee81.reepdf.viewer.resources.signature_image_too_large
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -65,6 +86,7 @@ fun MainDialogLayer(dialogs: MainScreenDialogs, fontFamily: FontFamily, mainPane
                 MainScreenDialog.BatteryOptimization -> BatteryOptimization(dialogs, style)
                 MainScreenDialog.Notifications -> Notifications(dialogs, style)
                 MainScreenDialog.About -> About(dialogs, style)
+                is MainScreenDialog.Position -> Position(dialog, dialogs, style)
             }
         }
     }
@@ -204,6 +226,64 @@ private fun About(dialogs: MainScreenDialogs, style: MainDialogStyle) {
     }
 }
 
+@Composable
+private fun Position(dialog: MainScreenDialog.Position, dialogs: MainScreenDialogs, style: MainDialogStyle) {
+    val names = POSITION_CELLS.map { stringResource(it) }
+    MainDialogFrame(MainDialog.POSITION, dialogs, style) {
+        ViewerDialogTitle(stringResource(Res.string.position_on_page), style.colors, style.fontFamily)
+        Box(
+            Modifier.weight(1f, fill = false)
+                .padding(top = GRID_TOP)
+                .verticalScroll(rememberScrollState())
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(Modifier.size(GRID_SIZE)) {
+                Image(
+                    rememberVectorPainter(ViewerIcons.position(dialog.mark)),
+                    null,
+                    Modifier.matchParentSize(),
+                    colorFilter = ColorFilter.tint(style.colors.icCheckboxFilenameColor.default)
+                )
+                Column(Modifier.matchParentSize()) {
+                    for (row in 0 until GRID_LINES) {
+                        Row(Modifier.weight(1f).fillMaxWidth()) {
+                            for (column in 0 until GRID_LINES) {
+                                val cell = row * GRID_LINES + column + 1
+                                Box(
+                                    Modifier.weight(1f)
+                                        .fillMaxHeight()
+                                        .semantics { contentDescription = names[cell - 1] }
+                                        .clickable(interactionSource = null, indication = null) { dialogs.selectPosition(cell) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        MainButtons(
+            style,
+            ViewerDialogButton(stringResource(Res.string.cancel_text), { dialogs.close(MainDialog.POSITION) }),
+            ViewerDialogButton(stringResource(Res.string.ok_text), dialogs::acceptPosition, dialog.accepted)
+        )
+    }
+}
+
+private val POSITION_CELLS = listOf(
+    Res.string.position_top_left,
+    Res.string.position_top_center,
+    Res.string.position_top_right,
+    Res.string.position_middle_left,
+    Res.string.position_center,
+    Res.string.position_middle_right,
+    Res.string.position_bottom_left,
+    Res.string.position_bottom_center,
+    Res.string.position_bottom_right
+)
+private const val GRID_LINES = 3
+private val GRID_SIZE = 158.dp
+private val GRID_TOP = 16.dp
 private val ABOUT_LINKS = listOf(
     Res.string.about_readme to "https://github.com/reelee81/ReePDF/blob/main/README.md",
     Res.string.about_privacy to "https://github.com/reelee81/ReePDF/blob/main/PRIVACY_POLICY.md",

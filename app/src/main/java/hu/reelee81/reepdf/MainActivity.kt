@@ -68,7 +68,6 @@ import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.ActionMenuView
 import androidx.appcompat.widget.AppCompatCheckBox
 import androidx.appcompat.widget.AppCompatImageButton
-import androidx.appcompat.widget.AppCompatImageView
 import androidx.appcompat.widget.TooltipCompat
 import androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
 import androidx.core.content.ContextCompat
@@ -962,7 +961,7 @@ class MainActivity : AppCompatActivity() {
             nupTempFile().absolutePath,
             deleteListener = { pos -> screen.operations.delete(pos) },
             rotateLeftListener = { pos -> screen.operations.rotate(pos) },
-            positionListener = { pos -> showPositionDialog(listOf(pos), fromMainWindow = false) },
+            positionListener = { pos -> screen.dialogs.openPosition(listOf(pos), fromMainWindow = false) },
             positionIcon = { mark -> positionIcons[mark] },
             cropListener = { pos -> openPageCropper(pos) },
             isLandscape = { screen.fields.landscape },
@@ -1168,7 +1167,7 @@ class MainActivity : AppCompatActivity() {
         MainDialog.SIGNATURE_CHOOSER -> binding.overlayDialogSignatureChooser
         MainDialog.PASSWORD -> binding.overlayDialogPassword
         MainDialog.TIMESTAMP -> binding.overlayDialogTimestamp
-        MainDialog.POSITION -> binding.overlayDialogPositionOnPage
+        MainDialog.POSITION,
         MainDialog.BATTERY_OPTIMIZATION,
         MainDialog.NOTIFICATIONS,
         MainDialog.ABOUT,
@@ -1296,7 +1295,6 @@ class MainActivity : AppCompatActivity() {
             binding.overlayDialogPasswordPanel,
             binding.overlayDialogSignatureChooserPanel,
             binding.overlayDialogTimestampPanel,
-            binding.overlayDialogPositionOnPagePanel,
             binding.overlayProgressDialogPanel,
             binding.overlayProgressDialogUpdateUiPanel
         ).forEach { updateMatchConstraintMaxWidth(it, maxPxOverlay) }
@@ -2723,8 +2721,7 @@ class MainActivity : AppCompatActivity() {
         val positionBtn = findViewById<AppCompatImageButton>(R.id.position_select)
         if (positionBtn.getTag(R.id.position_select) != true) {
             positionBtn.setOnClickListener {
-                val selectedIdx = screen.list.selectedSlots()
-                if (selectedIdx.isNotEmpty()) showPositionDialog(selectedIdx, fromMainWindow = true)
+                screen.dialogs.openPosition(screen.list.selectedSlots(), fromMainWindow = true)
             }
             positionBtn.setTag(R.id.position_select, true)
         }
@@ -3763,59 +3760,6 @@ class MainActivity : AppCompatActivity() {
         R.drawable.ic_position_09_24,
         R.drawable.ic_position_10_24
     )
-
-    private fun showPositionDialog(slots: List<Int>, fromMainWindow: Boolean) {
-        if (slots.isEmpty()) return
-
-        val overlay = binding.overlayDialogPositionOnPage
-        val panel = binding.overlayDialogPositionOnPagePanel
-
-        panel.removeAllViews()
-        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_position_on_page, panel, false)
-        panel.addView(dialogView)
-
-        overlay.visibility = View.VISIBLE
-
-        fun close() {
-            overlay.visibility = View.GONE
-            overlay.setOnClickListener(null)
-        }
-
-        overlay.setOnClickListener { close() }
-        panel.setOnClickListener {
-        }
-
-        val current = screen.list.currentPosition(slots)
-        var selected = current
-        val grid = dialogView.findViewById<AppCompatImageView>(R.id.ponp_grid)
-        val btnOk = dialogView.findViewById<Button>(R.id.ponp_btn_ok)
-        val btnCancel = dialogView.findViewById<Button>(R.id.ponp_btn_cancel)
-
-        fun render() {
-            grid.setImageResource(selected?.let { positionIcons[it] } ?: R.drawable.ic_position_00_24)
-            btnOk.isEnabled = MainPages.positionAccepted(selected, current)
-        }
-
-        intArrayOf(
-            R.id.ponp_cell_1, R.id.ponp_cell_2, R.id.ponp_cell_3,
-            R.id.ponp_cell_4, R.id.ponp_cell_5, R.id.ponp_cell_6,
-            R.id.ponp_cell_7, R.id.ponp_cell_8, R.id.ponp_cell_9
-        ).forEachIndexed { index, id ->
-            dialogView.findViewById<View>(id).setOnClickListener {
-                selected = index + 1
-                render()
-            }
-        }
-        render()
-
-        btnCancel.setOnClickListener { close() }
-
-        btnOk.setOnClickListener {
-            val target = selected ?: return@setOnClickListener
-            close()
-            screen.operations.position(slots, target, fromMainWindow)
-        }
-    }
 
     private fun openPageCropper(slot: Int) {
         if (pageCropperOpen) return

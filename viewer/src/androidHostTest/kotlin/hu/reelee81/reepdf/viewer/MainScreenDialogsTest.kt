@@ -8,7 +8,15 @@ import org.junit.Test
 
 class MainScreenDialogsTest {
     private val calls = mutableListOf<String>()
-    private val dialogs = MainScreenDialogs(FakeDialogShell(calls))
+    private var current: Int? = 5
+    private val dialogs = MainScreenDialogs(
+        FakeDialogShell(calls),
+        { slots ->
+            calls += "current $slots"
+            current
+        },
+        { slots, position, fromMainWindow -> calls += "position $slots $position $fromMainWindow" }
+    )
 
     @Test
     fun theLastOpenedDialogIsOnTop() {
@@ -116,6 +124,112 @@ class MainScreenDialogsTest {
         assertCalls("layer true", "link https://example.com/b", "email two@example.com")
         assertFalse(dialogs.isOpen(MainDialog.EXIT_APP))
         assertEquals("3.35", dialogs.version)
+    }
+
+    @Test
+    fun thePositionDialogOpensOnTheCurrentPositionWithOkDisabled() {
+        dialogs.openPosition(listOf(2, 0), fromMainWindow = false)
+        assertShown(listOf(MainDialog.POSITION))
+        assertPosition(slots = listOf(2, 0), fromMainWindow = false, mark = 5, accepted = false)
+        assertCalls("current [2, 0]", "layer true")
+    }
+
+    @Test
+    fun mixedPositionsOpenOnTheEmptyGridWithOkDisabled() {
+        current = null
+        dialogs.openPosition(listOf(1, 3), fromMainWindow = true)
+        assertPosition(slots = listOf(1, 3), fromMainWindow = true, mark = 0, accepted = false)
+    }
+
+    @Test
+    fun onlyAnotherCellEnablesOk() {
+        dialogs.openPosition(listOf(0), fromMainWindow = false)
+        dialogs.selectPosition(9)
+        assertPosition(slots = listOf(0), fromMainWindow = false, mark = 9, accepted = true)
+        dialogs.selectPosition(5)
+        assertPosition(slots = listOf(0), fromMainWindow = false, mark = 5, accepted = false)
+        dialogs.selectPosition(1)
+        assertPosition(slots = listOf(0), fromMainWindow = false, mark = 1, accepted = true)
+    }
+
+    @Test
+    fun everyCellEnablesOkForMixedPositions() {
+        current = null
+        dialogs.openPosition(listOf(0, 1), fromMainWindow = true)
+        dialogs.selectPosition(5)
+        assertPosition(slots = listOf(0, 1), fromMainWindow = true, mark = 5, accepted = true)
+    }
+
+    @Test
+    fun okClosesTheDialogBeforeThePositionStarts() {
+        dialogs.openPosition(listOf(1, 3), fromMainWindow = true)
+        dialogs.selectPosition(7)
+        dialogs.acceptPosition()
+        dialogs.openPosition(listOf(2), fromMainWindow = false)
+        dialogs.selectPosition(3)
+        dialogs.acceptPosition()
+        assertShown(emptyList())
+        assertCalls(
+            "current [1, 3]", "layer true", "layer false", "position [1, 3] 7 true",
+            "current [2]", "layer true", "layer false", "position [2] 3 false"
+        )
+    }
+
+    @Test
+    fun okWithoutAnotherPositionStartsNothing() {
+        dialogs.openPosition(listOf(0), fromMainWindow = false)
+        dialogs.acceptPosition()
+        dialogs.selectPosition(5)
+        dialogs.acceptPosition()
+        assertShown(listOf(MainDialog.POSITION))
+        assertCalls("current [0]", "layer true")
+    }
+
+    @Test
+    fun cancelClosesThePositionDialogWithoutAnOperation() {
+        dialogs.openPosition(listOf(0), fromMainWindow = false)
+        dialogs.selectPosition(9)
+        dialogs.close(MainDialog.POSITION)
+        dialogs.acceptPosition()
+        assertShown(emptyList())
+        assertCalls("current [0]", "layer true", "layer false")
+    }
+
+    @Test
+    fun withoutSlotsThePositionDialogDoesNotOpen() {
+        dialogs.openPosition(emptyList(), fromMainWindow = true)
+        dialogs.selectPosition(9)
+        dialogs.acceptPosition()
+        assertShown(emptyList())
+        assertCalls()
+    }
+
+    @Test
+    fun theCurrentPositionIsReadOnlyWhenTheDialogOpens() {
+        dialogs.openPosition(listOf(0), fromMainWindow = false)
+        current = 9
+        dialogs.selectPosition(9)
+        assertPosition(slots = listOf(0), fromMainWindow = false, mark = 9, accepted = true)
+        dialogs.selectPosition(5)
+        assertPosition(slots = listOf(0), fromMainWindow = false, mark = 5, accepted = false)
+    }
+
+    @Test
+    fun reopeningThePositionDialogStartsFromTheNewCurrentPosition() {
+        dialogs.openPosition(listOf(0), fromMainWindow = false)
+        dialogs.selectPosition(9)
+        current = 2
+        dialogs.openPosition(listOf(1), fromMainWindow = true)
+        assertShown(listOf(MainDialog.POSITION))
+        assertPosition(slots = listOf(1), fromMainWindow = true, mark = 2, accepted = false)
+    }
+
+    private fun assertPosition(slots: List<Int>, fromMainWindow: Boolean, mark: Int, accepted: Boolean) {
+        val position = dialogs.shown.last() as MainScreenDialog.Position
+        assertEquals(
+            listOf(slots, fromMainWindow, mark, accepted),
+            listOf(position.slots, position.fromMainWindow, position.mark, position.accepted)
+        )
     }
 
     private fun assertShown(expected: List<MainDialog>) {

@@ -145,13 +145,4 @@
     <string name="selection_select_all">Mind kijelöl</string>
     <string name="crop_title">Szabad vágás</string>
     <string name="signature_position">Aláírás pozíciója</string>
-    <string name="position_top_left">Fent balra</string>
-    <string name="position_top_center">Fent középen</string>
-    <string name="position_top_right">Fent jobbra</string>
-    <string name="position_middle_left">Középen balra</string>
-    <string name="position_center">Középen</string>
-    <string name="position_middle_right">Középen jobbra</string>
-    <string name="position_bottom_left">Lent balra</string>
-    <string name="position_bottom_center">Lent középen</string>
-    <string name="position_bottom_right">Lent jobbra</string>
 </resources>

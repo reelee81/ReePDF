@@ -178,7 +178,16 @@ class ViewerStringsTest {
             "about_license",
             "about_third_party",
             "about_source",
-            "about_contact"
+            "about_contact",
+            "position_top_left",
+            "position_top_center",
+            "position_top_right",
+            "position_middle_left",
+            "position_center",
+            "position_middle_right",
+            "position_bottom_left",
+            "position_bottom_center",
+            "position_bottom_right"
         )
         val VIEWER_PLURALS = setOf("import_warning_skipped_pages")
     }

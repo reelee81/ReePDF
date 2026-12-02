@@ -10,25 +10,33 @@ import org.w3c.dom.Element
 
 class ViewerIconsTest {
     @Test
-    fun arrowBackMatchesTheAppIcon() = assertMatchesApp("ic_arrow_back_24", ViewerIcons.ARROW_BACK_PATH)
+    fun arrowBackMatchesTheAppIcon() = assertMatchesApp("ic_arrow_back_24", ViewerIcons.ARROW_BACK_PATH, ViewerIcons.VIEWPORT)
 
     @Test
-    fun editMatchesTheAppIcon() = assertMatchesApp("ic_edit_24", ViewerIcons.EDIT_PATH)
+    fun editMatchesTheAppIcon() = assertMatchesApp("ic_edit_24", ViewerIcons.EDIT_PATH, ViewerIcons.VIEWPORT)
 
     @Test
-    fun visibilityOffMatchesTheAppIcon() = assertMatchesApp("ic_visibility_off_24", ViewerIcons.VISIBILITY_OFF_PATH)
+    fun visibilityOffMatchesTheAppIcon() = assertMatchesApp("ic_visibility_off_24", ViewerIcons.VISIBILITY_OFF_PATH, ViewerIcons.VIEWPORT)
 
     @Test
-    fun visibilityOnMatchesTheAppIcon() = assertMatchesApp("ic_visibility_on_24", ViewerIcons.VISIBILITY_ON_PATH)
+    fun visibilityOnMatchesTheAppIcon() = assertMatchesApp("ic_visibility_on_24", ViewerIcons.VISIBILITY_ON_PATH, ViewerIcons.VIEWPORT)
 
     @Test
-    fun checkOnMatchesTheAppIcon() = assertMatchesApp("ic_check_on_24", ViewerIcons.CHECK_ON_PATH)
+    fun checkOnMatchesTheAppIcon() = assertMatchesApp("ic_check_on_24", ViewerIcons.CHECK_ON_PATH, ViewerIcons.VIEWPORT)
 
     @Test
-    fun checkOffMatchesTheAppIcon() = assertMatchesApp("ic_check_off_24", ViewerIcons.CHECK_OFF_PATH)
+    fun checkOffMatchesTheAppIcon() = assertMatchesApp("ic_check_off_24", ViewerIcons.CHECK_OFF_PATH, ViewerIcons.VIEWPORT)
 
     @Test
-    fun addMatchesTheAppIcon() = assertMatchesApp("ic_add_24", ViewerIcons.ADD_PATH)
+    fun addMatchesTheAppIcon() = assertMatchesApp("ic_add_24", ViewerIcons.ADD_PATH, ViewerIcons.VIEWPORT)
+
+    @Test
+    fun positionsMatchTheAppIcons() {
+        assertEquals(11, ViewerIcons.POSITION_PATHS.size)
+        ViewerIcons.POSITION_PATHS.forEachIndexed { mark, path ->
+            assertMatchesApp("ic_position_%02d_24".format(mark), path, ViewerIcons.POSITION_VIEWPORT)
+        }
+    }
 
     @Test
     fun checkMatchesItsDesign() = assertMatchesDesign("ic_check_24", ViewerIcons.CHECK_PATH, ViewerIcons.STEP_VIEWPORT)
@@ -135,14 +143,14 @@ class ViewerIconsTest {
             ViewerIcons.ADD_PATH,
             ViewerIcons.CHECK_PATH,
             ViewerIcons.REMOVE_PATH
-        )
+        ) + ViewerIcons.POSITION_PATHS
         for (path in paths) {
             assertTrue(addPathNodes(path).isNotEmpty())
         }
     }
 
-    private fun assertMatchesApp(name: String, path: String) =
-        assertMatches(File("../app/src/main/res/drawable/$name.xml"), path, ViewerIcons.VIEWPORT)
+    private fun assertMatchesApp(name: String, path: String, viewport: Float) =
+        assertMatches(File("../app/src/main/res/drawable/$name.xml"), path, viewport)
 
     private fun assertMatchesDesign(name: String, path: String, viewport: Float) =
         assertMatches(File("src/androidHostTest/resources/icons/$name.xml"), path, viewport)

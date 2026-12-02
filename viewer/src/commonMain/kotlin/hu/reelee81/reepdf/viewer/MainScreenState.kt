@@ -68,7 +68,7 @@ class MainScreenState(
 
     val startup: MainScreenStartup = MainScreenStartup(scope, runner, startupShell, work, shell, this)
 
-    val dialogs: MainScreenDialogs = MainScreenDialogs(dialogShell)
+    val dialogs: MainScreenDialogs = MainScreenDialogs(dialogShell, list::currentPosition, operations::position)
 
     val isBusy: Boolean
         get() = fields.isProfileBusy || list.dragging

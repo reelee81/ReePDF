@@ -131,10 +131,19 @@ class ProbeDialogs(private val screen: MainActivity) {
     fun openNames(): String = DIALOGS.filter { (_, kind) -> isOpen(kind) }.joinToString(",") { (name, _) -> name }.ifEmpty { "none" }
 
     fun tap(name: String?): String? {
-        val (kind, action) = TAPS[name] ?: return null
-        if (!dialogs().isOpen(kind)) return "error=disabled"
-        action(dialogs())
+        val tap = TAPS[name] ?: return null
+        if (!dialogs().isOpen(tap.kind) || !tap.enabled(dialogs())) return "error=disabled"
+        tap.action(dialogs())
         return "ok=1"
+    }
+
+    fun positionState(): List<String> {
+        val position = position(dialogs())
+        return listOf(
+            "posDialog=${flag(position != null)}",
+            "posGrid=${position?.mark ?: "-"}",
+            "posOk=${position?.let { flag(it.accepted) } ?: "-"}"
+        )
     }
 
     private fun dialogs(): MainScreenDialogs = screen.screen.dialogs
@@ -265,8 +274,7 @@ class ProbeDialogs(private val screen: MainActivity) {
         private val VIEW_OVERLAYS = mapOf(
             MainDialog.SIGNATURE_CHOOSER to R.id.overlay_dialog_signature_chooser,
             MainDialog.PASSWORD to R.id.overlay_dialog_password,
-            MainDialog.TIMESTAMP to R.id.overlay_dialog_timestamp,
-            MainDialog.POSITION to R.id.overlay_dialog_position_on_page
+            MainDialog.TIMESTAMP to R.id.overlay_dialog_timestamp
         )
 
         private val OVERLAYS = VIEW_OVERLAYS.map { (kind, id) -> nameOfKind(kind) to id } + listOf(
@@ -274,17 +282,28 @@ class ProbeDialogs(private val screen: MainActivity) {
             "update" to R.id.overlay_progress_dialog_update_ui
         )
 
-        private val TAPS: Map<String, Pair<MainDialog, (MainScreenDialogs) -> Unit>> = mapOf(
-            "exitCancel" to (MainDialog.EXIT_APP to { it.close(MainDialog.EXIT_APP) }),
-            "exitOk" to (MainDialog.EXIT_APP to MainScreenDialogs::exit),
-            "warningsOk" to (MainDialog.IMPORT_WARNINGS to { it.close(MainDialog.IMPORT_WARNINGS) }),
-            "coordinatesOk" to (MainDialog.MAX_COORDINATES to { it.close(MainDialog.MAX_COORDINATES) }),
-            "batteryOk" to (MainDialog.BATTERY_OPTIMIZATION to MainScreenDialogs::openBatterySettings),
-            "batteryCancel" to (MainDialog.BATTERY_OPTIMIZATION to { it.close(MainDialog.BATTERY_OPTIMIZATION) }),
-            "notifOk" to (MainDialog.NOTIFICATIONS to MainScreenDialogs::openNotificationSettings),
-            "notifCancel" to (MainDialog.NOTIFICATIONS to { it.close(MainDialog.NOTIFICATIONS) }),
-            "aboutOk" to (MainDialog.ABOUT to { it.close(MainDialog.ABOUT) })
+        private class Tap(
+            val kind: MainDialog,
+            val action: (MainScreenDialogs) -> Unit,
+            val enabled: (MainScreenDialogs) -> Boolean = { true }
         )
+
+        private val TAPS: Map<String, Tap> = mapOf(
+            "exitCancel" to Tap(MainDialog.EXIT_APP, { it.close(MainDialog.EXIT_APP) }),
+            "exitOk" to Tap(MainDialog.EXIT_APP, MainScreenDialogs::exit),
+            "warningsOk" to Tap(MainDialog.IMPORT_WARNINGS, { it.close(MainDialog.IMPORT_WARNINGS) }),
+            "coordinatesOk" to Tap(MainDialog.MAX_COORDINATES, { it.close(MainDialog.MAX_COORDINATES) }),
+            "batteryOk" to Tap(MainDialog.BATTERY_OPTIMIZATION, MainScreenDialogs::openBatterySettings),
+            "batteryCancel" to Tap(MainDialog.BATTERY_OPTIMIZATION, { it.close(MainDialog.BATTERY_OPTIMIZATION) }),
+            "notifOk" to Tap(MainDialog.NOTIFICATIONS, MainScreenDialogs::openNotificationSettings),
+            "notifCancel" to Tap(MainDialog.NOTIFICATIONS, { it.close(MainDialog.NOTIFICATIONS) }),
+            "aboutOk" to Tap(MainDialog.ABOUT, { it.close(MainDialog.ABOUT) }),
+            "posOk" to Tap(MainDialog.POSITION, MainScreenDialogs::acceptPosition) { position(it)?.accepted == true },
+            "posCancel" to Tap(MainDialog.POSITION, { it.close(MainDialog.POSITION) })
+        ) + (1..9).associate { cell -> "posCell$cell" to Tap(MainDialog.POSITION, { it.selectPosition(cell) }) }
+
+        private fun position(dialogs: MainScreenDialogs): MainScreenDialog.Position? =
+            dialogs.shown.filterIsInstance<MainScreenDialog.Position>().lastOrNull()
 
         private fun nameOfKind(kind: MainDialog): String = DIALOGS.first { it.second == kind }.first
 

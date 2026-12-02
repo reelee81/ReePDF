@@ -66,7 +66,6 @@ class ProbeCommands(private val screen: MainActivity) {
         val cursor = (screen.currentFocus as? EditText)?.selectionStart ?: -1
         val errors = FIELDS.map { (name, id) -> "${name}Err=${clean(screen.findViewById<EditText>(id).error)}" }
         val buttons = BUTTONS.map { (name, id) -> "$name=${button(id)}" }
-        val positionDialog = shown(R.id.overlay_dialog_position_on_page)
         val operation = PdfOperations.runner(screen).state.value
         val progress = shown(R.id.overlay_progress_dialog)
         val updating = shown(R.id.overlay_progress_dialog_update_ui)
@@ -91,11 +90,8 @@ class ProbeCommands(private val screen: MainActivity) {
         )
         val list = listOf(
             "allChecked=${checked(R.id.all_select)}",
-            "posIcon=${icon(screen.findViewById(R.id.position_select))}",
-            "posDialog=${flag(positionDialog)}",
-            "posGrid=${if (positionDialog) icon(screen.findViewById(R.id.ponp_grid)) else "-"}",
-            "posOk=${if (positionDialog) flag(screen.findViewById<View>(R.id.ponp_btn_ok).isEnabled) else "-"}"
-        )
+            "posIcon=${icon(screen.findViewById(R.id.position_select))}"
+        ) + ProbeDialogs(screen).positionState()
         return (listOf(
             "main=1",
             "pages=$pages",
@@ -222,7 +218,6 @@ class ProbeCommands(private val screen: MainActivity) {
     private fun iconInfo(target: String?): String {
         val view: ImageView = when (target) {
             "main" -> screen.findViewById(R.id.position_select)
-            "grid" -> screen.findViewById(R.id.ponp_grid) ?: return "error=grid"
             else -> when (val lookup = cellView(target)) {
                 is CellLookup.Found -> lookup.view.findViewById(R.id.btn_position)
                 is CellLookup.Missing -> return lookup.reply
@@ -408,17 +403,6 @@ class ProbeCommands(private val screen: MainActivity) {
             "deleteSelected" to R.id.delete_select,
             "rotateSelected" to R.id.rotate_left_select,
             "positionSelected" to R.id.position_select,
-            "posOk" to R.id.ponp_btn_ok,
-            "posCancel" to R.id.ponp_btn_cancel,
-            "posCell1" to R.id.ponp_cell_1,
-            "posCell2" to R.id.ponp_cell_2,
-            "posCell3" to R.id.ponp_cell_3,
-            "posCell4" to R.id.ponp_cell_4,
-            "posCell5" to R.id.ponp_cell_5,
-            "posCell6" to R.id.ponp_cell_6,
-            "posCell7" to R.id.ponp_cell_7,
-            "posCell8" to R.id.ponp_cell_8,
-            "posCell9" to R.id.ponp_cell_9,
             "progressCancel" to R.id.progress_bar_cancel,
             "chooserOk" to R.id.sic_ok,
             "print" to R.id.print_pdf,

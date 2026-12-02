@@ -2,6 +2,7 @@ package hu.reelee81.reepdf.viewer
 
 import hu.reelee81.reepdf.core.EditorTransfer
 import hu.reelee81.reepdf.core.FileNameTemplates
+import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainOperations
 import hu.reelee81.reepdf.core.MainPages
@@ -111,6 +112,27 @@ class MainScreenOperationsTest {
             ),
             work.started.map { it.kind }
         )
+    }
+
+    @Test
+    fun thePositionDialogReadsTheListAndStartsThePositionChange() {
+        list.applied(PageArrays(IntArray(4), intArrayOf(5, 5, 1, 5), emptyMap()), 5, fields.layout())
+        val dialogs = state.dialogs
+        dialogs.openPosition(listOf(1, 2), fromMainWindow = false)
+        assertEquals(0, (dialogs.shown.single() as MainScreenDialog.Position).mark)
+        dialogs.close(MainDialog.POSITION)
+        dialogs.openPosition(listOf(0, 1), fromMainWindow = true)
+        assertEquals(5, (dialogs.shown.single() as MainScreenDialog.Position).mark)
+        assertChange(MainChange.Position(listOf(0, 1), 2), MainPages.defaultAfterPosition(true, 2, 5)) {
+            dialogs.selectPosition(2)
+            dialogs.acceptPosition()
+        }
+        assertFalse(dialogs.isOpen(MainDialog.POSITION))
+        dialogs.openPosition(listOf(2), fromMainWindow = false)
+        assertChange(MainChange.Position(listOf(2), 9), MainPages.defaultAfterPosition(false, 9, 5)) {
+            dialogs.selectPosition(9)
+            dialogs.acceptPosition()
+        }
     }
 
     @Test

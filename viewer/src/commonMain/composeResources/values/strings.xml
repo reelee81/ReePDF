@@ -128,6 +128,16 @@
     <string name="about_third_party">Third-party licenses:</string>
     <string name="about_source">App source code (as required by the AGPL):</string>
     <string name="about_contact">Contact:</string>
+    <string name="position_on_page">Position on page(s)</string>
+    <string name="position_top_left">Top left</string>
+    <string name="position_top_center">Top center</string>
+    <string name="position_top_right">Top right</string>
+    <string name="position_middle_left">Middle left</string>
+    <string name="position_center">Center</string>
+    <string name="position_middle_right">Middle right</string>
+    <string name="position_bottom_left">Bottom left</string>
+    <string name="position_bottom_center">Bottom center</string>
+    <string name="position_bottom_right">Bottom right</string>
     <plurals name="import_warning_skipped_pages">
         <item quantity="one">%1$s: %2$d page could not be repaired and was left out.</item>
         <item quantity="other">%1$s: %2$d pages could not be repaired and were left out.</item>
