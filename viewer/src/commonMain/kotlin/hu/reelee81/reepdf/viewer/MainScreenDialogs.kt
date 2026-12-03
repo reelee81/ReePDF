@@ -1,19 +1,35 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainPages
+import kotlinx.coroutines.CompletableDeferred
 
 interface MainDialogShell {
-    val version: String
     fun showLayer(shown: Boolean)
+    fun passwordWindow(shown: Boolean)
     fun exitApp()
     fun openBatterySettings()
     fun openNotificationSettings()
     fun openLink(url: String)
     fun writeEmail(address: String)
+    fun insertIntoName(text: String)
+}
+
+enum class MainPasswordTitle {
+    ENTER,
+    AGAIN
+}
+
+enum class MainPasswordError {
+    WRONG,
+    EMPTY,
+    MISMATCH
 }
 
 class MainImportWarning(val name: String, val skippedPages: Int, val missingContent: Boolean, val earlierRevision: Boolean)
@@ -49,9 +65,60 @@ sealed class MainScreenDialog(val kind: MainDialog) {
         val accepted: Boolean
             get() = MainPages.positionAccepted(selected, current)
     }
+
+    class Timestamp : MainScreenDialog(MainDialog.TIMESTAMP) {
+        var checked: List<Boolean> by mutableStateOf(List(TIME_TOKENS.size) { false })
+            internal set
+
+        val insertion: String
+            get() = TIME_TOKENS.filterIndexed { row, _ -> checked[row] }.joinToString("")
+    }
+
+    class Password internal constructor(
+        val title: MainPasswordTitle,
+        val fileName: String?,
+        error: MainPasswordError?
+    ) : MainScreenDialog(MainDialog.PASSWORD) {
+        internal val input = TextFieldState()
+
+        val length: Int
+            get() = input.text.length
+
+        var error: MainPasswordError? by mutableStateOf(error)
+            internal set
+
+        var visible: Boolean by mutableStateOf(false)
+            internal set
+
+        var shownTitle: String = ""
+            internal set
+
+        var shownHint: String = ""
+            internal set
+
+        var fileLines: Int = 0
+            internal set
+
+        var fileCut: Boolean = false
+            internal set
+
+        var focused: Boolean = false
+            internal set
+
+        internal var autofillCancel: (() -> Unit)? = null
+
+        internal val answer = CompletableDeferred<String?>()
+
+        fun enter(text: String) = input.setTextAndPlaceCursorAtEnd(text)
+    }
+
+    companion object {
+        private val TIME_TOKENS = listOf("[YYYY]", "[YY]", "[MM]", "[DD]", "[hh]", "[mm]", "[ss]")
+    }
 }
 
 class MainScreenDialogs internal constructor(
+    val version: String,
     private val shell: MainDialogShell,
     private val currentPosition: (List<Int>) -> Int?,
     private val startPosition: (List<Int>, Int, Boolean) -> Unit
@@ -59,14 +126,16 @@ class MainScreenDialogs internal constructor(
     var shown: List<MainScreenDialog> by mutableStateOf(emptyList())
         private set
 
-    val version: String
-        get() = shell.version
-
     fun isOpen(kind: MainDialog): Boolean = shown.any { it.kind == kind }
 
     fun open(dialog: MainScreenDialog) {
-        shown = shown.filter { it.kind != dialog.kind } + dialog
+        val replaced = shown.filter { it.kind == dialog.kind }
+        cancelAutofill(replaced)
+        val secured = isOpen(MainDialog.PASSWORD)
+        shown = shown - replaced.toSet() + dialog
+        if (!secured && dialog.kind == MainDialog.PASSWORD) shell.passwordWindow(true)
         shell.showLayer(true)
+        replaced.forEach { ended(it, null) }
     }
 
     fun showImportWarnings(warnings: List<MainImportWarning>) {
@@ -75,9 +144,9 @@ class MainScreenDialogs internal constructor(
     }
 
     fun close(kind: MainDialog) {
-        if (!isOpen(kind)) return
-        shown = shown.filter { it.kind != kind }
-        if (shown.isEmpty()) shell.showLayer(false)
+        val closing = shown.filter { it.kind == kind }
+        if (closing.isEmpty()) return
+        end(closing, null)
     }
 
     fun exit() {
@@ -120,7 +189,86 @@ class MainScreenDialogs internal constructor(
         startPosition(dialog.slots, target, dialog.fromMainWindow)
     }
 
+    fun openTimestamp() = open(MainScreenDialog.Timestamp())
+
+    fun toggleTimestamp(row: Int) {
+        val dialog = timestamp() ?: return
+        if (row !in dialog.checked.indices) return
+        dialog.checked = dialog.checked.mapIndexed { index, checked -> if (index == row) !checked else checked }
+    }
+
+    fun acceptTimestamp() {
+        val insertion = timestamp()?.insertion ?: return
+        if (insertion.isNotEmpty()) shell.insertIntoName(insertion)
+        close(MainDialog.TIMESTAMP)
+    }
+
+    suspend fun askInputPassword(fileName: String, wrong: Boolean): String? =
+        ask(MainScreenDialog.Password(MainPasswordTitle.ENTER, fileName, if (wrong) MainPasswordError.WRONG else null))
+
+    suspend fun askOutputPassword(): String? {
+        var error: MainPasswordError? = null
+        while (true) {
+            val first = ask(MainScreenDialog.Password(MainPasswordTitle.ENTER, null, error)) ?: return null
+            if (first.isEmpty()) {
+                error = MainPasswordError.EMPTY
+                continue
+            }
+            val second = ask(MainScreenDialog.Password(MainPasswordTitle.AGAIN, null, null)) ?: return null
+            if (first == second) return first
+            error = MainPasswordError.MISMATCH
+        }
+    }
+
+    fun acceptPassword() {
+        val dialog = password() ?: return
+        end(listOf(dialog), dialog.input.text.toString())
+    }
+
+    fun togglePasswordVisible() {
+        val dialog = password() ?: return
+        dialog.visible = !dialog.visible
+    }
+
+    internal fun passwordChanged() {
+        val dialog = password() ?: return
+        if (dialog.input.text.isNotEmpty()) dialog.error = null
+    }
+
+    internal fun destroyed() = cancelAutofill(shown)
+
+    private suspend fun ask(dialog: MainScreenDialog.Password): String? {
+        open(dialog)
+        try {
+            return dialog.answer.await()
+        } finally {
+            if (dialog in shown) end(listOf(dialog), null)
+        }
+    }
+
+    private fun end(closing: List<MainScreenDialog>, answer: String?) {
+        if (answer == null) cancelAutofill(closing)
+        shown = shown - closing.toSet()
+        if (shown.isEmpty()) shell.showLayer(false)
+        if (closing.any { it.kind == MainDialog.PASSWORD } && !isOpen(MainDialog.PASSWORD)) shell.passwordWindow(false)
+        closing.forEach { ended(it, answer) }
+    }
+
+    private fun ended(dialog: MainScreenDialog, answer: String?) {
+        if (dialog !is MainScreenDialog.Password) return
+        dialog.input.clearText()
+        dialog.answer.complete(answer)
+    }
+
+    private fun cancelAutofill(closing: List<MainScreenDialog>) {
+        closing.forEach { (it as? MainScreenDialog.Password)?.autofillCancel?.invoke() }
+    }
+
     private fun position(): MainScreenDialog.Position? = shown.firstNotNullOfOrNull { it as? MainScreenDialog.Position }
+
+    private fun timestamp(): MainScreenDialog.Timestamp? = shown.firstNotNullOfOrNull { it as? MainScreenDialog.Timestamp }
+
+    private fun password(): MainScreenDialog.Password? = shown.firstNotNullOfOrNull { it as? MainScreenDialog.Password }
 
     private fun warningLines(warning: MainImportWarning): List<MainWarningLine> = buildList {
         if (warning.skippedPages > 0) add(MainWarningLine(MainWarningKind.SKIPPED_PAGES, warning.name, warning.skippedPages))

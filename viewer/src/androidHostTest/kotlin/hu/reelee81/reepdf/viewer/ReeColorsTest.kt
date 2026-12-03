@@ -81,7 +81,8 @@ class ReeColorsTest {
         val STATES = mapOf(
             "android:state_enabled=false" to ReeColorState.DISABLED,
             "android:state_checked=true" to ReeColorState.CHECKED,
-            "android:state_pressed=true" to ReeColorState.PRESSED
+            "android:state_pressed=true" to ReeColorState.PRESSED,
+            "android:state_focused=true" to ReeColorState.FOCUSED
         )
     }
 }

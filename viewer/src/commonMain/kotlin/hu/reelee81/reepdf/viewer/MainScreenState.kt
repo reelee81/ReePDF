@@ -52,7 +52,8 @@ class MainScreenState(
     work: MainOperationShell,
     startupShell: MainStartupShell,
     backup: MainOperationBackup,
-    dialogShell: MainDialogShell
+    dialogShell: MainDialogShell,
+    version: String
 ) {
     var isAlive by mutableStateOf(false)
         private set
@@ -68,7 +69,7 @@ class MainScreenState(
 
     val startup: MainScreenStartup = MainScreenStartup(scope, runner, startupShell, work, shell, this)
 
-    val dialogs: MainScreenDialogs = MainScreenDialogs(dialogShell, list::currentPosition, operations::position)
+    val dialogs: MainScreenDialogs = MainScreenDialogs(version, dialogShell, list::currentPosition, operations::position)
 
     val isBusy: Boolean
         get() = fields.isProfileBusy || list.dragging

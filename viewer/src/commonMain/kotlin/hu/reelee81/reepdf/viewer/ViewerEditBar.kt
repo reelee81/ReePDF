@@ -7,22 +7,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
@@ -79,62 +75,65 @@ internal fun ViewerEditBar(
     BoxWithConstraints(modifier.fillMaxWidth().height(BAR_HEIGHT).background(colors.pdfViewerSbBgColor.default)) {
         val width = maxWidth.value
         LaunchedEffect(width) { scroll.scrollTo(0) }
-        BarItem(ViewerEditBarLayout.BACK, width, null, Res.string.viewer_back, onClick = onBack) { BarIcon(ViewerIcons.arrowBack, iconColor) }
-        val strip = ViewerEditBarLayout.scrolls(width)
-        ScrollStrip(strip, ViewerEditBarLayout.STRIP_START, ViewerEditBarLayout.stripEnd(width), ViewerEditBarLayout.length(ViewerEditBarLayout.ITEMS - 1), 0f, scroll) {
-            BarItem(ViewerEditBarLayout.SAVE, width, scroll, Res.string.viewer_save, onClick = onSave) { BarIcon(ViewerIcons.save, iconColor) }
-            val scrolling = editor.paused
-            BarItem(ViewerEditBarLayout.SCROLL, width, scroll, Res.string.edit_scroll, toggled = scrolling, onClick = editor::togglePause) {
-                BarIcon(if (scrolling) ViewerIcons.visibilityOn else ViewerIcons.visibilityOff, iconColor)
-            }
-            val swatchEnabled = settings.tool.palette != null
-            BarItem(ViewerEditBarLayout.SWATCH, width, scroll, Res.string.edit_color_picker, enabled = swatchEnabled, onClick = editor::tapSwatch) {
-                val color = Color(OPAQUE or editor.shownColor(settings.swatchTool))
-                val outline = viewerColors.colorOutline
-                Canvas(Modifier.size(SWATCH_SIZE)) {
-                    drawCircle(color)
-                    val stroke = OUTLINE_WIDTH.toPx()
-                    drawCircle(outline, radius = size.minDimension / 2 - stroke / 2, style = Stroke(stroke))
+        ViewerBarRow(Modifier.fillMaxSize()) {
+            BarItem(ViewerEditBarLayout.BACK, width, null, Res.string.viewer_back, onClick = onBack) { BarIcon(ViewerIcons.arrowBack, iconColor) }
+            val strip = ViewerEditBarLayout.scrolls(width)
+            ScrollStrip(strip, ViewerEditBarLayout.STRIP_START, ViewerEditBarLayout.stripEnd(width), ViewerEditBarLayout.length(ViewerEditBarLayout.ITEMS - 1), 0f, scroll) {
+                BarItem(ViewerEditBarLayout.SAVE, width, scroll, Res.string.viewer_save, onClick = onSave) { BarIcon(ViewerIcons.save, iconColor) }
+                val scrolling = editor.paused
+                BarItem(ViewerEditBarLayout.SCROLL, width, scroll, Res.string.edit_scroll, toggled = scrolling, onClick = editor::togglePause) {
+                    BarIcon(if (scrolling) ViewerIcons.visibilityOn else ViewerIcons.visibilityOff, iconColor)
                 }
-            }
-            val groupActive = settings.tool in GROUP_TOOLS
-            val groupTool = if (groupActive) settings.tool else settings.drawingTool
-            val open = editor.rowOpen
-            BarItem(ViewerEditBarLayout.GROUP, width, scroll, toolLabel(groupTool), selected = groupActive, onClick = editor::tapGroup) {
-                if (open) {
-                    val tab = viewerColors.activeTool
-                    Canvas(Modifier.fillMaxSize()) {
-                        val radius = ACTIVE_SIZE.toPx() / 2
-                        val x = size.width / 2
-                        val top = size.height / 2 - radius
-                        drawPath(
-                            Path().apply {
-                                addRoundRect(RoundRect(x - radius, top, x + radius, size.height, CornerRadius(radius), CornerRadius(radius), CornerRadius.Zero, CornerRadius.Zero))
-                            },
-                            tab
-                        )
+                val swatchEnabled = settings.tool.palette != null
+                BarItem(ViewerEditBarLayout.SWATCH, width, scroll, Res.string.edit_color_picker, enabled = swatchEnabled, onClick = editor::tapSwatch) {
+                    val color = Color(OPAQUE or editor.shownColor(settings.swatchTool))
+                    val outline = viewerColors.colorOutline
+                    Canvas(Modifier.size(ICON_SIZE)) {
+                        val radius = SWATCH_SIZE.toPx() / 2
+                        drawCircle(color, radius)
+                        val stroke = OUTLINE_WIDTH.toPx()
+                        drawCircle(outline, radius = radius - stroke / 2, style = Stroke(stroke))
                     }
-                } else if (groupActive) {
-                    Box(Modifier.size(ACTIVE_SIZE).background(viewerColors.activeTool, CircleShape))
                 }
-                BarIcon(toolIcon(groupTool, editor), if (open || groupActive) viewerColors.activeToolIcon else iconColor)
+                val groupActive = settings.tool in GROUP_TOOLS
+                val groupTool = if (groupActive) settings.tool else settings.drawingTool
+                val open = editor.rowOpen
+                BarItem(ViewerEditBarLayout.GROUP, width, scroll, toolLabel(groupTool), selected = groupActive, onClick = editor::tapGroup) {
+                    if (open) {
+                        val tab = viewerColors.activeTool
+                        Canvas(Modifier.fillMaxSize()) {
+                            val radius = ACTIVE_SIZE.toPx() / 2
+                            val x = size.width / 2
+                            val top = size.height / 2 - radius
+                            drawPath(
+                                Path().apply {
+                                    addRoundRect(RoundRect(x - radius, top, x + radius, size.height, CornerRadius(radius), CornerRadius(radius), CornerRadius.Zero, CornerRadius.Zero))
+                                },
+                                tab
+                            )
+                        }
+                    } else if (groupActive) {
+                        Box(Modifier.size(ACTIVE_SIZE).background(viewerColors.activeTool, CircleShape))
+                    }
+                    BarIcon(toolIcon(groupTool, editor), if (open || groupActive) viewerColors.activeToolIcon else iconColor)
+                }
+                val eraser = ViewerEditTool.ERASER
+                val erasing = settings.tool == eraser
+                BarItem(ViewerEditBarLayout.ERASER, width, scroll, toolLabel(eraser), selected = erasing, onClick = { editor.tapTool(eraser) }) {
+                    if (erasing) Box(Modifier.size(ACTIVE_SIZE).background(viewerColors.activeTool, CircleShape))
+                    BarIcon(toolIcon(eraser, editor), if (erasing) viewerColors.activeToolIcon else iconColor)
+                }
+                BarItem(ViewerEditBarLayout.UNDO, width, scroll, Res.string.edit_undo, enabled = editor.canUndo, onClick = {
+                    editor.closePanel()
+                    editor.undo()
+                }) { BarIcon(ViewerIcons.undo, iconColor) }
+                BarItem(ViewerEditBarLayout.REDO, width, scroll, Res.string.edit_redo, enabled = editor.canRedo, onClick = {
+                    editor.closePanel()
+                    editor.redo()
+                }) { BarIcon(ViewerIcons.redo, iconColor) }
+                BarItem(ViewerEditBarLayout.ERASE_VISIBLE, width, scroll, Res.string.edit_erase_visible, onClick = onEraseVisible) { BarIcon(ViewerIcons.eraseOnePage, iconColor) }
+                BarItem(ViewerEditBarLayout.ERASE_ALL, width, scroll, Res.string.edit_erase_all, onClick = onEraseAll) { BarIcon(ViewerIcons.eraseAllPages, iconColor) }
             }
-            val eraser = ViewerEditTool.ERASER
-            val erasing = settings.tool == eraser
-            BarItem(ViewerEditBarLayout.ERASER, width, scroll, toolLabel(eraser), selected = erasing, onClick = { editor.tapTool(eraser) }) {
-                if (erasing) Box(Modifier.size(ACTIVE_SIZE).background(viewerColors.activeTool, CircleShape))
-                BarIcon(toolIcon(eraser, editor), if (erasing) viewerColors.activeToolIcon else iconColor)
-            }
-            BarItem(ViewerEditBarLayout.UNDO, width, scroll, Res.string.edit_undo, enabled = editor.canUndo, onClick = {
-                editor.closePanel()
-                editor.undo()
-            }) { BarIcon(ViewerIcons.undo, iconColor) }
-            BarItem(ViewerEditBarLayout.REDO, width, scroll, Res.string.edit_redo, enabled = editor.canRedo, onClick = {
-                editor.closePanel()
-                editor.redo()
-            }) { BarIcon(ViewerIcons.redo, iconColor) }
-            BarItem(ViewerEditBarLayout.ERASE_VISIBLE, width, scroll, Res.string.edit_erase_visible, onClick = onEraseVisible) { BarIcon(ViewerIcons.eraseOnePage, iconColor) }
-            BarItem(ViewerEditBarLayout.ERASE_ALL, width, scroll, Res.string.edit_erase_all, onClick = onEraseAll) { BarIcon(ViewerIcons.eraseAllPages, iconColor) }
         }
     }
 }
@@ -145,8 +144,8 @@ internal fun ViewerToolRow(editor: ViewerEditor, colors: ReeColors, viewerColors
     val density = LocalDensity.current
     val rowWidth = width.value
     val strip = ViewerEditBarLayout.rowScrolls(rowWidth)
-    val origin = if (strip) ViewerEditBarLayout.EDGE + ViewerEditBarLayout.ROW_PAD else 0f
-    Box(
+    val origin = if (strip) ViewerEditBarLayout.EDGE else 0f
+    ViewerBarRow(
         Modifier.fillMaxWidth()
             .height(BAR_HEIGHT)
             .background(viewerColors.activeTool)
@@ -166,10 +165,10 @@ internal fun ViewerToolRow(editor: ViewerEditor, colors: ReeColors, viewerColors
                 } else {
                     Modifier
                 }
-                Box(
-                    Modifier.offset(x = (center - ViewerEditBarLayout.STEP / 2).dp)
-                        .width(ViewerEditBarLayout.STEP.dp)
-                        .fillMaxHeight()
+                ViewerBarCell(
+                    0f,
+                    ViewerEditBarLayout.STEP,
+                    Modifier.barSpan(center - ViewerEditBarLayout.STEP / 2, ViewerEditBarLayout.STEP)
                         .viewerTooltip(description, visible)
                         .then(press)
                         .semantics {
@@ -177,8 +176,7 @@ internal fun ViewerToolRow(editor: ViewerEditor, colors: ReeColors, viewerColors
                             selected = chosen
                             if (!tool.enabled) disabled()
                         }
-                        .alpha(if (tool.enabled) 1f else DISABLED_ALPHA),
-                    contentAlignment = Alignment.Center
+                        .alpha(if (tool.enabled) 1f else DISABLED_ALPHA)
                 ) {
                     if (chosen) Box(Modifier.size(ACTIVE_SIZE).background(colors.pdfViewerSbBgColor.default, CircleShape))
                     BarIcon(toolIcon(tool, editor), if (chosen) colors.toolbarNavigationIconColor.default else viewerColors.activeToolIcon)
@@ -189,13 +187,13 @@ internal fun ViewerToolRow(editor: ViewerEditor, colors: ReeColors, viewerColors
 }
 
 @Composable
-private fun ScrollStrip(scrolls: Boolean, start: Float, end: Float, length: Float, pad: Float, scroll: ScrollState, content: @Composable BoxScope.() -> Unit) {
+private fun ScrollStrip(scrolls: Boolean, start: Float, end: Float, length: Float, pad: Float, scroll: ScrollState, content: @Composable () -> Unit) {
     if (scrolls) {
-        Box(Modifier.offset(x = start.dp).width((end - start).coerceAtLeast(0f).dp).fillMaxHeight().horizontalScroll(scroll)) {
-            Box(Modifier.padding(horizontal = pad.dp).width(length.dp).fillMaxHeight(), content = content)
+        Box(Modifier.barSpan(start, (end - start).coerceAtLeast(0f)).horizontalScroll(scroll)) {
+            ViewerBarRow(Modifier.width((length + pad * 2).dp).fillMaxHeight(), content = content)
         }
     } else {
-        Box(Modifier.fillMaxSize(), content = content)
+        ViewerBarRow(Modifier.fillMaxSize(), content = content)
     }
 }
 
@@ -227,10 +225,10 @@ private fun BarItem(
         toggled != null -> Modifier.toggleable(toggled, interactionSource = null, indication = null, role = Role.Switch) { tap() }
         else -> Modifier.clickable(interactionSource = null, indication = null, role = Role.Button, onClick = tap)
     }
-    Box(
-        Modifier.offset(x = left.dp)
-            .width((right - left).dp)
-            .fillMaxHeight()
+    ViewerBarCell(
+        center - step / 2 - left,
+        step,
+        Modifier.barSpan(left, right - left)
             .viewerTooltip(description, visible, center = (center - left).dp)
             .then(press)
             .semantics {
@@ -238,12 +236,9 @@ private fun BarItem(
                 if (selected != null) this.selected = selected
                 if (!enabled) disabled()
             }
-            .alpha(if (enabled) 1f else DISABLED_ALPHA)
-    ) {
-        Box(Modifier.offset(x = (center - step / 2 - left).dp).width(step.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
-            content()
-        }
-    }
+            .alpha(if (enabled) 1f else DISABLED_ALPHA),
+        content = content
+    )
 }
 
 @Composable

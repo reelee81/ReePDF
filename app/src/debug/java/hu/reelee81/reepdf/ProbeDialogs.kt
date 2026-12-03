@@ -3,23 +3,27 @@ package hu.reelee81.reepdf
 import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.CompoundButton
-import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.widget.Toolbar
-import androidx.core.content.ContextCompat
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.core.graphics.createBitmap
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.children
 import androidx.core.view.isVisible
 import com.google.android.material.progressindicator.BaseProgressIndicator
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.viewer.MainScreenDialog
 import hu.reelee81.reepdf.viewer.MainScreenDialogs
+import kotlin.math.roundToInt
 
 class ProbeDialogs(private val screen: MainActivity) {
     fun run(intent: Intent): String {
@@ -32,6 +36,11 @@ class ProbeDialogs(private val screen: MainActivity) {
             "pwEye" -> eye()
             "tsRow" -> timestampRow(first)
             "outside" -> outside(first)
+            "imeHide" -> {
+                hideKeyboard()
+                "ok=1"
+            }
+            "dlgBox" -> textBox(first)
             "queueHold" -> ProbeQueue.hold(screen)
             "queueRelease" -> ProbeQueue.release()
             else -> "error=command"
@@ -44,6 +53,7 @@ class ProbeDialogs(private val screen: MainActivity) {
             "secure=${flag(secured())}",
             "softInput=${screen.window.attributes.softInputMode}",
             "ime=${flag(insets?.isVisible(WindowInsetsCompat.Type.ime()) == true)}",
+            "imeTop=${keyboardTop(insets)}",
             "queueHeld=${flag(ProbeQueue.held)}",
             "dialogOrder=${order()}",
             "panels=${panels()}",
@@ -68,7 +78,7 @@ class ProbeDialogs(private val screen: MainActivity) {
         when (value) {
             "0" -> screen.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             "1" -> {
-                if (!shown(R.id.overlay_dialog_password)) return "error=closed"
+                if (!dialogs().isOpen(MainDialog.PASSWORD)) return "error=closed"
                 screen.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
             else -> return "error=value"
@@ -76,55 +86,91 @@ class ProbeDialogs(private val screen: MainActivity) {
         return "ok=1|secure=${flag(secured())}"
     }
 
-    private fun passwordField(): PasswordToggleEditText? =
-        if (shown(R.id.overlay_dialog_password)) screen.findViewById(R.id.pwd_edittext) else null
-
     private fun password(value: String): String {
-        val edit = passwordField() ?: return "error=password"
-        edit.requestFocus()
-        edit.setText(value)
-        edit.setSelection(edit.length())
-        return "ok=1|len=${edit.length()}"
+        val dialog = password(dialogs()) ?: return "error=password"
+        dialog.enter(value)
+        return "ok=1|len=${dialog.length}"
     }
 
     private fun eye(): String {
-        val edit = passwordField() ?: return "error=password"
-        edit.toggleVisibility()
-        return "ok=1|visible=${flag(edit.transformationMethod == null)}"
+        val dialog = password(dialogs()) ?: return "error=password"
+        dialogs().togglePasswordVisible()
+        return "ok=1|visible=${flag(dialog.visible)}"
     }
 
     private fun passwordState(): List<String> {
-        val edit = passwordField() ?: return PASSWORD_KEYS.map { "$it=-" }
-        val file = screen.findViewById<TextView>(R.id.pwd_file_name)?.takeIf { it.isVisible }
-        val fileCut = file?.layout?.let { layout -> layout.lineCount > 0 && layout.getEllipsisCount(layout.lineCount - 1) > 0 }
+        val dialog = password(dialogs()) ?: return PASSWORD_KEYS.map { "$it=-" }
+        val file = dialog.fileName
         return listOf(
-            "pwTitle=${label(R.id.pwd_popup_title)}",
-            "pwFile=${file?.let { clean(it.text) } ?: "-"}",
-            "pwFileLines=${file?.lineCount ?: "-"}",
-            "pwFileCut=${fileCut?.let(::flag) ?: "-"}",
-            "pwHint=${clean(edit.hint)}",
-            "pwError=${flag(edit.currentHintTextColor == ContextCompat.getColor(screen, R.color.password_error_text_color))}",
-            "pwLen=${edit.length()}",
-            "pwVisible=${flag(edit.transformationMethod == null)}"
+            "pwTitle=${clean(dialog.shownTitle)}",
+            "pwFile=${file?.let(::clean) ?: "-"}",
+            "pwFileLines=${if (file == null) "-" else dialog.fileLines}",
+            "pwFileCut=${if (file == null) "-" else flag(dialog.fileCut)}",
+            "pwHint=${clean(dialog.shownHint)}",
+            "pwError=${flag(dialog.error != null)}",
+            "pwLen=${dialog.length}",
+            "pwVisible=${flag(dialog.visible)}"
+        ) + passwordBoxes(dialog)
+    }
+
+    private fun passwordBoxes(dialog: MainScreenDialog.Password): List<String> {
+        val nodes = dialogNodes()
+        val field = nodes.lastOrNull { SemanticsProperties.Password in it.config }
+        val title = nodes.lastOrNull { nodeText(it) == dialog.shownTitle }
+        val file = dialog.fileName?.let { name -> nodes.lastOrNull { nodeText(it) == name } }
+        return listOf(
+            "pwField=${box(field)}",
+            "pwTitleBox=${box(title)}",
+            "pwFileBox=${box(file)}"
         )
     }
 
-    private fun timestampList(): ListView? =
-        if (shown(R.id.overlay_dialog_timestamp)) screen.findViewById(R.id.dts_listview) else null
+    private fun dialogNodes(): List<SemanticsNode> {
+        val root = (screen.dialogLayer as? ViewGroup)?.getChildAt(0) as? RootForTest ?: return emptyList()
+        return root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)
+    }
+
+    private fun nodeText(node: SemanticsNode): String? = node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
+
+    private fun box(node: SemanticsNode?): String {
+        if (node == null) return "-"
+        val at = node.positionOnScreen
+        val left = at.x.roundToInt()
+        val top = at.y.roundToInt()
+        return "$left,$top,${left + node.size.width},${top + node.size.height}"
+    }
+
+    private fun hideKeyboard() {
+        WindowCompat.getInsetsController(screen.window, screen.window.decorView).hide(WindowInsetsCompat.Type.ime())
+    }
+
+    private fun textBox(text: String?): String {
+        if (text.isNullOrEmpty()) return "error=text"
+        val nodes = dialogNodes().filter { nodeText(it) == text }
+        return "ok=1|count=${nodes.size}|box=${box(nodes.lastOrNull())}"
+    }
+
+    private fun keyboardTop(insets: WindowInsetsCompat?): String {
+        if (insets?.isVisible(WindowInsetsCompat.Type.ime()) != true) return "-"
+        val visible = Rect()
+        screen.window.decorView.getWindowVisibleDisplayFrame(visible)
+        return visible.bottom.toString()
+    }
+
+    fun focus(): String? = password(dialogs())?.takeIf { it.focused }?.let { PASSWORD_FIELD }
 
     private fun timestampRow(index: String?): String {
-        val list = timestampList() ?: return "error=timestamp"
-        val position = index?.toIntOrNull() ?: return "error=row"
-        val row = list.getChildAt(position - list.firstVisiblePosition) ?: return "error=row"
-        row.performClick()
+        val dialog = timestamp(dialogs()) ?: return "error=timestamp"
+        val row = index?.toIntOrNull()?.takeIf { it in dialog.checked.indices } ?: return "error=row"
+        dialogs().toggleTimestamp(row)
         return "ok=1|checked=${timestampChecked()}"
     }
 
     private fun timestampChecked(): String {
-        val list = timestampList() ?: return "-"
-        return list.children.withIndex()
-            .filter { (_, row) -> ((row as? ViewGroup)?.getChildAt(1) as? CompoundButton)?.isChecked == true }
-            .joinToString(",") { (index, _) -> (list.firstVisiblePosition + index).toString() }
+        val dialog = timestamp(dialogs()) ?: return "-"
+        return dialog.checked.withIndex()
+            .filter { (_, checked) -> checked }
+            .joinToString(",") { (index, _) -> index.toString() }
             .ifEmpty { "none" }
     }
 
@@ -244,8 +290,6 @@ class ProbeDialogs(private val screen: MainActivity) {
 
     private fun shown(id: Int): Boolean = screen.findViewById<View>(id)?.isVisible == true
 
-    private fun label(id: Int): String = screen.findViewById<TextView>(id)?.let { clean(it.text) } ?: "-"
-
     private fun flag(value: Boolean): String = ProbeWindow.flag(value)
 
     private fun clean(text: CharSequence?): String = text?.toString().orEmpty().replace(Regex("[|\"\\n\\r]"), "_")
@@ -254,7 +298,7 @@ class ProbeDialogs(private val screen: MainActivity) {
         private const val COMMAND = "k"
         private const val FIRST = "a"
 
-        val COMMANDS = setOf("menu", "orient", "secure", "pw", "pwEye", "tsRow", "outside", "queueHold", "queueRelease")
+        val COMMANDS = setOf("menu", "orient", "secure", "pw", "pwEye", "tsRow", "outside", "imeHide", "dlgBox", "queueHold", "queueRelease")
 
         private const val OVERLAY_ALPHA = 0x80
 
@@ -272,9 +316,7 @@ class ProbeDialogs(private val screen: MainActivity) {
         )
 
         private val VIEW_OVERLAYS = mapOf(
-            MainDialog.SIGNATURE_CHOOSER to R.id.overlay_dialog_signature_chooser,
-            MainDialog.PASSWORD to R.id.overlay_dialog_password,
-            MainDialog.TIMESTAMP to R.id.overlay_dialog_timestamp
+            MainDialog.SIGNATURE_CHOOSER to R.id.overlay_dialog_signature_chooser
         )
 
         private val OVERLAYS = VIEW_OVERLAYS.map { (kind, id) -> nameOfKind(kind) to id } + listOf(
@@ -299,11 +341,21 @@ class ProbeDialogs(private val screen: MainActivity) {
             "notifCancel" to Tap(MainDialog.NOTIFICATIONS, { it.close(MainDialog.NOTIFICATIONS) }),
             "aboutOk" to Tap(MainDialog.ABOUT, { it.close(MainDialog.ABOUT) }),
             "posOk" to Tap(MainDialog.POSITION, MainScreenDialogs::acceptPosition) { position(it)?.accepted == true },
-            "posCancel" to Tap(MainDialog.POSITION, { it.close(MainDialog.POSITION) })
+            "posCancel" to Tap(MainDialog.POSITION, { it.close(MainDialog.POSITION) }),
+            "tsOk" to Tap(MainDialog.TIMESTAMP, MainScreenDialogs::acceptTimestamp),
+            "tsCancel" to Tap(MainDialog.TIMESTAMP, { it.close(MainDialog.TIMESTAMP) }),
+            "pwOk" to Tap(MainDialog.PASSWORD, MainScreenDialogs::acceptPassword),
+            "pwCancel" to Tap(MainDialog.PASSWORD, { it.close(MainDialog.PASSWORD) })
         ) + (1..9).associate { cell -> "posCell$cell" to Tap(MainDialog.POSITION, { it.selectPosition(cell) }) }
 
         private fun position(dialogs: MainScreenDialogs): MainScreenDialog.Position? =
             dialogs.shown.filterIsInstance<MainScreenDialog.Position>().lastOrNull()
+
+        private fun timestamp(dialogs: MainScreenDialogs): MainScreenDialog.Timestamp? =
+            dialogs.shown.filterIsInstance<MainScreenDialog.Timestamp>().lastOrNull()
+
+        private fun password(dialogs: MainScreenDialogs): MainScreenDialog.Password? =
+            dialogs.shown.filterIsInstance<MainScreenDialog.Password>().lastOrNull()
 
         private fun nameOfKind(kind: MainDialog): String = DIALOGS.first { it.second == kind }.first
 
@@ -316,6 +368,10 @@ class ProbeDialogs(private val screen: MainActivity) {
             "about" to R.id.action_about
         )
 
-        private val PASSWORD_KEYS = listOf("pwTitle", "pwFile", "pwFileLines", "pwFileCut", "pwHint", "pwError", "pwLen", "pwVisible")
+        private const val PASSWORD_FIELD = "pwd_edittext"
+
+        private val PASSWORD_KEYS = listOf(
+            "pwTitle", "pwFile", "pwFileLines", "pwFileCut", "pwHint", "pwError", "pwLen", "pwVisible", "pwField", "pwTitleBox", "pwFileBox"
+        )
     }
 }

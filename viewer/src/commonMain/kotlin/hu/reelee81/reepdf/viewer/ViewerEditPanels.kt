@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +51,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -70,7 +70,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import hu.reelee81.reepdf.viewer.resources.Res
@@ -146,27 +145,36 @@ internal fun ViewerEditPanels(
             )
         }
         val background = colors.alertdialogBackgroundColor.default
-        Box(
-            Modifier.offset { IntOffset(place(this).left.dp.roundToPx(), top.roundToPx()) }
-                .graphicsLayer {
-                    shape = BubbleShape(place(this).tail.dp.toPx())
-                    shadowElevation = PANEL_SHADOW.toPx()
-                    clip = true
+        Layout(
+            content = {
+                Box(
+                    Modifier.graphicsLayer {
+                        shape = BubbleShape(place(this).tail.dp.toPx())
+                        shadowElevation = PANEL_SHADOW.toPx()
+                        clip = true
+                    }
+                        .drawBehind { drawOutline(BubbleShape(place(this).tail.dp.toPx()).createOutline(size, layoutDirection, this), background) }
+                        .pointerInput(Unit) { detectTapGestures { } }
+                        .padding(start = PANEL_PADDING, top = PANEL_PADDING + TAIL_HEIGHT, end = PANEL_PADDING, bottom = PANEL_PADDING)
+                ) {
+                    when (panel) {
+                        ViewerEditPanel.COLORS -> Palette(editor, tool, palette, colors, viewerColors, cell)
+                        ViewerEditPanel.WIDTH -> if (tool == ViewerEditTool.TEXT) {
+                            Weights(editor, tool, palette, colors, fontFamily, cell * COLUMNS)
+                        } else {
+                            Widths(state, tool, palette, colors, fontFamily, cell * COLUMNS)
+                        }
+                        ViewerEditPanel.STYLE -> Styles(editor, colors)
+                        ViewerEditPanel.SIGNATURES -> Signatures(editor, colors, viewerColors, cell * COLUMNS)
+                        ViewerEditPanel.MARKS -> FormMarks(state, palette, colors, viewerColors, fontFamily, cell * COLUMNS)
+                    }
                 }
-                .drawBehind { drawOutline(BubbleShape(place(this).tail.dp.toPx()).createOutline(size, layoutDirection, this), background) }
-                .pointerInput(Unit) { detectTapGestures { } }
-                .padding(start = PANEL_PADDING, top = PANEL_PADDING + TAIL_HEIGHT, end = PANEL_PADDING, bottom = PANEL_PADDING)
-        ) {
-            when (panel) {
-                ViewerEditPanel.COLORS -> Palette(editor, tool, palette, colors, viewerColors, cell)
-                ViewerEditPanel.WIDTH -> if (tool == ViewerEditTool.TEXT) {
-                    Weights(editor, tool, palette, colors, fontFamily, cell * COLUMNS)
-                } else {
-                    Widths(state, tool, palette, colors, fontFamily, cell * COLUMNS)
-                }
-                ViewerEditPanel.STYLE -> Styles(editor, colors)
-                ViewerEditPanel.SIGNATURES -> Signatures(editor, colors, viewerColors, cell * COLUMNS)
-                ViewerEditPanel.MARKS -> FormMarks(state, palette, colors, viewerColors, fontFamily, cell * COLUMNS)
+            },
+            modifier = Modifier.fillMaxSize()
+        ) { measurables, constraints ->
+            val bubble = measurables.first().measure(constraints.copy(minWidth = 0, minHeight = 0))
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                bubble.placeRelativeWithLayer(place(this@Layout).left.dp.roundToPx(), top.roundToPx())
             }
         }
     }

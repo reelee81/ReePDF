@@ -1,15 +1,27 @@
 package hu.reelee81.reepdf.viewer
 
 import hu.reelee81.reepdf.core.MainDialog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MainScreenDialogsTest {
+    private val scheduler = TestCoroutineScheduler()
+    private val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(scheduler))
+    private val answers = mutableListOf<String?>()
     private val calls = mutableListOf<String>()
     private var current: Int? = 5
     private val dialogs = MainScreenDialogs(
+        "3.35",
         FakeDialogShell(calls),
         { slots ->
             calls += "current $slots"
@@ -17,6 +29,11 @@ class MainScreenDialogsTest {
         },
         { slots, position, fromMainWindow -> calls += "position $slots $position $fromMainWindow" }
     )
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+    }
 
     @Test
     fun theLastOpenedDialogIsOnTop() {
@@ -224,12 +241,400 @@ class MainScreenDialogsTest {
         assertPosition(slots = listOf(1), fromMainWindow = true, mark = 2, accepted = false)
     }
 
+    @Test
+    fun theTimestampDialogOpensWithEveryRowUnchecked() {
+        dialogs.openTimestamp()
+        assertShown(listOf(MainDialog.TIMESTAMP))
+        assertTimestampChecked()
+        assertCalls("layer true")
+    }
+
+    @Test
+    fun aRowTapTogglesOnlyThatRow() {
+        dialogs.openTimestamp()
+        dialogs.toggleTimestamp(2)
+        assertTimestampChecked(2)
+        dialogs.toggleTimestamp(5)
+        dialogs.toggleTimestamp(2)
+        assertTimestampChecked(5)
+    }
+
+    @Test
+    fun okInsertsTheCheckedTokensInTheirFixedOrderBeforeClosing() {
+        dialogs.openTimestamp()
+        dialogs.toggleTimestamp(6)
+        dialogs.toggleTimestamp(0)
+        dialogs.toggleTimestamp(3)
+        dialogs.acceptTimestamp()
+        assertShown(emptyList())
+        assertCalls("layer true", "name [YYYY][DD][ss]", "layer false")
+    }
+
+    @Test
+    fun everyTokenFollowsTheRowOrderWithoutSeparator() {
+        dialogs.openTimestamp()
+        for (row in 6 downTo 0) dialogs.toggleTimestamp(row)
+        assertTimestampChecked(0, 1, 2, 3, 4, 5, 6)
+        dialogs.acceptTimestamp()
+        assertCalls("layer true", "name [YYYY][YY][MM][DD][hh][mm][ss]", "layer false")
+    }
+
+    @Test
+    fun okWithoutACheckedRowOnlyCloses() {
+        dialogs.openTimestamp()
+        dialogs.toggleTimestamp(4)
+        dialogs.toggleTimestamp(4)
+        dialogs.acceptTimestamp()
+        assertShown(emptyList())
+        assertCalls("layer true", "layer false")
+    }
+
+    @Test
+    fun cancelClosesTheTimestampDialogWithoutInserting() {
+        dialogs.openTimestamp()
+        dialogs.toggleTimestamp(1)
+        dialogs.close(MainDialog.TIMESTAMP)
+        dialogs.acceptTimestamp()
+        dialogs.toggleTimestamp(1)
+        assertShown(emptyList())
+        assertCalls("layer true", "layer false")
+    }
+
+    @Test
+    fun reopeningTheTimestampDialogStartsUnchecked() {
+        dialogs.openTimestamp()
+        dialogs.toggleTimestamp(3)
+        dialogs.close(MainDialog.TIMESTAMP)
+        dialogs.openTimestamp()
+        assertTimestampChecked()
+        dialogs.toggleTimestamp(4)
+        dialogs.acceptTimestamp()
+        assertCalls("layer true", "layer false", "layer true", "name [hh]", "layer false")
+    }
+
+    @Test
+    fun rowsOutsideTheListChangeNothing() {
+        dialogs.openTimestamp()
+        dialogs.toggleTimestamp(-1)
+        dialogs.toggleTimestamp(7)
+        assertTimestampChecked()
+        dialogs.acceptTimestamp()
+        assertCalls("layer true", "layer false")
+    }
+
+    @Test
+    fun theTimestampChecksSurviveADialogOpenedAbove() {
+        dialogs.openTimestamp()
+        dialogs.toggleTimestamp(1)
+        dialogs.open(MainScreenDialog.MaxCoordinates(157, 279, imageTooLarge = false))
+        dialogs.toggleTimestamp(5)
+        dialogs.close(MainDialog.MAX_COORDINATES)
+        assertTimestampChecked(1, 5)
+        dialogs.acceptTimestamp()
+        assertCalls("layer true", "layer true", "name [YY][mm]", "layer false")
+    }
+
+    private fun assertTimestampChecked(vararg rows: Int) {
+        val timestamp = dialogs.shown.last() as MainScreenDialog.Timestamp
+        assertEquals(List(7) { it in rows }, timestamp.checked)
+    }
+
     private fun assertPosition(slots: List<Int>, fromMainWindow: Boolean, mark: Int, accepted: Boolean) {
         val position = dialogs.shown.last() as MainScreenDialog.Position
         assertEquals(
             listOf(slots, fromMainWindow, mark, accepted),
             listOf(position.slots, position.fromMainWindow, position.mark, position.accepted)
         )
+    }
+
+    @Test
+    fun theInputPasswordAsksWithTheFileNameAndWithoutAHintFirst() {
+        ask { askInputPassword("locked.pdf", wrong = false) }
+        assertPassword(MainPasswordTitle.ENTER, "locked.pdf", null)
+        assertFalse(password().visible)
+        assertEquals(0, password().length)
+        assertCalls("password true", "layer true")
+    }
+
+    @Test
+    fun aRetriedInputPasswordShowsTheWrongPasswordHint() {
+        ask { askInputPassword("locked.pdf", wrong = true) }
+        assertPassword(MainPasswordTitle.ENTER, "locked.pdf", MainPasswordError.WRONG)
+    }
+
+    @Test
+    fun okAnswersTheTypedTextUntrimmedAndRestoresTheWindow() {
+        ask { askInputPassword("locked.pdf", wrong = false) }
+        val dialog = password()
+        dialog.enter(" a b ")
+        dialogs.acceptPassword()
+        settle()
+        assertAnswers(" a b ")
+        assertEquals(0, dialog.length)
+        assertShown(emptyList())
+        assertCalls("password true", "layer true", "layer false", "password false")
+    }
+
+    @Test
+    fun anEmptyInputPasswordIsTriedToo() {
+        ask { askInputPassword("locked.pdf", wrong = false) }
+        dialogs.acceptPassword()
+        settle()
+        assertAnswers("")
+    }
+
+    @Test
+    fun cancelAnswersNothingAndClearsTheText() {
+        ask { askInputPassword("locked.pdf", wrong = true) }
+        val dialog = password()
+        dialog.enter("secret")
+        dialogs.close(MainDialog.PASSWORD)
+        settle()
+        assertAnswers(null)
+        assertEquals(0, dialog.length)
+        assertCalls("password true", "layer true", "layer false", "password false")
+    }
+
+    @Test
+    fun theOutputPasswordAsksTwiceAndAnswersWhenBothMatch() {
+        ask { askOutputPassword() }
+        assertPassword(MainPasswordTitle.ENTER, null, null)
+        typeAndAccept("Pw 1")
+        assertPassword(MainPasswordTitle.AGAIN, null, null)
+        typeAndAccept("Pw 1")
+        assertAnswers("Pw 1")
+        assertShown(emptyList())
+        assertCalls(
+            "password true", "layer true", "layer false", "password false",
+            "password true", "layer true", "layer false", "password false"
+        )
+    }
+
+    @Test
+    fun anEmptyOutputPasswordAsksAgainWithTheEmptyHint() {
+        ask { askOutputPassword() }
+        typeAndAccept("")
+        assertPassword(MainPasswordTitle.ENTER, null, MainPasswordError.EMPTY)
+        typeAndAccept("a")
+        assertPassword(MainPasswordTitle.AGAIN, null, null)
+        typeAndAccept("a")
+        assertAnswers("a")
+    }
+
+    @Test
+    fun differentOutputPasswordsAskTheFirstAgainWithTheMismatchHint() {
+        ask { askOutputPassword() }
+        typeAndAccept("abc")
+        typeAndAccept("abd")
+        assertPassword(MainPasswordTitle.ENTER, null, MainPasswordError.MISMATCH)
+        assertTrue(answers.isEmpty())
+        typeAndAccept("abd")
+        typeAndAccept("abd")
+        assertAnswers("abd")
+    }
+
+    @Test
+    fun cancellingTheFirstOutputPromptCancelsTheOutput() {
+        ask { askOutputPassword() }
+        typeAndAccept("")
+        dialogs.close(MainDialog.PASSWORD)
+        settle()
+        assertAnswers(null)
+        assertShown(emptyList())
+    }
+
+    @Test
+    fun cancellingTheSecondOutputPromptCancelsTheOutput() {
+        ask { askOutputPassword() }
+        typeAndAccept("abc")
+        dialogs.close(MainDialog.PASSWORD)
+        settle()
+        assertAnswers(null)
+        assertShown(emptyList())
+    }
+
+    @Test
+    fun theHintChangesBackOnlyWhenTheFirstCharacterIsTyped() {
+        ask { askOutputPassword() }
+        typeAndAccept("")
+        dialogs.passwordChanged()
+        assertEquals(MainPasswordError.EMPTY, password().error)
+        password().enter("x")
+        dialogs.passwordChanged()
+        password().enter("")
+        dialogs.passwordChanged()
+        assertPassword(MainPasswordTitle.ENTER, null, null)
+    }
+
+    @Test
+    fun theEyeTogglesVisibilityAndEveryPromptStartsHidden() {
+        ask { askOutputPassword() }
+        dialogs.togglePasswordVisible()
+        assertTrue(password().visible)
+        dialogs.togglePasswordVisible()
+        dialogs.togglePasswordVisible()
+        typeAndAccept("abc")
+        assertFalse(password().visible)
+    }
+
+    @Test
+    fun cancellingTheWaitingWorkClosesThePromptAndRestoresTheWindow() {
+        val job = ask { askInputPassword("locked.pdf", wrong = false) }
+        val dialog = password()
+        dialog.enter("secret")
+        job.cancel()
+        settle()
+        assertShown(emptyList())
+        assertEquals(0, dialog.length)
+        assertTrue(answers.isEmpty())
+        assertCalls("password true", "layer true", "layer false", "password false")
+    }
+
+    @Test
+    fun aDialogAboveThePasswordKeepsTheWindowSecured() {
+        ask { askInputPassword("locked.pdf", wrong = false) }
+        dialogs.open(MainScreenDialog.MaxCoordinates(157, 279, imageTooLarge = false))
+        dialogs.close(MainDialog.MAX_COORDINATES)
+        assertShown(listOf(MainDialog.PASSWORD))
+        dialogs.close(MainDialog.PASSWORD)
+        settle()
+        assertCalls("password true", "layer true", "layer true", "layer false", "password false")
+    }
+
+    @Test
+    fun aNewPromptAnswersTheReplacedOneWithNothing() {
+        ask { askInputPassword("first.pdf", wrong = false) }
+        ask { askInputPassword("second.pdf", wrong = true) }
+        assertAnswers(null)
+        assertPassword(MainPasswordTitle.ENTER, "second.pdf", MainPasswordError.WRONG)
+        assertCalls("password true", "layer true", "layer true")
+    }
+
+    @Test
+    fun cancelEndsTheAutofillSessionBeforeThePromptGoes() {
+        ask { askInputPassword("locked.pdf", wrong = false) }
+        watchAutofill("locked")
+        password().enter("secret")
+        dialogs.close(MainDialog.PASSWORD)
+        settle()
+        assertAnswers(null)
+        assertCalls("password true", "layer true", "autofill cancel locked", "layer false", "password false")
+    }
+
+    @Test
+    fun okKeepsTheAutofillSessionForTheSaveOffer() {
+        ask { askInputPassword("locked.pdf", wrong = true) }
+        watchAutofill("locked")
+        typeAndAccept("secret")
+        assertAnswers("secret")
+        assertCalls("password true", "layer true", "layer false", "password false")
+    }
+
+    @Test
+    fun theOutputPromptsKeepTheAutofillSessionUntilTheyMatch() {
+        ask { askOutputPassword() }
+        watchAutofill("first")
+        typeAndAccept("abc")
+        watchAutofill("again")
+        typeAndAccept("abd")
+        watchAutofill("mismatch")
+        typeAndAccept("")
+        watchAutofill("empty")
+        typeAndAccept("abd")
+        watchAutofill("last")
+        typeAndAccept("abd")
+        assertAnswers("abd")
+        assertEquals(emptyList<String>(), calls.filter { it.startsWith("autofill") })
+    }
+
+    @Test
+    fun cancellingTheSecondOutputPromptEndsTheAutofillSessionOnce() {
+        ask { askOutputPassword() }
+        watchAutofill("first")
+        typeAndAccept("abc")
+        watchAutofill("again")
+        dialogs.close(MainDialog.PASSWORD)
+        settle()
+        assertAnswers(null)
+        assertEquals(listOf("autofill cancel again"), calls.filter { it.startsWith("autofill") })
+    }
+
+    @Test
+    fun cancellingTheWaitingWorkEndsTheAutofillSession() {
+        val job = ask { askInputPassword("locked.pdf", wrong = false) }
+        watchAutofill("locked")
+        job.cancel()
+        settle()
+        assertCalls("password true", "layer true", "autofill cancel locked", "layer false", "password false")
+    }
+
+    @Test
+    fun aNewPromptEndsTheAutofillSessionOfTheReplacedOne() {
+        ask { askInputPassword("first.pdf", wrong = false) }
+        watchAutofill("first")
+        ask { askInputPassword("second.pdf", wrong = true) }
+        watchAutofill("second")
+        assertAnswers(null)
+        assertCalls("password true", "layer true", "autofill cancel first", "layer true")
+    }
+
+    @Test
+    fun closingADialogAboveThePasswordKeepsTheAutofillSession() {
+        ask { askInputPassword("locked.pdf", wrong = false) }
+        watchAutofill("locked")
+        dialogs.open(MainScreenDialog.MaxCoordinates(157, 279, imageTooLarge = false))
+        dialogs.close(MainDialog.MAX_COORDINATES)
+        assertShown(listOf(MainDialog.PASSWORD))
+        assertCalls("password true", "layer true", "layer true")
+    }
+
+    @Test
+    fun aDestroyedScreenEndsOnlyTheAutofillSessionOfItsPrompt() {
+        ask { askInputPassword("locked.pdf", wrong = false) }
+        watchAutofill("locked")
+        password().enter("secret")
+        dialogs.open(MainScreenDialog.MaxCoordinates(157, 279, imageTooLarge = false))
+        dialogs.destroyed()
+        settle()
+        assertShown(listOf(MainDialog.PASSWORD, MainDialog.MAX_COORDINATES))
+        assertTrue(answers.isEmpty())
+        assertCalls("password true", "layer true", "layer true", "autofill cancel locked")
+    }
+
+    @Test
+    fun passwordActionsWithoutAPromptChangeNothing() {
+        dialogs.acceptPassword()
+        dialogs.togglePasswordVisible()
+        dialogs.passwordChanged()
+        dialogs.close(MainDialog.PASSWORD)
+        assertShown(emptyList())
+        assertCalls()
+    }
+
+    private fun ask(question: suspend MainScreenDialogs.() -> String?): Job =
+        scope.launch { answers += dialogs.question() }.also { settle() }
+
+    private fun typeAndAccept(text: String) {
+        password().enter(text)
+        dialogs.acceptPassword()
+        settle()
+    }
+
+    private fun watchAutofill(name: String) {
+        password().autofillCancel = { calls += "autofill cancel $name" }
+    }
+
+    private fun settle() = scheduler.runCurrent()
+
+    private fun password(): MainScreenDialog.Password = dialogs.shown.last() as MainScreenDialog.Password
+
+    private fun assertPassword(title: MainPasswordTitle, fileName: String?, error: MainPasswordError?) {
+        val dialog = password()
+        assertEquals(listOf(title, fileName, error), listOf(dialog.title, dialog.fileName, dialog.error))
+    }
+
+    private fun assertAnswers(vararg expected: String?) {
+        assertEquals(expected.toList(), answers)
     }
 
     private fun assertShown(expected: List<MainDialog>) {

@@ -36,18 +36,32 @@ References (examples):
 
 The app's own PDF viewer and editor, the signature placement screen and the
 crop screen (module `:viewer`) are built with
-**Compose Multiplatform 1.12.2** by JetBrains:
+**Compose Multiplatform 1.13.0** by JetBrains:
 
-- `org.jetbrains.compose.runtime:runtime:1.12.2`
-- `org.jetbrains.compose.foundation:foundation:1.12.2`
-- `org.jetbrains.compose.ui:ui:1.12.2`
-- `org.jetbrains.compose.components:components-resources:1.12.2`
+- `org.jetbrains.compose.runtime:runtime:1.13.0`
+- `org.jetbrains.compose.foundation:foundation:1.13.0`
+- `org.jetbrains.compose.ui:ui:1.13.0`
+- `org.jetbrains.compose.components:components-resources:1.13.0`
 
 On Android these modules pull in the matching Jetpack Compose libraries
 (`androidx.compose.*`), which are also licensed under the Apache License 2.0.
 
 References:
 - <https://github.com/JetBrains/compose-multiplatform>
+- <https://www.apache.org/licenses/LICENSE-2.0>
+
+
+## Kotlin (Apache License 2.0)
+
+The app is written in **Kotlin 2.4.21** and uses the following Kotlin libraries by JetBrains:
+
+- `org.jetbrains.kotlin:kotlin-stdlib:2.4.21`
+- `org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0`
+
+References:
+- <https://kotlinlang.org/>
+- <https://github.com/JetBrains/kotlin>
+- <https://github.com/Kotlin/kotlinx.coroutines>
 - <https://www.apache.org/licenses/LICENSE-2.0>
 
 
@@ -141,6 +155,7 @@ These are used only in unit or instrumented tests:
 
 - `androidx.test.ext:junit:1.3.0` – Apache License 2.0
 - `androidx.test.espresso:espresso-core:3.7.0` – Apache License 2.0
+- `org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0` – Apache License 2.0
 
 AndroidX test components are generally licensed under Apache 2.0:
 <https://developer.android.com/testing>

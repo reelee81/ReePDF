@@ -3,6 +3,7 @@ package hu.reelee81.reepdf.viewer
 import hu.reelee81.reepdf.core.EditorTransfer
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainCropResult
+import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainPlacerResult
 import hu.reelee81.reepdf.core.MainSavedFields
@@ -43,7 +44,7 @@ class MainScreenStartupTest {
     private val shell = FakeShell(calls)
     private val store = FakeStore()
     private val backup = MainOperationBackup()
-    private val state = MainScreenState(scope, FakeSettings(store), FakeProfiles(), shell, runner, work, startupShell, backup, FakeDialogShell(calls))
+    private val state = MainScreenState(scope, FakeSettings(store), FakeProfiles(), shell, runner, work, startupShell, backup, FakeDialogShell(calls), "3.35")
     private val startup = state.startup
     private val operations = state.operations
     private val list = state.list
@@ -308,14 +309,14 @@ class MainScreenStartupTest {
     @Test
     fun aBusyScreenReadsTheWorkspaceHalfASecondLater() {
         list.loaded(MainListCells(4, null, null, 595f, 842f))
-        work.passwordShown = true
+        state.dialogs.open(MainScreenDialog.Password(MainPasswordTitle.ENTER, null, null))
         startup.checkWorkspace()
         settle()
         elapse(499)
         assertFalse("readWorkspace" in calls)
-        work.passwordShown = false
+        state.dialogs.close(MainDialog.PASSWORD)
         elapse(1)
-        assertCalls("readWorkspace")
+        assertCalls("password true", "layer true", "layer false", "password false", "readWorkspace")
     }
 
     @Test

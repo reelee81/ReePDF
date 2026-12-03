@@ -8,28 +8,64 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalAutofillManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.viewer.resources.Res
 import hu.reelee81.reepdf.viewer.resources.about_contact
@@ -38,12 +74,14 @@ import hu.reelee81.reepdf.viewer.resources.about_privacy
 import hu.reelee81.reepdf.viewer.resources.about_readme
 import hu.reelee81.reepdf.viewer.resources.about_source
 import hu.reelee81.reepdf.viewer.resources.about_third_party
+import hu.reelee81.reepdf.viewer.resources.add_timestamp
 import hu.reelee81.reepdf.viewer.resources.allow_notifications
 import hu.reelee81.reepdf.viewer.resources.allow_notifications_text
 import hu.reelee81.reepdf.viewer.resources.app_name
 import hu.reelee81.reepdf.viewer.resources.battery_optimization
 import hu.reelee81.reepdf.viewer.resources.battery_optimization_text
 import hu.reelee81.reepdf.viewer.resources.cancel_text
+import hu.reelee81.reepdf.viewer.resources.enter_pdf_password
 import hu.reelee81.reepdf.viewer.resources.exit_app_question
 import hu.reelee81.reepdf.viewer.resources.exit_text
 import hu.reelee81.reepdf.viewer.resources.import_warning_earlier_revision
@@ -52,6 +90,17 @@ import hu.reelee81.reepdf.viewer.resources.import_warning_skipped_pages
 import hu.reelee81.reepdf.viewer.resources.import_warnings_title
 import hu.reelee81.reepdf.viewer.resources.max_coordinates_x_y_mm
 import hu.reelee81.reepdf.viewer.resources.ok_text
+import hu.reelee81.reepdf.viewer.resources.opt_day_dd
+import hu.reelee81.reepdf.viewer.resources.opt_hour_hh
+import hu.reelee81.reepdf.viewer.resources.opt_minute_mm
+import hu.reelee81.reepdf.viewer.resources.opt_month_mm
+import hu.reelee81.reepdf.viewer.resources.opt_second_ss
+import hu.reelee81.reepdf.viewer.resources.opt_year_yy
+import hu.reelee81.reepdf.viewer.resources.opt_year_yyyy
+import hu.reelee81.reepdf.viewer.resources.password_again
+import hu.reelee81.reepdf.viewer.resources.password_do_not_match
+import hu.reelee81.reepdf.viewer.resources.password_empty
+import hu.reelee81.reepdf.viewer.resources.password_hint
 import hu.reelee81.reepdf.viewer.resources.position_bottom_center
 import hu.reelee81.reepdf.viewer.resources.position_bottom_left
 import hu.reelee81.reepdf.viewer.resources.position_bottom_right
@@ -63,6 +112,8 @@ import hu.reelee81.reepdf.viewer.resources.position_top_center
 import hu.reelee81.reepdf.viewer.resources.position_top_left
 import hu.reelee81.reepdf.viewer.resources.position_top_right
 import hu.reelee81.reepdf.viewer.resources.signature_image_too_large
+import hu.reelee81.reepdf.viewer.resources.toggle_password_visibility
+import hu.reelee81.reepdf.viewer.resources.wrong_password
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -77,16 +128,20 @@ fun MainDialogLayer(dialogs: MainScreenDialogs, fontFamily: FontFamily, mainPane
         mainPanelWidth = mainPanelWidth
     )
     MainDialogWarmUp(fontFamily)
-    for (dialog in dialogs.shown) {
-        key(dialog) {
-            when (dialog) {
-                MainScreenDialog.ExitApp -> ExitQuestion(dialogs, style)
-                is MainScreenDialog.MaxCoordinates -> MaxCoordinates(dialog, dialogs, style)
-                is MainScreenDialog.ImportWarnings -> ImportWarnings(dialog, dialogs, style)
-                MainScreenDialog.BatteryOptimization -> BatteryOptimization(dialogs, style)
-                MainScreenDialog.Notifications -> Notifications(dialogs, style)
-                MainScreenDialog.About -> About(dialogs, style)
-                is MainScreenDialog.Position -> Position(dialog, dialogs, style)
+    ViewerTooltipHost(style.colors, fontFamily) {
+        for (dialog in dialogs.shown) {
+            key(dialog) {
+                when (dialog) {
+                    MainScreenDialog.ExitApp -> ExitQuestion(dialogs, style)
+                    is MainScreenDialog.MaxCoordinates -> MaxCoordinates(dialog, dialogs, style)
+                    is MainScreenDialog.ImportWarnings -> ImportWarnings(dialog, dialogs, style)
+                    MainScreenDialog.BatteryOptimization -> BatteryOptimization(dialogs, style)
+                    MainScreenDialog.Notifications -> Notifications(dialogs, style)
+                    MainScreenDialog.About -> About(dialogs, style)
+                    is MainScreenDialog.Position -> Position(dialog, dialogs, style)
+                    is MainScreenDialog.Timestamp -> Timestamp(dialog, dialogs, style)
+                    is MainScreenDialog.Password -> Password(dialog, dialogs, style)
+                }
             }
         }
     }
@@ -212,8 +267,8 @@ private fun About(dialogs: MainScreenDialogs, style: MainDialogStyle) {
         Column(
             Modifier.weight(1f, fill = false)
                 .padding(top = LINKS_TOP)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = SIDE)
+                .dialogScroll(rememberDialogScroll(), style.colors.normalTextColor.default, LINKS_PADDING)
+                .padding(LINKS_PADDING)
         ) {
             for ((label, url) in ABOUT_LINKS) {
                 BasicText(stringResource(label), Modifier.fillMaxWidth(), style = text)
@@ -234,7 +289,7 @@ private fun Position(dialog: MainScreenDialog.Position, dialogs: MainScreenDialo
         Box(
             Modifier.weight(1f, fill = false)
                 .padding(top = GRID_TOP)
-                .verticalScroll(rememberScrollState())
+                .dialogScroll(rememberDialogScroll(), style.colors.normalTextColor.default)
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
@@ -270,6 +325,198 @@ private fun Position(dialog: MainScreenDialog.Position, dialogs: MainScreenDialo
     }
 }
 
+@Composable
+private fun Timestamp(dialog: MainScreenDialog.Timestamp, dialogs: MainScreenDialogs, style: MainDialogStyle) {
+    val text = dialogTextStyle(BODY_SIZE, style.colors.listFirstTextColor.default, style.fontFamily).copy(textAlign = TextAlign.Start)
+    val check = style.colors.icCheckboxFilenameColor
+    val checkedIcon = rememberVectorPainter(ViewerIcons.checkOn)
+    val uncheckedIcon = rememberVectorPainter(ViewerIcons.checkOff)
+    MainDialogFrame(MainDialog.TIMESTAMP, dialogs, style) {
+        ViewerDialogTitle(stringResource(Res.string.add_timestamp), style.colors, style.fontFamily)
+        Column(
+            Modifier.weight(1f, fill = false)
+                .padding(top = TIME_LIST_TOP, start = TIME_LIST_SIDE, end = TIME_LIST_SIDE)
+                .dialogScroll(rememberDialogScroll(), style.colors.normalTextColor.default)
+        ) {
+            TIME_ROWS.forEachIndexed { row, label ->
+                if (row > 0) Spacer(Modifier.height(TIME_ROW_GAP))
+                val checked = dialog.checked[row]
+                Row(
+                    Modifier.fillMaxWidth()
+                        .toggleable(checked, interactionSource = null, indication = null, role = Role.Checkbox) { dialogs.toggleTimestamp(row) }
+                        .padding(horizontal = SIDE, vertical = TIME_ROW_PADDING),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BasicText(stringResource(label), Modifier.weight(1f), style = text)
+                    Box(Modifier.size(TIME_CHECK_AREA), contentAlignment = Alignment.Center) {
+                        Image(
+                            if (checked) checkedIcon else uncheckedIcon,
+                            null,
+                            Modifier.size(TIME_CHECK_SIZE),
+                            colorFilter = ColorFilter.tint(if (checked) check.of(ReeColorState.CHECKED) else check.default)
+                        )
+                    }
+                }
+            }
+        }
+        MainButtons(
+            style,
+            ViewerDialogButton(stringResource(Res.string.cancel_text), { dialogs.close(MainDialog.TIMESTAMP) }),
+            ViewerDialogButton(stringResource(Res.string.ok_text), dialogs::acceptTimestamp)
+        )
+    }
+}
+
+@Composable
+private fun Password(dialog: MainScreenDialog.Password, dialogs: MainScreenDialogs, style: MainDialogStyle) {
+    val title = stringResource(if (dialog.title == MainPasswordTitle.AGAIN) Res.string.password_again else Res.string.enter_pdf_password)
+    val hint = stringResource(
+        when (dialog.error) {
+            MainPasswordError.WRONG -> Res.string.wrong_password
+            MainPasswordError.EMPTY -> Res.string.password_empty
+            MainPasswordError.MISMATCH -> Res.string.password_do_not_match
+            null -> Res.string.password_hint
+        }
+    )
+    SideEffect {
+        dialog.shownTitle = title
+        dialog.shownHint = hint
+    }
+    LaunchedEffect(dialog) {
+        snapshotFlow { dialog.input.text.isNotEmpty() }.collect { dialogs.passwordChanged() }
+    }
+    MainDialogFrame(MainDialog.PASSWORD, dialogs, style) {
+        ViewerDialogTitle(title, style.colors, style.fontFamily)
+        dialog.fileName?.let { name ->
+            BasicText(
+                name,
+                Modifier.fillMaxWidth().padding(start = SIDE, top = FILE_TOP, end = SIDE),
+                style = dialogTextStyle(FILE_SIZE, style.colors.signatureChooserTitleTextColor.default, style.fontFamily),
+                onTextLayout = { layout ->
+                    dialog.fileLines = layout.lineCount
+                    dialog.fileCut = layout.isLineEllipsized(layout.lineCount - 1)
+                },
+                overflow = TextOverflow.Ellipsis,
+                maxLines = FILE_LINES
+            )
+        }
+        PasswordField(dialog, dialogs, style, hint)
+        MainButtons(
+            style,
+            ViewerDialogButton(stringResource(Res.string.cancel_text), { dialogs.close(MainDialog.PASSWORD) }),
+            ViewerDialogButton(stringResource(Res.string.ok_text), dialogs::acceptPassword)
+        )
+    }
+}
+
+@Composable
+private fun PasswordField(dialog: MainScreenDialog.Password, dialogs: MainScreenDialogs, style: MainDialogStyle, hint: String) {
+    val density = LocalDensity.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val autofill = LocalAutofillManager.current
+    val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val toggle = stringResource(Res.string.toggle_password_visibility)
+    val hiddenIcon = rememberVectorPainter(ViewerIcons.visibilityOff)
+    val shownIcon = rememberVectorPainter(ViewerIcons.visibilityOn)
+    val text = TextStyle(
+        color = style.colors.edittextTextColor.default,
+        fontSize = with(density) { FIELD_TEXT_SIZE.toSp() },
+        fontFamily = style.fontFamily,
+        textAlign = TextAlign.Center
+    )
+    val hintColor = if (dialog.error == null) style.viewerColors.passwordHint else style.viewerColors.passwordError
+    val line = style.colors.edittextBgColor
+    val selection = TextSelectionColors(
+        handleColor = style.colors.appControlActivatedOtherColor.default,
+        backgroundColor = style.colors.appControlActivatedBgColor.default
+    )
+    LaunchedEffect(dialog) {
+        focus.requestFocus()
+        keyboard?.hide()
+    }
+    DisposableEffect(dialog, autofill) {
+        dialog.autofillCancel = autofill?.let { it::cancel }
+        onDispose { dialog.autofillCancel = null }
+    }
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(start = SIDE, top = SIDE, end = SIDE)
+            .padding(horizontal = FIELD_INSET_SIDE)
+            .drawBehind {
+                val thickness = (if (focused) FIELD_LINE_FOCUSED else FIELD_LINE).toPx()
+                val bottom = size.height - FIELD_INSET_BOTTOM.toPx().toInt()
+                drawRect(
+                    if (focused) line.of(ReeColorState.FOCUSED) else line.default,
+                    Offset(0f, bottom - thickness),
+                    Size(size.width, thickness)
+                )
+            }
+    ) {
+        CompositionLocalProvider(LocalTextSelectionColors provides selection) {
+            BasicSecureTextField(
+                state = dialog.input,
+                modifier = Modifier.weight(1f)
+                    .focusRequester(focus)
+                    .textFieldInView()
+                    .onFocusChanged {
+                        focused = it.isFocused
+                        dialog.focused = it.isFocused
+                    }
+                    .semantics {
+                        customActions = listOf(
+                            CustomAccessibilityAction(toggle) {
+                                dialogs.togglePasswordVisible()
+                                true
+                            }
+                        )
+                    },
+                textStyle = text,
+                keyboardOptions = KeyboardOptions(
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done,
+                    showKeyboardOnFocus = false
+                ),
+                onKeyboardAction = { dialogs.acceptPassword() },
+                cursorBrush = SolidColor(style.colors.appControlActivatedOtherColor.default),
+                decorator = { field ->
+                    Box(Modifier.fieldInsets().fillMaxWidth().height(FIELD_HEIGHT), contentAlignment = Alignment.BottomCenter) {
+                        if (dialog.input.text.isEmpty()) {
+                            BasicText(hint, Modifier.fillMaxWidth(), style = text.copy(color = hintColor), maxLines = 1)
+                        }
+                        field()
+                    }
+                },
+                textObfuscationMode = if (dialog.visible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
+                textObfuscationCharacter = OBFUSCATION
+            )
+        }
+        Spacer(Modifier.width(EYE_GAP))
+        Box(
+            Modifier.viewerTooltip(toggle)
+                .clearAndSetSemantics { }
+                .clickable(interactionSource = null, indication = null) { dialogs.togglePasswordVisible() }
+                .fieldInsets()
+                .size(EYE_SIZE)
+        ) {
+            Image(
+                if (dialog.visible) shownIcon else hiddenIcon,
+                null,
+                Modifier.matchParentSize(),
+                colorFilter = ColorFilter.tint(if (dialog.visible) style.viewerColors.visibilityOn else style.viewerColors.visibilityOff)
+            )
+        }
+    }
+}
+
+private fun Modifier.fieldInsets(): Modifier = layout { measurable, constraints ->
+    val top = FIELD_INSET_TOP.toPx().toInt()
+    val bottom = FIELD_PADDING_BOTTOM.roundToPx() + FIELD_INSET_BOTTOM.toPx().toInt()
+    val placeable = measurable.measure(constraints.offset(vertical = -(top + bottom)))
+    layout(placeable.width, placeable.height + top + bottom) { placeable.place(0, top) }
+}
+
 private val POSITION_CELLS = listOf(
     Res.string.position_top_left,
     Res.string.position_top_center,
@@ -282,7 +529,36 @@ private val POSITION_CELLS = listOf(
     Res.string.position_bottom_right
 )
 private const val GRID_LINES = 3
+private val TIME_ROWS = listOf(
+    Res.string.opt_year_yyyy,
+    Res.string.opt_year_yy,
+    Res.string.opt_month_mm,
+    Res.string.opt_day_dd,
+    Res.string.opt_hour_hh,
+    Res.string.opt_minute_mm,
+    Res.string.opt_second_ss
+)
+private val TIME_LIST_TOP = 16.dp
+private val TIME_LIST_SIDE = 10.dp
+private val TIME_ROW_PADDING = 12.dp
+private val TIME_ROW_GAP = 1.dp
+private val TIME_CHECK_AREA = 48.dp
+private val TIME_CHECK_SIZE = 24.dp
 private val GRID_SIZE = 158.dp
+private const val FILE_LINES = 2
+private val FILE_TOP = 8.dp
+private val FILE_SIZE = 16.dp
+private val FIELD_TEXT_SIZE = 17.dp
+private val FIELD_INSET_SIDE = 4.dp
+private val FIELD_INSET_TOP = 10.dp
+private val FIELD_INSET_BOTTOM = 7.dp
+private val FIELD_PADDING_BOTTOM = 4.dp
+private val FIELD_LINE = 1.dp
+private val FIELD_LINE_FOCUSED = 2.dp
+private val EYE_GAP = 8.dp
+private val EYE_SIZE = 24.dp
+private val FIELD_HEIGHT = EYE_SIZE
+private const val OBFUSCATION = '*'
 private val GRID_TOP = 16.dp
 private val ABOUT_LINKS = listOf(
     Res.string.about_readme to "https://github.com/reelee81/ReePDF/blob/main/README.md",
@@ -304,3 +580,4 @@ private val BODY_MARGIN = PaddingValues(top = 16.dp)
 private val BODY_PADDING = PaddingValues(horizontal = SIDE)
 private val AUTHOR_TOP = 4.dp
 private val LINKS_TOP = 32.dp
+private val LINKS_PADDING = PaddingValues(horizontal = SIDE)

@@ -34,7 +34,6 @@ import android.text.Editable
 import android.text.InputFilter
 import android.text.SpannableString
 import android.text.Spanned
-import android.text.TextWatcher
 import android.text.style.AbsoluteSizeSpan
 import android.util.Log
 import android.view.Gravity
@@ -193,7 +192,6 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.coroutines.resume
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -207,7 +205,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
@@ -407,9 +404,6 @@ class MainActivity : AppCompatActivity() {
         override val hasSourceParts: Boolean
             get() = hasSourceParts()
 
-        override val passwordShown: Boolean
-            get() = ::binding.isInitialized && binding.overlayDialogPassword.isVisible
-
         override val backgroundWork: Boolean
             get() = activeJobs.any { it.isActive }
 
@@ -573,10 +567,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val screenDialogs: MainDialogShell = object : MainDialogShell {
-        override val version: String
-            get() = BuildConfig.VERSION_NAME
-
         override fun showLayer(shown: Boolean) = showDialogLayer(shown)
+
+        override fun passwordWindow(shown: Boolean) {
+            if (shown) applySoftInputModeForPasswordOverlay() else restoreSoftInputModeAfterPasswordOverlay()
+        }
 
         override fun exitApp() = finishAndRemoveTask()
 
@@ -625,10 +620,19 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this@MainActivity, getString(R.string.no_email_app), Toast.LENGTH_SHORT).show()
             }
         }
+
+        override fun insertIntoName(text: String) {
+            val editable = fileNameField.text ?: Editable.Factory.getInstance().newEditable("")
+            val start = fileNameField.selectionStart.coerceAtLeast(0).coerceAtMost(editable.length)
+            editable.insert(start, text)
+            fileNameField.text = editable
+            fileNameField.setSelection((start + text.length).coerceAtMost(editable.length))
+        }
     }
 
     internal val screen: MainScreenState = MainScreenState(
-        lifecycleScope, screenSettings, screenProfiles, screenShell, screenRunner, screenWork, screenStartup, PdfOperations.stateBackup, screenDialogs
+        lifecycleScope, screenSettings, screenProfiles, screenShell, screenRunner, screenWork, screenStartup, PdfOperations.stateBackup, screenDialogs,
+        BuildConfig.VERSION_NAME
     )
 
     internal var dialogLayer: View? = null
@@ -1107,7 +1111,7 @@ class MainActivity : AppCompatActivity() {
         sendPdf.setOnClickListener { shareNupPdf() }
         addSignature.setOnClickListener { showSignatureDialog() }
 
-        addTimeBtn.setOnClickListener { showTimestampDialog() }
+        addTimeBtn.setOnClickListener { screen.dialogs.openTimestamp() }
 
         val saveReeProfile1Pages: Button = findViewById(R.id.save_reeprofile1_pages)
         val saveReeProfile2Pages: Button = findViewById(R.id.save_reeprofile2_pages)
@@ -1165,8 +1169,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun dialogOverlay(dialog: MainDialog): View? = when (dialog) {
         MainDialog.SIGNATURE_CHOOSER -> binding.overlayDialogSignatureChooser
-        MainDialog.PASSWORD -> binding.overlayDialogPassword
-        MainDialog.TIMESTAMP -> binding.overlayDialogTimestamp
+        MainDialog.PASSWORD,
+        MainDialog.TIMESTAMP,
         MainDialog.POSITION,
         MainDialog.BATTERY_OPTIMIZATION,
         MainDialog.NOTIFICATIONS,
@@ -1292,9 +1296,7 @@ class MainActivity : AppCompatActivity() {
             .forEach { updateMatchConstraintMaxWidth(it, maxPxMain) }
 
         listOf(
-            binding.overlayDialogPasswordPanel,
             binding.overlayDialogSignatureChooserPanel,
-            binding.overlayDialogTimestampPanel,
             binding.overlayProgressDialogPanel,
             binding.overlayProgressDialogUpdateUiPanel
         ).forEach { updateMatchConstraintMaxWidth(it, maxPxOverlay) }
@@ -1464,7 +1466,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun lockScreenOrientation() {
-        if (::binding.isInitialized && binding.overlayDialogPassword.isVisible) return
+        if (screen.dialogs.isOpen(MainDialog.PASSWORD)) return
         if (orientationLockPrevRequested != null) return
 
         val requested = requestedOrientation
@@ -1646,7 +1648,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         labelTooltip.onTouch(ev)
-        if (::binding.isInitialized && binding.overlayDialogPassword.isVisible) {
+        if (screen.dialogs.isOpen(MainDialog.PASSWORD)) {
             return super.dispatchTouchEvent(ev)
         }
 
@@ -2974,7 +2976,7 @@ class MainActivity : AppCompatActivity() {
                 if (probe.canOpen) break
 
                 val entered: String? = withContext(Dispatchers.Main) {
-                    promptForPdfPassword(fileName, showError = (attempt > 0))
+                    screen.dialogs.askInputPassword(fileName, wrong = attempt > 0)
                 }
 
                 if (entered == null) {
@@ -3231,6 +3233,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun restoreSoftInputModeAfterPasswordOverlay() {
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+        runCatching { imm?.hideSoftInputFromWindow(window.decorView.windowToken, 0) }
+
         savedSoftInputModeForOverlay?.let { oldMode ->
             savedSoftInputModeForOverlay = null
             window.setSoftInputMode(oldMode)
@@ -3241,156 +3246,6 @@ class MainActivity : AppCompatActivity() {
             passwordOverlayOwnsSecureFlag = false
         }
     }
-
-
-    private fun setupPasswordInputForDialog(
-        dialogView: View,
-        showError: Boolean,
-        errorHintResId: Int? = null
-    ): PasswordToggleEditText {
-
-        val et = dialogView.findViewById<PasswordToggleEditText>(R.id.pwd_edittext)
-
-        runCatching { et.setInitialStateMasked() }
-        et.onIconLongPress = { area -> labelTooltip.show(et, getString(R.string.toggle_password_visibility), area) }
-
-        et.setOnEditorActionListener { _, actionId, event ->
-            val isEnter = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
-            if (actionId == EditorInfo.IME_ACTION_DONE || isEnter) {
-
-                dialogView.findViewById<Button>(R.id.pwd_ok)?.performClick()
-                true
-            } else {
-                false
-            }
-        }
-
-        val originalHintColor = ContextCompat.getColor(this, R.color.password_hint_text_color)
-        runCatching { et.setHintTextColor(originalHintColor) }
-
-        if (errorHintResId != null || showError) {
-            et.hint = resources.getString(errorHintResId ?: R.string.wrong_password)
-            runCatching {
-                et.setHintTextColor(ContextCompat.getColor(this, R.color.password_error_text_color))
-            }
-            val watcher = object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) {
-                    if (!s.isNullOrEmpty()) {
-                        et.hint = resources.getString(R.string.password_hint)
-                        runCatching { et.setHintTextColor(originalHintColor) }
-                        et.removeTextChangedListener(this)
-                    }
-                }
-            }
-            et.addTextChangedListener(watcher)
-        } else {
-            et.hint = resources.getString(R.string.password_hint)
-            runCatching { et.setHintTextColor(originalHintColor) }
-        }
-
-        return et
-    }
-
-    private suspend fun promptForPdfPassword(fileName: String, showError: Boolean = false): String? =
-        suspendCancellableCoroutine { cont ->
-
-            applySoftInputModeForPasswordOverlay()
-
-            val overlay = binding.overlayDialogPassword
-            val panel = binding.overlayDialogPasswordPanel
-
-            panel.removeAllViews()
-            val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_pdf_password, panel, false)
-            panel.addView(dialogView)
-
-            overlay.visibility = View.VISIBLE
-
-            overlay.setOnClickListener {
-                val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
-                val token = currentFocus?.windowToken ?: runCatching { overlay.windowToken }.getOrNull()
-                runCatching { imm?.hideSoftInputFromWindow(token, 0) }
-
-                overlay.visibility = View.GONE
-                overlay.setOnClickListener(null)
-                restoreSoftInputModeAfterPasswordOverlay()
-                if (!cont.isCompleted) cont.resume(null)
-            }
-            panel.setOnClickListener {
-            }
-
-            (dialogView as? ViewGroup)?.let { vg ->
-                (vg.getChildAt(0) as? TextView)?.setText(R.string.enter_pdf_password)
-            }
-            dialogView.findViewById<TextView>(R.id.pwd_file_name)?.apply {
-                text = fileName
-                visibility = View.VISIBLE
-            }
-
-            val et = setupPasswordInputForDialog(
-                dialogView = dialogView,
-                showError = showError,
-                errorHintResId = null
-            )
-
-            val btnOk     = dialogView.findViewById<Button>(R.id.pwd_ok)
-            val btnCancel = dialogView.findViewById<Button>(R.id.pwd_cancel)
-
-            btnOk.setOnClickListener {
-                val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
-                val token = currentFocus?.windowToken ?: runCatching { overlay.windowToken }.getOrNull()
-                runCatching { imm?.hideSoftInputFromWindow(token, 0) }
-
-                val pwd = et.text?.toString().orEmpty()
-
-                overlay.visibility = View.GONE
-                overlay.setOnClickListener(null)
-
-                restoreSoftInputModeAfterPasswordOverlay()
-
-                if (!cont.isCompleted) cont.resume(pwd)
-            }
-
-            btnCancel.setOnClickListener {
-                val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
-                val token = currentFocus?.windowToken ?: runCatching { overlay.windowToken }.getOrNull()
-                runCatching { imm?.hideSoftInputFromWindow(token, 0) }
-
-                overlay.visibility = View.GONE
-                overlay.setOnClickListener(null)
-
-                restoreSoftInputModeAfterPasswordOverlay()
-
-                if (!cont.isCompleted) cont.resume(null)
-            }
-
-            cont.invokeOnCancellation {
-                runCatching {
-                    val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
-                    val token = currentFocus?.windowToken ?: runCatching { overlay.windowToken }.getOrNull()
-                    runCatching { imm?.hideSoftInputFromWindow(token, 0) }
-
-                    overlay.visibility = View.GONE
-                    overlay.setOnClickListener(null)
-
-                    restoreSoftInputModeAfterPasswordOverlay()
-                }.onFailure {
-                }
-            }
-
-            runCatching {
-                et.requestFocus()
-            }.onFailure {
-            }
-
-            et.post {
-                val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
-                val token = currentFocus?.windowToken ?: runCatching { overlay.windowToken }.getOrNull()
-                runCatching { imm?.hideSoftInputFromWindow(token, 0) }
-            }
-        }
-
 
     private fun extractFileName(uri: Uri): String {
         var result: String? = null
@@ -4254,7 +4109,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val job = lifecycleScope.launch {
-            val password = getConfirmedOutputPasswordOrNull() ?: return@launch
+            val password = screen.dialogs.askOutputPassword()?.toByteArray(Charsets.UTF_8) ?: return@launch
             startOutput(PdfOperationKind.SAVE_EXPORT, password)
         }
         activeJobs.add(job)
@@ -4326,7 +4181,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val job = lifecycleScope.launch {
-            val password = getConfirmedOutputPasswordOrNull() ?: return@launch
+            val password = screen.dialogs.askOutputPassword()?.toByteArray(Charsets.UTF_8) ?: return@launch
             startOutput(PdfOperationKind.SEND, password)
         }
         activeJobs.add(job)
@@ -4352,261 +4207,6 @@ class MainActivity : AppCompatActivity() {
         }
         activeJobs.add(job)
         job.invokeOnCompletion { activeJobs.remove(job) }
-    }
-
-    private suspend fun promptForPasswordForOutput(titleResId: Int, errorHintResId: Int? = null): String? =
-        suspendCancellableCoroutine { cont ->
-
-            applySoftInputModeForPasswordOverlay()
-
-            val overlay = binding.overlayDialogPassword
-            val panel = binding.overlayDialogPasswordPanel
-
-            panel.removeAllViews()
-            val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_pdf_password, panel, false)
-            panel.addView(dialogView)
-
-            overlay.visibility = View.VISIBLE
-
-            overlay.bringToFront()
-
-            overlay.setOnClickListener {
-                val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
-                val token = currentFocus?.windowToken ?: runCatching { overlay.windowToken }.getOrNull()
-                runCatching { imm?.hideSoftInputFromWindow(token, 0) }
-
-                overlay.visibility = View.GONE
-                overlay.setOnClickListener(null)
-                restoreSoftInputModeAfterPasswordOverlay()
-                if (!cont.isCompleted) cont.resume(null)
-            }
-            panel.setOnClickListener {
-            }
-
-            (dialogView as? ViewGroup)?.let { vg ->
-                (vg.getChildAt(0) as? TextView)?.setText(titleResId)
-            }
-
-            val et = setupPasswordInputForDialog(
-                dialogView = dialogView,
-                showError = (errorHintResId != null),
-                errorHintResId = errorHintResId
-            )
-
-            val btnOk     = dialogView.findViewById<Button>(R.id.pwd_ok)
-            val btnCancel = dialogView.findViewById<Button>(R.id.pwd_cancel)
-
-            btnOk.setOnClickListener {
-                val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
-                val token = currentFocus?.windowToken ?: runCatching { overlay.windowToken }.getOrNull()
-                runCatching { imm?.hideSoftInputFromWindow(token, 0) }
-
-                val pwd = et.text?.toString().orEmpty()
-
-                overlay.visibility = View.GONE
-                overlay.setOnClickListener(null)
-
-                restoreSoftInputModeAfterPasswordOverlay()
-
-                if (!cont.isCompleted) cont.resume(pwd)
-            }
-
-            btnCancel.setOnClickListener {
-                val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
-                val token = currentFocus?.windowToken ?: runCatching { overlay.windowToken }.getOrNull()
-                runCatching { imm?.hideSoftInputFromWindow(token, 0) }
-
-                overlay.visibility = View.GONE
-                overlay.setOnClickListener(null)
-
-                restoreSoftInputModeAfterPasswordOverlay()
-
-                if (!cont.isCompleted) cont.resume(null)
-            }
-
-            cont.invokeOnCancellation {
-                runCatching {
-                    val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
-                    val token = currentFocus?.windowToken ?: runCatching { overlay.windowToken }.getOrNull()
-                    runCatching { imm?.hideSoftInputFromWindow(token, 0) }
-
-                    overlay.visibility = View.GONE
-                    overlay.setOnClickListener(null)
-
-                    restoreSoftInputModeAfterPasswordOverlay()
-                }.onFailure {
-                }
-            }
-
-            runCatching {
-                et.requestFocus()
-            }.onFailure {
-            }
-
-            et.post {
-                val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
-                val token = currentFocus?.windowToken ?: runCatching { overlay.windowToken }.getOrNull()
-                runCatching { imm?.hideSoftInputFromWindow(token, 0) }
-            }
-        }
-
-    private suspend fun getConfirmedOutputPasswordOrNull(): ByteArray? {
-        var errorOnFirst: Int? = null
-        while (true) {
-            val first = promptForPasswordForOutput(
-                titleResId = R.string.enter_pdf_password,
-                errorHintResId = errorOnFirst
-            ) ?: return null
-            if (first.isEmpty()) {
-                errorOnFirst = R.string.password_empty
-                continue
-            }
-            val second = promptForPasswordForOutput(
-                titleResId = R.string.password_again,
-                errorHintResId = null
-            ) ?: return null
-
-            if (first == second) {
-                return first.toByteArray(Charsets.UTF_8)
-            } else {
-                errorOnFirst = R.string.password_do_not_match
-            }
-        }
-    }
-
-    @SuppressLint("RtlHardcoded")
-    private fun showTimestampDialog() {
-
-        val overlay = binding.overlayDialogTimestamp
-        val panel = binding.overlayDialogTimestampPanel
-
-        panel.removeAllViews()
-        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_timestamp, panel, false)
-        panel.addView(dialogView)
-
-        overlay.visibility = View.VISIBLE
-
-        overlay.setOnClickListener {
-            overlay.visibility = View.GONE
-            overlay.setOnClickListener(null)
-        }
-        panel.setOnClickListener {
-        }
-
-        val listView = dialogView.findViewById<ListView>(R.id.dts_listview)
-        listView.choiceMode = ListView.CHOICE_MODE_MULTIPLE
-
-        val options = listOf(
-            getString(R.string.opt_year_yyyy) to "[YYYY]",
-            getString(R.string.opt_year_yy)   to "[YY]",
-            getString(R.string.opt_month_mm)  to "[MM]",
-            getString(R.string.opt_day_dd)    to "[DD]",
-            getString(R.string.opt_hour_hh)   to "[hh]",
-            getString(R.string.opt_minute_mm) to "[mm]",
-            getString(R.string.opt_second_ss) to "[ss]"
-        )
-        val labels = options.map { it.first }
-        val checked = BooleanArray(labels.size) { false }
-
-        run {
-            data class RowViews(
-                val text: MaterialTextView,
-                val cb: MaterialCheckBox
-            )
-            fun Int.dp(parent: ViewGroup) = (this * parent.resources.displayMetrics.density).toInt()
-
-            val adapter = object : BaseAdapter() {
-                override fun getCount(): Int = labels.size
-                override fun getItem(position: Int): Any = labels[position]
-                override fun getItemId(position: Int): Long = position.toLong()
-
-                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                    val row = if (convertView == null) {
-                        val container = LinearLayout(parent.context).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            gravity = Gravity.CENTER_VERTICAL
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT
-                            )
-                            setPadding(16.dp(parent), 12.dp(parent), 16.dp(parent), 12.dp(parent))
-                            isClickable = true
-                            isFocusable = true
-                        }
-                        val tv = MaterialTextView(parent.context).apply {
-                            layoutParams = LinearLayout.LayoutParams(
-                                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
-                            )
-                            textAlignment = View.TEXT_ALIGNMENT_GRAVITY
-                            gravity = Gravity.LEFT
-                            TextViewCompat.setTextAppearance(
-                                this, R.style.TextAppearance_ReePDF_ListItem
-                            )
-                        }
-                        val cb = MaterialCheckBox(parent.context).apply {
-                            layoutParams = LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.WRAP_CONTENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT
-                            ).apply { gravity = Gravity.RIGHT }
-                            text = ""
-                            isClickable = true
-                            isFocusable = false
-
-                            isUseMaterialThemeColors = false
-                            buttonDrawable = AppCompatResources.getDrawable(context, R.drawable.ic_checkbox)
-                            buttonTintList = AppCompatResources.getColorStateList(context, R.color.ic_checkbox_filename_color)
-
-                            background = null
-                            contentDescription = null
-                        }
-                        container.addView(tv)
-                        container.addView(cb)
-                        container.tag = RowViews(tv, cb)
-                        container
-                    } else convertView
-
-                    val holder = row.tag as RowViews
-                    holder.text.text = labels[position]
-                    holder.cb.isChecked = checked[position]
-
-                    val onToggle: (Int) -> Unit = { idx ->
-                        checked[idx] = !checked[idx]
-                        holder.cb.isChecked = checked[idx]
-                    }
-                    row.setOnClickListener { onToggle(position) }
-                    holder.cb.setOnClickListener { onToggle(position) }
-
-                    return row
-                }
-            }
-
-            listView.adapter = adapter
-        }
-
-        val btnOk     = dialogView.findViewById<Button>(R.id.dts_btn_ok)
-        val btnCancel = dialogView.findViewById<Button>(R.id.dts_btn_cancel)
-
-        btnOk?.setOnClickListener {
-            val tokens = buildList {
-                for (i in labels.indices) if (checked[i]) add(options[i].second)
-            }
-            if (tokens.isNotEmpty()) {
-                val insert = tokens.joinToString(separator = "")
-                val editable = fileNameField.text ?: Editable.Factory.getInstance().newEditable("")
-                val start = fileNameField.selectionStart.coerceAtLeast(0).coerceAtMost(editable.length)
-                editable.insert(start, insert)
-                fileNameField.text = editable
-                fileNameField.setSelection((start + insert.length).coerceAtMost(editable.length))
-            }
-
-            overlay.visibility = View.GONE
-            overlay.setOnClickListener(null)
-        }
-
-        btnCancel?.setOnClickListener {
-            overlay.visibility = View.GONE
-            overlay.setOnClickListener(null)
-        }
     }
 
     private fun buildOutputFileName(): String = OutputFileName.replaceTimeTokens(screen.fields.outputTemplate())

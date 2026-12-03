@@ -7,6 +7,10 @@ import android.content.Intent
 class ProbeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val command = intent.getStringExtra("k").orEmpty()
+        if (command == "touch") {
+            ProbeTouch.start(intent, goAsync())
+            return
+        }
         resultData = when {
             command.startsWith("cropper") -> ProbeScreens.cropper?.let { ProbeCropper(it).run(intent) } ?: "cropper=0"
             command.startsWith("placer") -> ProbeScreens.placer?.let { ProbePlacer(it).run(intent) } ?: "placer=0"

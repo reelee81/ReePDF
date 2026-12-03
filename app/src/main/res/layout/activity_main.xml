@@ -200,7 +200,7 @@
                     <androidx.constraintlayout.widget.ConstraintLayout
                         android:id="@+id/left_rc_pair"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="0dp"
                         android:layout_marginRight="@dimen/dp_2"
                         app:layout_constraintLeft_toLeftOf="parent"
                         app:layout_constraintRight_toLeftOf="@+id/landscape_container"
@@ -219,28 +219,35 @@
                             android:importantForAutofill="no"
                             android:layout_marginRight="@dimen/dp_2"
                             app:layout_constraintLeft_toLeftOf="parent"
-                            app:layout_constraintRight_toLeftOf="@+id/row_simple_text"
+                            app:layout_constraintRight_toLeftOf="@+id/row_icon_box"
                             app:layout_constraintTop_toTopOf="parent"
                             app:layout_constraintBottom_toBottomOf="parent"
                             app:layout_constraintHorizontal_weight="1"
                             app:layout_constraintHorizontal_chainStyle="spread"/>
 
-                        <androidx.appcompat.widget.AppCompatImageView
-                            android:id="@+id/row_simple_text"
-                            android:contentDescription="@string/row"
-
+                        <FrameLayout
+                            android:id="@+id/row_icon_box"
                             android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:scaleType="fitStart"
+                            android:layout_height="0dp"
                             android:layout_marginLeft="@dimen/dp_2"
                             app:layout_constraintLeft_toRightOf="@id/number_of_rows"
                             app:layout_constraintRight_toRightOf="parent"
                             app:layout_constraintTop_toTopOf="parent"
                             app:layout_constraintBottom_toBottomOf="parent"
-                            app:layout_constraintHorizontal_weight="1"
-                            app:srcCompat="@drawable/ic_row_24"
-                            app:tintMode="src_in"
-                            app:tint="@color/ic_main_label_color"/>
+                            app:layout_constraintHorizontal_weight="1">
+
+                            <androidx.appcompat.widget.AppCompatImageView
+                                android:id="@+id/row_simple_text"
+                                android:contentDescription="@string/row"
+
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="center_vertical"
+                                android:scaleType="fitStart"
+                                app:srcCompat="@drawable/ic_row_24"
+                                app:tintMode="src_in"
+                                app:tint="@color/ic_main_label_color"/>
+                        </FrameLayout>
                     </androidx.constraintlayout.widget.ConstraintLayout>
 
                     <FrameLayout
@@ -270,7 +277,7 @@
                     <androidx.constraintlayout.widget.ConstraintLayout
                         android:id="@+id/right_rc_pair"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="0dp"
                         android:layout_marginLeft="@dimen/dp_2"
                         app:layout_constraintLeft_toRightOf="@id/landscape_container"
                         app:layout_constraintRight_toRightOf="parent"
@@ -278,22 +285,29 @@
                         app:layout_constraintBottom_toBottomOf="parent"
                         app:layout_constraintHorizontal_weight="1">
 
-                        <androidx.appcompat.widget.AppCompatImageView
-                            android:id="@+id/column_simple_text"
-                            android:contentDescription="@string/column"
-
+                        <FrameLayout
+                            android:id="@+id/column_icon_box"
                             android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:scaleType="fitEnd"
+                            android:layout_height="0dp"
                             android:layout_marginRight="@dimen/dp_2"
                             app:layout_constraintLeft_toLeftOf="parent"
                             app:layout_constraintRight_toLeftOf="@+id/number_of_columns"
                             app:layout_constraintTop_toTopOf="parent"
                             app:layout_constraintBottom_toBottomOf="parent"
-                            app:layout_constraintHorizontal_weight="1"
-                            app:srcCompat="@drawable/ic_column_24"
-                            app:tintMode="src_in"
-                            app:tint="@color/ic_main_label_color"/>
+                            app:layout_constraintHorizontal_weight="1">
+
+                            <androidx.appcompat.widget.AppCompatImageView
+                                android:id="@+id/column_simple_text"
+                                android:contentDescription="@string/column"
+
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="center_vertical"
+                                android:scaleType="fitEnd"
+                                app:srcCompat="@drawable/ic_column_24"
+                                app:tintMode="src_in"
+                                app:tint="@color/ic_main_label_color"/>
+                        </FrameLayout>
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/number_of_columns"
@@ -304,7 +318,7 @@
                             android:maxLength="3"
                             android:importantForAutofill="no"
                             android:layout_marginLeft="@dimen/dp_2"
-                            app:layout_constraintLeft_toRightOf="@id/column_simple_text"
+                            app:layout_constraintLeft_toRightOf="@id/column_icon_box"
                             app:layout_constraintRight_toRightOf="parent"
                             app:layout_constraintTop_toTopOf="parent"
                             app:layout_constraintBottom_toBottomOf="parent"
@@ -369,7 +383,7 @@
                     <androidx.constraintlayout.widget.ConstraintLayout
                         android:id="@+id/right_pair"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="0dp"
                         android:layout_marginLeft="@dimen/dp_2"
                         app:layout_constraintLeft_toRightOf="@id/drawframe_container"
                         app:layout_constraintRight_toRightOf="parent"
@@ -377,22 +391,29 @@
                         app:layout_constraintBottom_toBottomOf="parent"
                         app:layout_constraintHorizontal_weight="1">
 
-                        <androidx.appcompat.widget.AppCompatImageView
-                            android:id="@+id/border_simple_text"
-                            android:contentDescription="@string/margin"
-
+                        <FrameLayout
+                            android:id="@+id/border_icon_box"
                             android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:scaleType="fitEnd"
+                            android:layout_height="0dp"
                             android:layout_marginRight="@dimen/dp_2"
                             app:layout_constraintLeft_toLeftOf="parent"
                             app:layout_constraintRight_toLeftOf="@+id/margin"
                             app:layout_constraintTop_toTopOf="parent"
                             app:layout_constraintBottom_toBottomOf="parent"
-                            app:layout_constraintHorizontal_weight="1"
-                            app:srcCompat="@drawable/ic_margin_24"
-                            app:tintMode="src_in"
-                            app:tint="@color/ic_main_label_color"/>
+                            app:layout_constraintHorizontal_weight="1">
+
+                            <androidx.appcompat.widget.AppCompatImageView
+                                android:id="@+id/border_simple_text"
+                                android:contentDescription="@string/margin"
+
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="center_vertical"
+                                android:scaleType="fitEnd"
+                                app:srcCompat="@drawable/ic_margin_24"
+                                app:tintMode="src_in"
+                                app:tint="@color/ic_main_label_color"/>
+                        </FrameLayout>
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/margin"
@@ -403,7 +424,7 @@
                             android:maxLength="3"
                             android:importantForAutofill="no"
                             android:layout_marginLeft="@dimen/dp_2"
-                            app:layout_constraintLeft_toRightOf="@id/border_simple_text"
+                            app:layout_constraintLeft_toRightOf="@id/border_icon_box"
                             app:layout_constraintRight_toRightOf="parent"
                             app:layout_constraintTop_toTopOf="parent"
                             app:layout_constraintBottom_toBottomOf="parent"
@@ -585,35 +606,6 @@
     </androidx.core.widget.NestedScrollView>
 
     <androidx.constraintlayout.widget.ConstraintLayout
-        android:id="@+id/overlay_dialog_password"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="@color/dialog_overlay_background_color"
-        android:visibility="gone"
-        android:clickable="true"
-        android:focusable="true"
-        android:elevation="@dimen/dp_9999"
-        android:paddingTop="@dimen/dp_16"
-        android:paddingBottom="@dimen/dp_16"
-        android:paddingLeft="@dimen/dp_16"
-        android:paddingRight="@dimen/dp_16">
-
-        <LinearLayout
-            android:id="@+id/overlay_dialog_password_panel"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:background="@drawable/bg_overlay_dialog_panel"
-            app:layout_constraintLeft_toLeftOf="parent"
-            app:layout_constraintRight_toRightOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintBottom_toBottomOf="parent">
-
-            <include layout="@layout/dialog_pdf_password" />
-        </LinearLayout>
-    </androidx.constraintlayout.widget.ConstraintLayout>
-
-    <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/overlay_dialog_signature_chooser"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -639,35 +631,6 @@
             app:layout_constraintBottom_toBottomOf="parent">
 
             <include layout="@layout/dialog_signature_chooser" />
-        </LinearLayout>
-    </androidx.constraintlayout.widget.ConstraintLayout>
-
-    <androidx.constraintlayout.widget.ConstraintLayout
-        android:id="@+id/overlay_dialog_timestamp"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="@color/dialog_overlay_background_color"
-        android:visibility="gone"
-        android:clickable="true"
-        android:focusable="true"
-        android:elevation="@dimen/dp_9999"
-        android:paddingTop="@dimen/dp_16"
-        android:paddingBottom="@dimen/dp_16"
-        android:paddingLeft="@dimen/dp_16"
-        android:paddingRight="@dimen/dp_16">
-
-        <LinearLayout
-            android:id="@+id/overlay_dialog_timestamp_panel"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:background="@drawable/bg_overlay_dialog_panel"
-            app:layout_constraintLeft_toLeftOf="parent"
-            app:layout_constraintRight_toRightOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintBottom_toBottomOf="parent">
-
-            <include layout="@layout/dialog_timestamp" />
         </LinearLayout>
     </androidx.constraintlayout.widget.ConstraintLayout>
 
@@ -754,46 +717,67 @@
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="@dimen/dp_3">
 
-                <androidx.appcompat.widget.AppCompatImageView
-                    android:id="@+id/password_out_text"
-                    android:contentDescription="@string/password_out_text"
-
+                <FrameLayout
+                    android:id="@+id/password_icon_box"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    android:layout_height="0dp"
                     app:layout_constraintLeft_toLeftOf="parent"
                     app:layout_constraintTop_toTopOf="parent"
-                    app:layout_constraintBottom_toBottomOf="parent"
-                    app:srcCompat="@drawable/ic_password_24"
-                    app:tintMode="src_in"
-                    app:tint="@color/ic_main_label_color"/>
+                    app:layout_constraintBottom_toBottomOf="parent">
 
-                <com.google.android.material.checkbox.MaterialCheckBox
-                    android:id="@+id/password_out"
-                    android:layout_width="@dimen/dp_24"
-                    android:layout_height="@dimen/dp_24"
-                    android:text=""
-                    android:visibility="visible"
-                    android:background="@null"
-                    android:contentDescription="@null"
-                    android:layout_marginLeft="@dimen/dp_8"
-                    app:buttonTint="@color/ic_checkbox_password_color"
-                    app:layout_constraintLeft_toRightOf="@id/password_out_text"
-                    app:layout_constraintTop_toTopOf="parent"
-                    app:layout_constraintBottom_toBottomOf="parent" />
+                    <androidx.appcompat.widget.AppCompatImageView
+                        android:id="@+id/password_out_text"
+                        android:contentDescription="@string/password_out_text"
 
-                <androidx.appcompat.widget.AppCompatImageButton
-                    android:id="@+id/add_time"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center_vertical"
+                        app:srcCompat="@drawable/ic_password_24"
+                        app:tintMode="src_in"
+                        app:tint="@color/ic_main_label_color"/>
+                </FrameLayout>
+
+                <FrameLayout
+                    android:id="@+id/password_out_box"
                     android:layout_width="@dimen/dp_24"
-                    android:layout_height="@dimen/dp_24"
-                    android:background="@null"
-                    android:contentDescription="@string/add_timestamp"
+                    android:layout_height="0dp"
                     android:layout_marginLeft="@dimen/dp_8"
-                    app:srcCompat="@drawable/ic_add_24"
-                    app:tintMode="src_in"
-                    app:tint="@color/ic_custom_icon_color"
-                    app:layout_constraintLeft_toRightOf="@id/password_out"
+                    app:layout_constraintLeft_toRightOf="@id/password_icon_box"
                     app:layout_constraintTop_toTopOf="parent"
-                    app:layout_constraintBottom_toBottomOf="parent" />
+                    app:layout_constraintBottom_toBottomOf="parent">
+
+                    <com.google.android.material.checkbox.MaterialCheckBox
+                        android:id="@+id/password_out"
+                        android:layout_width="@dimen/dp_24"
+                        android:layout_height="@dimen/dp_24"
+                        android:layout_gravity="center_vertical"
+                        android:text=""
+                        android:visibility="visible"
+                        android:background="@null"
+                        android:contentDescription="@null"
+                        app:buttonTint="@color/ic_checkbox_password_color" />
+                </FrameLayout>
+
+                <FrameLayout
+                    android:id="@+id/add_time_box"
+                    android:layout_width="@dimen/dp_24"
+                    android:layout_height="0dp"
+                    android:layout_marginLeft="@dimen/dp_8"
+                    app:layout_constraintLeft_toRightOf="@id/password_out_box"
+                    app:layout_constraintTop_toTopOf="parent"
+                    app:layout_constraintBottom_toBottomOf="parent">
+
+                    <androidx.appcompat.widget.AppCompatImageButton
+                        android:id="@+id/add_time"
+                        android:layout_width="@dimen/dp_24"
+                        android:layout_height="@dimen/dp_24"
+                        android:layout_gravity="center_vertical"
+                        android:background="@null"
+                        android:contentDescription="@string/add_timestamp"
+                        app:srcCompat="@drawable/ic_add_24"
+                        app:tintMode="src_in"
+                        app:tint="@color/ic_custom_icon_color" />
+                </FrameLayout>
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/file_name"
@@ -801,7 +785,7 @@
                     android:layout_width="0dp"
                     android:layout_height="@dimen/dp_50"
                     android:importantForAutofill="no"
-                    app:layout_constraintLeft_toRightOf="@id/add_time"
+                    app:layout_constraintLeft_toRightOf="@id/add_time_box"
                     app:layout_constraintRight_toLeftOf="@+id/file_type_simple_text"
                     app:layout_constraintTop_toTopOf="parent"
                     app:layout_constraintBottom_toBottomOf="parent" />

@@ -10,7 +10,10 @@ class ProbePlacer(private val screen: SignaturePlacer) {
         "placerSave" -> finish(save = true)
         "placerDiscard" -> finish(save = false)
         "placerSet" -> set(intent.getStringExtra(FIRST), intent.getStringExtra(SECOND))
-        "placerBack" -> back()
+        "placerBack" -> {
+            back()
+            "ok=1"
+        }
         "placerOrient" -> ProbeWindow.orient(screen, intent.getStringExtra(FIRST))
         else -> "error=command"
     }
@@ -47,9 +50,8 @@ class ProbePlacer(private val screen: SignaturePlacer) {
         return "ok=1|" + state()
     }
 
-    private fun back(): String {
+    private fun back() {
         screen.onBack()
-        return "ok=1"
     }
 
     private fun flag(value: Boolean): String = ProbeWindow.flag(value)

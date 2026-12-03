@@ -23,6 +23,10 @@ class ViewerColors private constructor(night: Boolean) {
     val colorOutline = if (night) p.darkLight100 else p.darkLight000
     val signatureCheck = p.green100
     val aboutLink = if (night) p.gummy150 else p.gummy100
+    val passwordHint = if (night) p.darkLight050 else p.darkLight065
+    val passwordError = p.love50
+    val visibilityOn = if (night) p.darkLight100 else p.darkLight025
+    val visibilityOff = if (night) p.darkLight075 else p.darkLight050
 
     companion object {
         val light = ViewerColors(night = false)

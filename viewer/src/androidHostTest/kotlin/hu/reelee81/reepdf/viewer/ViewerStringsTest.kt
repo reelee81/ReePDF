@@ -187,7 +187,21 @@ class ViewerStringsTest {
             "position_middle_right",
             "position_bottom_left",
             "position_bottom_center",
-            "position_bottom_right"
+            "position_bottom_right",
+            "opt_year_yyyy",
+            "opt_year_yy",
+            "opt_month_mm",
+            "opt_day_dd",
+            "opt_hour_hh",
+            "opt_minute_mm",
+            "opt_second_ss",
+            "enter_pdf_password",
+            "password_again",
+            "password_hint",
+            "toggle_password_visibility",
+            "wrong_password",
+            "password_empty",
+            "password_do_not_match"
         )
         val VIEWER_PLURALS = setOf("import_warning_skipped_pages")
     }

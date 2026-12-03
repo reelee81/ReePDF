@@ -6,6 +6,15 @@ class ReeColors private constructor(night: Boolean) {
     val alertdialogBackgroundColor = ReeColor(if (night) p.darkLight025 else p.darkLight100)
     val appControlActivatedBgColor = ReeColor(if (night) p.teal050 else p.teal150)
     val appControlActivatedOtherColor = ReeColor(p.teal100)
+    val edittextBgColor = ReeColor(
+        if (night) p.darkLight100 else p.darkLight000,
+        ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight065),
+        ReeColorState.FOCUSED to p.teal100
+    )
+    val edittextTextColor = ReeColor(
+        if (night) p.darkLight100 else p.darkLight000,
+        ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight065)
+    )
     val icCheckboxFilenameColor = ReeColor(
         if (night) p.darkLight100 else p.darkLight025,
         ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight065),
@@ -16,6 +25,7 @@ class ReeColors private constructor(night: Boolean) {
         ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight065),
         ReeColorState.CHECKED to p.teal100
     )
+    val listFirstTextColor = ReeColor(if (night) p.darkLight100 else p.darkLight000)
     val materialTextbuttonRippleColor = ReeColor(if (night) p.darkLight050 else p.darkLight065)
     val materialTextbuttonTextColor = ReeColor(
         if (night) p.darkLight100 else p.darkLight000,

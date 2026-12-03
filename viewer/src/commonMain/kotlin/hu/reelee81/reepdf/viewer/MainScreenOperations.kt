@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import hu.reelee81.reepdf.core.MainBusy
+import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainEnding
 import hu.reelee81.reepdf.core.MainOperations
 import hu.reelee81.reepdf.core.MainPages
@@ -106,7 +107,6 @@ sealed interface MainTick {
 
 interface MainOperationShell {
     val hasSourceParts: Boolean
-    val passwordShown: Boolean
     val backgroundWork: Boolean
     val workingText: String
     val updatingText: String
@@ -194,7 +194,7 @@ class MainScreenOperations internal constructor(
         get() = incoming.isNotEmpty()
 
     fun busy(): MainBusy =
-        MainBusy(operationShown, updateShown, blocked, work.passwordShown, work.backgroundWork, screen.isBusy, runner.state.value)
+        MainBusy(operationShown, updateShown, blocked, screen.dialogs.isOpen(MainDialog.PASSWORD), work.backgroundWork, screen.isBusy, runner.state.value)
 
     suspend fun awaitFree() {
         while (true) {

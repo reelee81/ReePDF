@@ -16,10 +16,10 @@ class ViewerIconsTest {
     fun editMatchesTheAppIcon() = assertMatchesApp("ic_edit_24", ViewerIcons.EDIT_PATH, ViewerIcons.VIEWPORT)
 
     @Test
-    fun visibilityOffMatchesTheAppIcon() = assertMatchesApp("ic_visibility_off_24", ViewerIcons.VISIBILITY_OFF_PATH, ViewerIcons.VIEWPORT)
+    fun visibilityOffMatchesItsDesign() = assertMatchesDesign("ic_visibility_off_24", ViewerIcons.VISIBILITY_OFF_PATH, ViewerIcons.VIEWPORT)
 
     @Test
-    fun visibilityOnMatchesTheAppIcon() = assertMatchesApp("ic_visibility_on_24", ViewerIcons.VISIBILITY_ON_PATH, ViewerIcons.VIEWPORT)
+    fun visibilityOnMatchesItsDesign() = assertMatchesDesign("ic_visibility_on_24", ViewerIcons.VISIBILITY_ON_PATH, ViewerIcons.VIEWPORT)
 
     @Test
     fun checkOnMatchesTheAppIcon() = assertMatchesApp("ic_check_on_24", ViewerIcons.CHECK_ON_PATH, ViewerIcons.VIEWPORT)

@@ -27,6 +27,9 @@ object ProbeScreens : Application.ActivityLifecycleCallbacks {
     val viewer: PdfViewer?
         get() = viewing?.get()
 
+    val front: Activity?
+        get() = viewer ?: cropper ?: placer ?: main
+
     override fun onActivityResumed(activity: Activity) {
         if (activity is MainActivity) resumed = WeakReference(activity)
         if (activity is PageCropper) cropping = WeakReference(activity)

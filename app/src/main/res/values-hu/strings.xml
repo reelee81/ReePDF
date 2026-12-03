@@ -27,13 +27,6 @@
     <string name="theme_dark">Sötét téma</string>
     <string name="theme_phone">Telefon témája</string>
     <string name="add_timestamp">Időbélyeg hozzáadása</string>
-    <string name="opt_year_yyyy">Év [YYYY]</string>
-    <string name="opt_year_yy">Év [YY]</string>
-    <string name="opt_month_mm">Hónap [MM]</string>
-    <string name="opt_day_dd">Nap [DD]</string>
-    <string name="opt_hour_hh">Óra [hh]</string>
-    <string name="opt_minute_mm">Perc [mm]</string>
-    <string name="opt_second_ss">Másodperc [ss]</string>
     <string name="landscape">Fekvő tájolás</string>
     <string name="print_page_scale">Skála</string>
     <string name="print_page_scale_off">Ki</string>
@@ -45,13 +38,6 @@
     <string name="settings_saved">Beállítások mentve</string>
     <string name="select_a_page">Válassz egy oldalt.</string>
     <string name="share_pdf_file">PDF fájl megosztása</string>
-    <string name="enter_pdf_password">Add meg a PDF jelszavát</string>
-    <string name="password_again">Jelszó még egyszer</string>
-    <string name="password_hint">Jelszó</string>
-    <string name="toggle_password_visibility">Jelszó láthatóságának váltása</string>
-    <string name="wrong_password">Hibás jelszó</string>
-    <string name="password_empty">A jelszó nem lehet üres</string>
-    <string name="password_do_not_match">A jelszavak nem egyeznek</string>
     <string name="in_progress_my">Feldolgozás folyamatban\u2026</string>
     <string name="in_progress_opening">Megnyitás\u2026</string>
     <string name="in_progress_adding_empty_page">Üres oldal hozzáadása\u2026</string>

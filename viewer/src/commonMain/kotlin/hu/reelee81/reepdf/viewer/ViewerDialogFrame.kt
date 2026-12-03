@@ -1,5 +1,6 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -30,10 +32,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -48,7 +53,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 internal fun ViewerDialog(
@@ -88,7 +97,7 @@ internal fun ViewerDialogPanel(
     mainPanelWidth: Dp,
     padding: PaddingValues = NO_PADDING,
     horizontalAlignment: Alignment.Horizontal = Alignment.Start,
-    scroll: ScrollState? = null,
+    scroll: DialogScroll? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
@@ -96,7 +105,7 @@ internal fun ViewerDialogPanel(
             .fillMaxWidth()
             .background(colors.alertdialogBackgroundColor.default, RoundedCornerShape(PANEL_RADIUS))
             .pointerInput(Unit) { detectTapGestures { } }
-            .then(if (scroll == null) Modifier else Modifier.verticalScroll(scroll))
+            .then(if (scroll == null) Modifier else Modifier.dialogScroll(scroll, colors.normalTextColor.default, padding))
             .padding(padding),
         horizontalAlignment = horizontalAlignment,
         content = content
@@ -116,7 +125,7 @@ internal fun ColumnScope.ViewerDialogText(
         text = text,
         modifier = Modifier.weight(1f, fill = false)
             .padding(margin)
-            .verticalScroll(rememberScrollState())
+            .dialogScroll(rememberDialogScroll(), color, padding)
             .fillMaxWidth()
             .padding(padding),
         style = dialogTextStyle(size, color, fontFamily)
@@ -237,6 +246,64 @@ private fun DrawScope.drawBar(color: Color, start: Float, end: Float) {
     drawRoundRect(color, Offset(from, 0f), Size(to - from, size.height), CornerRadius(size.height / 2))
 }
 
+internal class DialogScroll(val state: ScrollState) {
+    private val shown = Animatable(0f)
+
+    suspend fun follow() {
+        var measured: Pair<Int, Int>? = null
+        snapshotFlow { Triple(state.value, state.maxValue, state.viewportSize) }.collectLatest { (_, max, viewport) ->
+            val resized = measured != max to viewport
+            measured = max to viewport
+            if (!scrollable(viewport, max)) {
+                shown.snapTo(0f)
+                return@collectLatest
+            }
+            shown.snapTo(1f)
+            delay((if (resized) SCROLLBAR_AWAKE_MS else SCROLLBAR_HOLD_MS).milliseconds)
+            shown.animateTo(0f, tween(SCROLLBAR_FADE_MS, easing = LinearEasing))
+        }
+    }
+
+    fun drawThumb(scope: DrawScope, color: Color, insets: PaddingValues) = with(scope) {
+        val alpha = shown.value
+        if (alpha <= 0f) return@with
+        val top = insets.calculateTopPadding().toPx()
+        val track = size.height - insets.calculateBottomPadding().toPx() - top
+        val thickness = SCROLLBAR_WIDTH.toPx()
+        val thumb = scrollThumb(track, state.viewportSize, state.maxValue, state.value, thickness) ?: return@with
+        val end = insets.calculateEndPadding(layoutDirection).toPx()
+        val x = if (layoutDirection == LayoutDirection.Rtl) end else size.width - end - thickness
+        drawRect(
+            color.copy(alpha = color.alpha * SCROLLBAR_ALPHA * alpha),
+            Offset(x, top + thumb.start),
+            Size(thickness, thumb.endInclusive - thumb.start)
+        )
+    }
+}
+
+internal fun scrollThumb(track: Float, viewport: Int, max: Int, value: Int, thickness: Float): ClosedFloatingPointRange<Float>? {
+    if (!scrollable(viewport, max) || track <= 0f) return null
+    val length = maxOf(track * viewport / (viewport + max).toFloat(), thickness * 2).coerceAtMost(track)
+    val start = (track - length) * value.coerceIn(0, max) / max
+    return start..start + length
+}
+
+private fun scrollable(viewport: Int, max: Int): Boolean = viewport > 0 && max > 0 && max != Int.MAX_VALUE
+
+@Composable
+internal fun rememberDialogScroll(): DialogScroll {
+    val state = rememberScrollState()
+    val scroll = remember(state) { DialogScroll(state) }
+    LaunchedEffect(scroll) { scroll.follow() }
+    return scroll
+}
+
+internal fun Modifier.dialogScroll(scroll: DialogScroll, color: Color, insets: PaddingValues = NO_PADDING): Modifier =
+    drawWithContent {
+        drawContent()
+        scroll.drawThumb(this, color, insets)
+    }.verticalScroll(scroll.state)
+
 private fun Modifier.dialogFrame(mainPanelWidth: Dp): Modifier = widthIn(max = mainPanelWidth).padding(DIALOG_EDGE)
 
 internal fun dialogWidth(availableWidth: Dp, mainPanelWidth: Dp): Dp = minOf(availableWidth, mainPanelWidth) - DIALOG_EDGE * 2
@@ -257,3 +324,8 @@ private val BUTTON_TEXT_SIZE = 13.dp
 private val BUTTON_LINE_HEIGHT = 17.dp
 private const val PRESSED_ALPHA = 0.5f
 private const val CYCLE_MS = 1800
+private val SCROLLBAR_WIDTH = 4.dp
+private const val SCROLLBAR_ALPHA = 0x84 / 255f
+private const val SCROLLBAR_AWAKE_MS = 1200
+private const val SCROLLBAR_HOLD_MS = 400
+private const val SCROLLBAR_FADE_MS = 250

@@ -72,7 +72,6 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
     var refusesLaunch = false
 
     override var hasSourceParts = true
-    override var passwordShown = false
     override var backgroundWork = false
     override val workingText = "Working"
     override val updatingText = "Updating"
@@ -205,10 +204,12 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
 }
 
 internal class FakeDialogShell(private val calls: MutableList<String>) : MainDialogShell {
-    override val version = "3.35"
-
     override fun showLayer(shown: Boolean) {
         calls += "layer $shown"
+    }
+
+    override fun passwordWindow(shown: Boolean) {
+        calls += "password $shown"
     }
 
     override fun exitApp() {
@@ -229,6 +230,10 @@ internal class FakeDialogShell(private val calls: MutableList<String>) : MainDia
 
     override fun writeEmail(address: String) {
         calls += "email $address"
+    }
+
+    override fun insertIntoName(text: String) {
+        calls += "name $text"
     }
 }
 

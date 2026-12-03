@@ -41,7 +41,10 @@ class ProbeCommands(private val screen: MainActivity) {
             "hold" -> ProbeHold.hold(screen)
             "release" -> ProbeHold.release()
             "recreate", "recreateMain" -> recreate()
-            "back" -> back()
+            "back" -> {
+                back()
+                "ok=1"
+            }
             "tap" -> tap(first)
             "cell" -> cell(first)
             "cellTap" -> cellTap(first, intent.getStringExtra(SECOND))
@@ -62,7 +65,7 @@ class ProbeCommands(private val screen: MainActivity) {
         val chooserRows = if (chooser) screen.findViewById<ListView>(R.id.sic_listview)?.childCount ?: 0 else 0
         val busy = shown(R.id.overlay_progress_dialog) || shown(R.id.overlay_progress_dialog_update_ui) ||
             PdfOperationScreen.isPending(PdfOperations.runner(screen).state.value)
-        val focus = screen.currentFocus?.id?.takeIf { it != View.NO_ID }?.let(screen.resources::getResourceEntryName)
+        val focus = ProbeDialogs(screen).focus() ?: screen.currentFocus?.id?.takeIf { it != View.NO_ID }?.let(screen.resources::getResourceEntryName)
         val cursor = (screen.currentFocus as? EditText)?.selectionStart ?: -1
         val errors = FIELDS.map { (name, id) -> "${name}Err=${clean(screen.findViewById<EditText>(id).error)}" }
         val buttons = BUTTONS.map { (name, id) -> "$name=${button(id)}" }
@@ -309,9 +312,8 @@ class ProbeCommands(private val screen: MainActivity) {
         return "ok=1|resumed=${flag(screen === ProbeScreens.main)}|instance=${System.identityHashCode(screen)}"
     }
 
-    private fun back(): String {
+    private fun back() {
         screen.onBackPressedDispatcher.onBackPressed()
-        return "ok=1"
     }
 
     private fun tap(name: String?): String {
@@ -409,12 +411,8 @@ class ProbeCommands(private val screen: MainActivity) {
             "save" to R.id.save_pdf_file,
             "send" to R.id.send_pdf,
             "time" to R.id.add_time,
-            "tsOk" to R.id.dts_btn_ok,
-            "tsCancel" to R.id.dts_btn_cancel,
             "chooserNew" to R.id.sic_new,
-            "chooserRemove" to R.id.sic_remove,
-            "pwOk" to R.id.pwd_ok,
-            "pwCancel" to R.id.pwd_cancel
+            "chooserRemove" to R.id.sic_remove
         )
 
         val BUTTONS = listOf(

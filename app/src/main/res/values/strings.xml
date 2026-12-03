@@ -29,13 +29,6 @@
     <string name="theme_dark">Dark theme</string>
     <string name="theme_phone">Phone theme</string>
     <string name="add_timestamp">Add a timestamp</string>
-    <string name="opt_year_yyyy">Year [YYYY]</string>
-    <string name="opt_year_yy">Year [YY]</string>
-    <string name="opt_month_mm">Month [MM]</string>
-    <string name="opt_day_dd">Day [DD]</string>
-    <string name="opt_hour_hh">Hour [hh]</string>
-    <string name="opt_minute_mm">Minute [mm]</string>
-    <string name="opt_second_ss">Second [ss]</string>
     <string name="landscape">Landscape</string>
     <string name="print_page_scale">Scale</string>
     <string name="print_page_scale_off">Off</string>
@@ -47,13 +40,6 @@
     <string name="settings_saved">Settings saved</string>
     <string name="select_a_page">Select a page.</string>
     <string name="share_pdf_file">Share PDF file</string>
-    <string name="enter_pdf_password">Enter PDF password</string>
-    <string name="password_again">Password again</string>
-    <string name="password_hint">Password</string>
-    <string name="toggle_password_visibility">Toggle password visibility</string>
-    <string name="wrong_password">Wrong password</string>
-    <string name="password_empty">Password cannot be empty</string>
-    <string name="password_do_not_match">Passwords don\'t match</string>
     <string name="in_progress_my">Processing in progress\u2026</string>
     <string name="in_progress_opening">Opening\u2026</string>
     <string name="in_progress_adding_empty_page">Adding empty page\u2026</string>

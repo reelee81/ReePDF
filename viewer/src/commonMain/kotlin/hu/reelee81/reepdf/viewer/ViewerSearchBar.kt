@@ -4,10 +4,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -108,22 +106,21 @@ internal fun ViewerSearchBar(
         snapshotFlow { field.text.toString() }.collect { search.setQuery(it, page()) }
     }
 
-    Box(modifier.fillMaxWidth().height(BAR_HEIGHT).background(colors.pdfViewerSbBgColor.default)) {
-        Box(
-            Modifier.align(Alignment.CenterStart)
-                .size(NAVIGATION_SIZE)
-                .viewerTooltip(backLabel)
+    ViewerBarRow(modifier.fillMaxWidth().height(BAR_HEIGHT).background(colors.pdfViewerSbBgColor.default)) {
+        ViewerBarCell(
+            ((NAVIGATION_SIZE - ICON_SIZE) / 2).value,
+            ICON_SIZE.value,
+            Modifier.barSpan(0f, BOX_START.value)
+                .viewerTooltip(backLabel, center = NAVIGATION_SIZE / 2)
                 .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onBack)
-                .semantics { contentDescription = backLabel },
-            contentAlignment = Alignment.Center
+                .semantics { contentDescription = backLabel }
         ) {
             Image(rememberVectorPainter(ViewerIcons.arrowBack), null, Modifier.size(ICON_SIZE), colorFilter = iconTint)
         }
         CompositionLocalProvider(LocalTextSelectionColors provides selectionColors) {
             BasicTextField(
                 state = field,
-                modifier = Modifier.align(Alignment.CenterStart)
-                    .padding(start = BOX_START, end = BOX_END)
+                modifier = Modifier.barSpan(fill = false) { width -> BOX_START.value..width - BOX_END.value }
                     .fillMaxWidth()
                     .height(BOX_HEIGHT)
                     .background(viewerColors.searchBox, RoundedCornerShape(BOX_RADIUS))
@@ -178,7 +175,7 @@ internal fun ViewerSearchBar(
 }
 
 @Composable
-private fun BoxScope.SearchArrow(
+private fun SearchArrow(
     icon: ImageVector,
     label: String,
     areaEnd: Dp,
@@ -187,21 +184,15 @@ private fun BoxScope.SearchArrow(
     tint: ColorFilter,
     onClick: () -> Unit
 ) {
-    Box(
-        Modifier.align(Alignment.CenterEnd)
-            .padding(end = areaEnd)
-            .width(areaWidth)
-            .fillMaxHeight()
+    ViewerBarCell(
+        (areaWidth - iconEnd - ICON_SIZE).value,
+        ICON_SIZE.value,
+        Modifier.barSpan { width -> width - (areaEnd + areaWidth).value..width - areaEnd.value }
             .viewerTooltip(label, center = areaWidth - iconEnd - ICON_SIZE / 2)
             .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }
     ) {
-        Image(
-            rememberVectorPainter(icon),
-            null,
-            Modifier.align(Alignment.CenterEnd).padding(end = iconEnd).size(ICON_SIZE),
-            colorFilter = tint
-        )
+        Image(rememberVectorPainter(icon), null, Modifier.size(ICON_SIZE), colorFilter = tint)
     }
 }
 

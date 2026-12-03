@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -70,7 +69,7 @@ internal fun ViewerSignaturePadDialog(
                 mainPanelWidth = mainPanelWidth,
                 padding = PaddingValues(start = SIDE_PADDING, top = TOP_PADDING, end = SIDE_PADDING, bottom = BOTTOM_PADDING),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                scroll = rememberScrollState()
+                scroll = rememberDialogScroll()
             ) {
                 Box(Modifier.fillMaxWidth().height(TITLE_HEIGHT), contentAlignment = Alignment.Center) {
                     BasicText(

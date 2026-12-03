@@ -312,7 +312,8 @@ class MainScreenListTest {
             FakeWork(runner, calls),
             FakeStartup(calls),
             MainOperationBackup(),
-            FakeDialogShell(calls)
+            FakeDialogShell(calls),
+            "3.35"
         )
         assertFalse(state.isBusy)
         state.list.dragStarted()

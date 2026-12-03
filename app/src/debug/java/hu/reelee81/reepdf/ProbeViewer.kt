@@ -20,8 +20,14 @@ class ProbeViewer(private val screen: PdfViewer) {
             "viewer" -> state(state)
             "vwEdit" -> edit(state)
             "vwStroke" -> stroke(state)
-            "vwBack" -> back()
-            "vwClose" -> close()
+            "vwBack" -> {
+                back()
+                "ok=1"
+            }
+            "vwClose" -> {
+                close()
+                "ok=1"
+            }
             "vwEraseAll" -> eraseAll(state)
             "vwPad" -> pad(state, first)
             "vwPadDraw" -> padDraw(state)
@@ -33,6 +39,7 @@ class ProbeViewer(private val screen: PdfViewer) {
             "vwReopen" -> ProbeViewerHold.reopen(state, model.file?.absolutePath)
             "vwStep" -> ProbeViewerHold.step(state)
             "vwOrient" -> ProbeWindow.orient(screen, first)
+            "vwSearch" -> search(state)
             else -> "error=command"
         }
     }
@@ -63,6 +70,12 @@ class ProbeViewer(private val screen: PdfViewer) {
             "editing=${flag(editor.isActive)}",
             "changes=${flag(editor.state.hasChanges)}",
             "tool=${editor.settings.tool.name}",
+            "paused=${flag(editor.paused)}",
+            "row=${flag(editor.rowOpen)}",
+            "panel=${editor.panel?.name ?: "none"}",
+            "undo=${flag(editor.canUndo)}",
+            "redo=${flag(editor.canRedo)}",
+            "search=${flag(state.search.isActive)}",
             "question=${editor.question?.name ?: "none"}",
             "pad=${pad?.slot ?: "none"}",
             "padEmpty=${pad?.let { flag(it.isEmpty) } ?: "-"}",
@@ -92,14 +105,12 @@ class ProbeViewer(private val screen: PdfViewer) {
         return "ok=1|changes=${flag(editor.state.hasChanges)}"
     }
 
-    private fun back(): String {
+    private fun back() {
         screen.onBack()
-        return "ok=1"
     }
 
-    private fun close(): String {
+    private fun close() {
         screen.finish()
-        return "ok=1"
     }
 
     private fun eraseAll(state: ViewerState): String {
@@ -140,6 +151,12 @@ class ProbeViewer(private val screen: PdfViewer) {
         if (state.editor.signatures.deleting == null) return "error=closed"
         state.editor.signatures.confirmDelete()
         return "ok=1"
+    }
+
+    private fun search(state: ViewerState): String {
+        if (state.layout == null || state.isWaiting) return "error=ready"
+        state.startSearch()
+        return if (state.search.isActive) "ok=1" else "error=refused"
     }
 
     private fun save(state: ViewerState): String {

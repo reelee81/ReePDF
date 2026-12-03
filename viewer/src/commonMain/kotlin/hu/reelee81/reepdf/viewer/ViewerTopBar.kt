@@ -4,10 +4,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicText
@@ -52,12 +50,10 @@ internal fun ViewerTopBar(
     val density = LocalDensity.current
     val iconTint = ColorFilter.tint(colors.toolbarNavigationIconColor.default)
     val backLabel = stringResource(Res.string.viewer_back)
-    Row(
-        modifier.fillMaxWidth().height(BAR_HEIGHT).background(colors.pdfViewerSbBgColor.default),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    val count = actions.size
+    ViewerBarRow(modifier.fillMaxWidth().height(BAR_HEIGHT).background(colors.pdfViewerSbBgColor.default)) {
         Box(
-            Modifier.size(NAVIGATION_SIZE)
+            Modifier.barSpan(0f, ViewerTopBarLayout.BACK)
                 .viewerTooltip(backLabel)
                 .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onBack)
                 .semantics { contentDescription = backLabel },
@@ -67,7 +63,9 @@ internal fun ViewerTopBar(
         }
         BasicText(
             text = title,
-            modifier = Modifier.weight(1f).padding(start = TITLE_MARGIN, end = TITLE_MARGIN),
+            modifier = Modifier.barSpan(fill = false) { width ->
+                ViewerTopBarLayout.TITLE_START..ViewerTopBarLayout.TITLE_START + ViewerTopBarLayout.titleWidth(count, width)
+            },
             style = TextStyle(
                 color = colors.toolbarTitleTextColor.default,
                 fontSize = with(density) { TITLE_SIZE.toSp() },
@@ -86,13 +84,13 @@ internal fun ViewerTopBar(
             } else {
                 Modifier.toggleable(checked, interactionSource = null, indication = null, role = Role.Switch) { action.onClick() }
             }
-            Box(
-                Modifier.padding(end = if (index == actions.lastIndex) LAST_ACTION_END_MARGIN else ACTION_END_MARGIN)
-                    .size(ACTION_SIZE)
-                    .viewerTooltip(action.label, height = BAR_HEIGHT)
+            ViewerBarCell(
+                0f,
+                ViewerTopBarLayout.STEP,
+                Modifier.barSpan { width -> ViewerTopBarLayout.actionLeft(index, count, width)..ViewerTopBarLayout.actionRight(index, count, width) }
+                    .viewerTooltip(action.label, center = (ViewerTopBarLayout.STEP / 2).dp)
                     .then(press)
-                    .semantics { contentDescription = action.label },
-                contentAlignment = Alignment.Center
+                    .semantics { contentDescription = action.label }
             ) {
                 val tint = action.tint?.let(ColorFilter::tint) ?: iconTint
                 Image(rememberVectorPainter(action.icon), null, Modifier.size(ICON_SIZE), colorFilter = tint)
@@ -101,16 +99,29 @@ internal fun ViewerTopBar(
     }
 }
 
+internal object ViewerTopBarLayout {
+    const val ICON = 24f
+    const val GAP = 20f
+    const val STEP = ICON + GAP
+    const val EDGE = 16f
+    const val BACK = (EDGE + ICON / 2) * 2
+    const val TITLE_START = BACK / 2 + ICON / 2 + GAP
+
+    fun actionCenter(index: Int, count: Int, width: Float): Float = width - EDGE - ICON / 2 - STEP * (count - 1 - index)
+
+    fun actionLeft(index: Int, count: Int, width: Float): Float = actionCenter(index, count, width) - STEP / 2
+
+    fun actionRight(index: Int, count: Int, width: Float): Float =
+        if (index == count - 1) width else actionCenter(index, count, width) + STEP / 2
+
+    fun titleEnd(count: Int, width: Float): Float =
+        if (count == 0) width - EDGE else actionCenter(0, count, width) - ICON / 2 - GAP
+
+    fun titleWidth(count: Int, width: Float): Float = (titleEnd(count, width) - TITLE_START).coerceAtLeast(0f)
+}
+
 private val BAR_HEIGHT = 56.dp
-private val NAVIGATION_SIZE = 56.dp
-private val ICON_SIZE = 24.dp
-private val TITLE_MARGIN = 4.dp
+private val ICON_SIZE = ViewerTopBarLayout.ICON.dp
 private val TITLE_SIZE = 20.dp
 private val TITLE_LINE_HEIGHT = 24.dp
 private val TITLE_LETTER_SPACING = 0.009375.em
-private val ACTION_SIZE = 32.dp
-private val ACTION_GAP = 20.dp
-private val ACTION_EDGE = 16.dp
-private val ACTION_INSET = (ACTION_SIZE - ICON_SIZE) / 2
-private val LAST_ACTION_END_MARGIN = ACTION_EDGE - ACTION_INSET
-private val ACTION_END_MARGIN = ACTION_GAP - ACTION_INSET * 2

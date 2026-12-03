@@ -9,7 +9,10 @@ class ProbeCropper(private val screen: PageCropper) {
         "cropper" -> state()
         "cropperSet" -> set(intent.getStringExtra(FIRST), intent.getStringExtra(SECOND))
         "cropperSave" -> save()
-        "cropperBack" -> back()
+        "cropperBack" -> {
+            back()
+            "ok=1"
+        }
         "cropperDiscard" -> discard()
         "cropperOrient" -> ProbeWindow.orient(screen, intent.getStringExtra(FIRST))
         else -> "error=command"
@@ -47,9 +50,8 @@ class ProbeCropper(private val screen: PageCropper) {
         return "ok=1"
     }
 
-    private fun back(): String {
+    private fun back() {
         screen.onBack()
-        return "ok=1"
     }
 
     private fun discard(): String {

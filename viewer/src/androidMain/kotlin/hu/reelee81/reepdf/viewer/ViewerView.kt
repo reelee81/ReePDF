@@ -4,11 +4,17 @@ import android.content.Context
 import android.graphics.Rect
 import android.os.Build
 import android.view.View
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.findViewTreeLifecycleOwner
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -83,7 +89,22 @@ fun pageCropperView(
 fun mainDialogView(context: Context, dialogs: MainScreenDialogs, regularFont: Int, mediumFont: Int, mainPanelWidth: Int): View {
     val fontFamily = fontFamily(regularFont, mediumFont)
     return ComposeView(context).apply {
-        setContent { MainDialogLayer(dialogs, fontFamily, dimensionResource(mainPanelWidth)) }
+        setContent {
+            AutofillEndsWithTheScreen(dialogs)
+            MainDialogLayer(dialogs, fontFamily, dimensionResource(mainPanelWidth))
+        }
+    }
+}
+
+@Composable
+private fun AutofillEndsWithTheScreen(dialogs: MainScreenDialogs) {
+    val lifecycle = LocalView.current.findViewTreeLifecycleOwner()?.lifecycle
+    DisposableEffect(lifecycle) {
+        val ending = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_DESTROY) dialogs.destroyed()
+        }
+        lifecycle?.addObserver(ending)
+        onDispose { lifecycle?.removeObserver(ending) }
     }
 }
 
