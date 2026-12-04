@@ -107,7 +107,7 @@ internal fun ViewerSignaturePadDialog(
                         ViewerDialogButton(stringResource(Res.string.clear_text), pad::clear, enabled = !pad.isEmpty),
                         ViewerDialogButton(stringResource(Res.string.ok_text), editor::confirmSignaturePad, enabled = !pad.isEmpty)
                     ),
-                    colors,
+                    viewerColors,
                     fontFamily
                 )
             }

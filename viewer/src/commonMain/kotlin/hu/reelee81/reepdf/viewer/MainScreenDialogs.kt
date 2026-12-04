@@ -82,6 +82,9 @@ sealed class MainScreenDialog(val kind: MainDialog) {
 
         companion object {
             const val SETTING_ROWS = 4
+            val DPI_ROWS = 0..1
+            const val SCAN_ROW = 2
+            const val GRAY_ROW = 3
         }
     }
 
@@ -163,7 +166,8 @@ class MainScreenDialogs internal constructor(
     val version: String,
     private val shell: MainDialogShell,
     private val currentPosition: (List<Int>) -> Int?,
-    private val startPosition: (List<Int>, Int, Boolean) -> Unit
+    private val startPosition: (List<Int>, Int, Boolean) -> Unit,
+    private val showLayer: () -> Unit
 ) {
     var shown: List<MainScreenDialog> by mutableStateOf(emptyList())
         private set
@@ -176,7 +180,7 @@ class MainScreenDialogs internal constructor(
         val secured = isOpen(MainDialog.PASSWORD)
         shown = shown - replaced.toSet() + dialog
         if (!secured && dialog.kind == MainDialog.PASSWORD) shell.passwordWindow(true)
-        shell.showLayer(true)
+        showLayer()
         replaced.forEach { ended(it, null) }
     }
 
@@ -291,7 +295,7 @@ class MainScreenDialogs internal constructor(
     private fun end(closing: List<MainScreenDialog>, answer: String?) {
         if (answer == null) cancelAutofill(closing)
         shown = shown - closing.toSet()
-        if (shown.isEmpty()) shell.showLayer(false)
+        if (shown.isEmpty()) showLayer()
         if (closing.any { it.kind == MainDialog.PASSWORD } && !isOpen(MainDialog.PASSWORD)) shell.passwordWindow(false)
         closing.forEach { ended(it, answer) }
     }

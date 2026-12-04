@@ -115,6 +115,7 @@ fun PageCropperScreen(
                 ViewerSaveQuestion(
                     text = stringResource(Res.string.crop_question),
                     colors = colors,
+                    viewerColors = viewerColors,
                     overlayColor = palette.dialogOverlayBackgroundColor,
                     fontFamily = fontFamily,
                     mainPanelWidth = mainPanelWidth,

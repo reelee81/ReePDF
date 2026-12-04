@@ -147,6 +147,7 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                 ViewerEditQuestion.EXIT -> ViewerSaveQuestion(
                     text = stringResource(Res.string.edit_question),
                     colors = colors,
+                    viewerColors = viewerColors,
                     overlayColor = palette.dialogOverlayBackgroundColor,
                     fontFamily = fontFamily,
                     mainPanelWidth = mainPanelWidth,
@@ -157,6 +158,7 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                 ViewerEditQuestion.ERASE_ALL -> ViewerSaveQuestion(
                     text = stringResource(Res.string.edit_erase_all_question),
                     colors = colors,
+                    viewerColors = viewerColors,
                     overlayColor = palette.dialogOverlayBackgroundColor,
                     fontFamily = fontFamily,
                     mainPanelWidth = mainPanelWidth,
@@ -178,6 +180,7 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                 ViewerSaveQuestion(
                     text = stringResource(if (slot == 0) Res.string.edit_signature_1_delete_question else Res.string.edit_signature_2_delete_question),
                     colors = colors,
+                    viewerColors = viewerColors,
                     overlayColor = palette.dialogOverlayBackgroundColor,
                     fontFamily = fontFamily,
                     mainPanelWidth = mainPanelWidth,
@@ -204,6 +207,7 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                         ),
                         buttonLabel = stringResource(if (leaves) Res.string.back_to_main_screen else Res.string.cancel_text),
                         colors = colors,
+                        viewerColors = viewerColors,
                         overlayColor = palette.dialogOverlayBackgroundColor,
                         fontFamily = fontFamily,
                         mainPanelWidth = mainPanelWidth,

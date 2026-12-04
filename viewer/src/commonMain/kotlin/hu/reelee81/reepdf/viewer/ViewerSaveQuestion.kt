@@ -17,6 +17,7 @@ import org.jetbrains.compose.resources.stringResource
 internal fun ViewerSaveQuestion(
     text: String,
     colors: ReeColors,
+    viewerColors: ViewerColors,
     overlayColor: Color,
     fontFamily: FontFamily,
     mainPanelWidth: Dp,
@@ -34,7 +35,7 @@ internal fun ViewerSaveQuestion(
                 ViewerDialogButton(stringResource(firstButton), onDiscard),
                 ViewerDialogButton(stringResource(secondButton), onSave)
             ),
-            colors,
+            viewerColors,
             fontFamily
         )
     }

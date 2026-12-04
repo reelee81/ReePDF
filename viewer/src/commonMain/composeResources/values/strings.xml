@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="cancel_text">CANCEL</string>
+    <string name="progress_percent">%1$d%</string>
     <string name="pdf_wait_reading_pages">Reading page(s)…</string>
     <string name="pdf_wait_reading_edited_pages">Reading edited page(s)…</string>
     <string name="edit_pdf">Edit</string>

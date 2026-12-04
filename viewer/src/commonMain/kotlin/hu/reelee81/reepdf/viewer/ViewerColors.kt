@@ -38,6 +38,15 @@ class ViewerColors private constructor(night: Boolean) {
         ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight065)
     )
     val chooserLine = (if (night) p.white else p.black).copy(alpha = CHOOSER_LINE_ALPHA)
+    val progressText = if (night) p.darkLight100 else p.darkLight000
+    val progressIndicator = p.teal100
+    val progressTrack = if (night) p.darkLight025 else p.darkLight100
+    val textButton = ReeColor(
+        if (night) p.darkLight100 else p.darkLight000,
+        ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight065),
+        ReeColorState.PRESSED to (if (night) p.darkLight075 else p.darkLight025)
+    )
+    val textButtonPressed = if (night) p.darkLight050 else p.darkLight065
 
     companion object {
         private const val CHOOSER_LINE_ALPHA = 0.12f

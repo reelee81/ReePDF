@@ -57,7 +57,7 @@ class MainScreenState(
     work: MainOperationShell,
     startupShell: MainStartupShell,
     backup: MainOperationBackup,
-    dialogShell: MainDialogShell,
+    private val dialogShell: MainDialogShell,
     signatureShell: MainSignatureShell,
     version: String
 ) {
@@ -75,12 +75,14 @@ class MainScreenState(
 
     val startup: MainScreenStartup = MainScreenStartup(scope, runner, startupShell, work, shell, this)
 
-    val dialogs: MainScreenDialogs = MainScreenDialogs(version, dialogShell, list::currentPosition, operations::position)
+    val dialogs: MainScreenDialogs = MainScreenDialogs(version, dialogShell, list::currentPosition, operations::position, ::showLayer)
 
     val signatures: MainScreenSignatures = MainScreenSignatures(scope, settings, shell, signatureShell, this)
 
     val isBusy: Boolean
         get() = fields.isProfileBusy || list.dragging
+
+    internal fun showLayer() = dialogShell.showLayer(dialogs.shown.isNotEmpty() || operations.progressShown)
 
     fun resumed() {
         isAlive = true

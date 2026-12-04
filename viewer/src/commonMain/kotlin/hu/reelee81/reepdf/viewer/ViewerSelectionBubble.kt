@@ -35,6 +35,7 @@ import org.jetbrains.compose.resources.stringResource
 internal fun ViewerSelectionBubble(
     state: ViewerState,
     colors: ReeColors,
+    viewerColors: ViewerColors,
     fontFamily: FontFamily,
     onCopy: () -> Unit,
     modifier: Modifier = Modifier
@@ -50,9 +51,9 @@ internal fun ViewerSelectionBubble(
                     .padding(horizontal = ROW_PADDING),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                BubbleButton(stringResource(Res.string.selection_copy), colors, fontFamily, onCopy)
+                BubbleButton(stringResource(Res.string.selection_copy), viewerColors, fontFamily, onCopy)
                 if (showSelectAll) {
-                    BubbleButton(stringResource(Res.string.selection_select_all), colors, fontFamily) {
+                    BubbleButton(stringResource(Res.string.selection_select_all), viewerColors, fontFamily) {
                         state.selection.selectAll(page)
                     }
                 }
@@ -80,10 +81,10 @@ internal fun ViewerSelectionBubble(
 }
 
 @Composable
-private fun BubbleButton(text: String, colors: ReeColors, fontFamily: FontFamily, onClick: () -> Unit) {
+private fun BubbleButton(text: String, colors: ViewerColors, fontFamily: FontFamily, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val textColor = colors.materialTextbuttonTextColor.let { if (pressed) it.of(ReeColorState.PRESSED) else it.default }
+    val textColor = colors.textButton.let { if (pressed) it.of(ReeColorState.PRESSED) else it.default }
     val density = LocalDensity.current
     Box(
         Modifier.fillMaxHeight()

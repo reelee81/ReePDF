@@ -1,7 +1,6 @@
 package hu.reelee81.reepdf
 
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.Drawable
@@ -16,7 +15,6 @@ import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
-import androidx.core.view.isVisible
 import androidx.core.widget.ImageViewCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -58,31 +56,27 @@ class ProbeCommands(private val screen: MainActivity) {
         val selected = screen.screen.list.selectedCount
         val chooser = screen.screen.dialogs.isOpen(MainDialog.SIGNATURE_CHOOSER)
         val chooserRows = ProbeDialogs(screen).chooserRows()
-        val busy = shown(R.id.overlay_progress_dialog) || shown(R.id.overlay_progress_dialog_update_ui) ||
-            PdfOperationScreen.isPending(PdfOperations.runner(screen).state.value)
+        val windows = screen.screen.operations
+        val busy = windows.progressShown || PdfOperationScreen.isPending(PdfOperations.runner(screen).state.value)
         val focus = ProbeDialogs(screen).focus() ?: screen.currentFocus?.id?.takeIf { it != View.NO_ID }?.let(screen.resources::getResourceEntryName)
         val cursor = (screen.currentFocus as? EditText)?.selectionStart ?: -1
         val errors = FIELDS.map { (name, id) -> "${name}Err=${clean(screen.findViewById<EditText>(id).error)}" }
         val buttons = BUTTONS.map { (name, id) -> "$name=${button(id)}" }
         val operation = PdfOperations.runner(screen).state.value
-        val progress = shown(R.id.overlay_progress_dialog)
-        val updating = shown(R.id.overlay_progress_dialog_update_ui)
-        val progressText = when {
-            progress -> label(R.id.progress_bar_simple_text)
-            updating -> label(R.id.progress_bar_update_ui_simple_text)
-            else -> "-"
-        }
-        val cancel = if (progress) screen.findViewById<View>(R.id.progress_bar_cancel)?.let { flag(it.isEnabled) } ?: "-" else "-"
+        val progress = windows.operationWindow
+        val updating = windows.updateWindow
+        val progressText = (progress ?: updating)?.let { clean(it.text) } ?: "-"
+        val cancel = progress?.let { flag(it.cancelEnabled) } ?: "-"
         val dialogs = ProbeDialogs(screen).openNames()
         val keepAwake = (screen.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
         val operations = listOf(
             "op=${operationName(operation)}",
             "opKind=${operation.request?.kind?.name ?: "-"}",
             "opPercent=${(operation as? PdfOperationState.Running)?.percent?.toString() ?: "-"}",
-            "overlay=${(if (progress) 1 else 0) + (if (updating) 2 else 0)}",
+            "overlay=${(if (progress != null) 1 else 0) + (if (updating != null) 2 else 0)}",
             "overlayText=$progressText",
             "cancelOn=$cancel",
-            "lock=${flag(screen.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_LOCKED)}",
+            "lock=${flag(screen.orientationLocked)}",
             "awake=${flag(keepAwake)}",
             "dialogs=$dialogs"
         )
@@ -326,11 +320,7 @@ class ProbeCommands(private val screen: MainActivity) {
         return "ok=1"
     }
 
-    private fun shown(id: Int): Boolean = screen.findViewById<View>(id)?.isVisible == true
-
     private fun text(id: Int): String = clean(screen.findViewById<EditText>(id).text)
-
-    private fun label(id: Int): String = screen.findViewById<TextView>(id)?.let { clean(it.text) } ?: "-"
 
     private fun checked(id: Int): String = flag(screen.findViewById<CompoundButton>(id).isChecked)
 
@@ -372,7 +362,6 @@ class ProbeCommands(private val screen: MainActivity) {
             "deleteSelected" to R.id.delete_select,
             "rotateSelected" to R.id.rotate_left_select,
             "positionSelected" to R.id.position_select,
-            "progressCancel" to R.id.progress_bar_cancel,
             "print" to R.id.print_pdf,
             "save" to R.id.save_pdf_file,
             "send" to R.id.send_pdf,

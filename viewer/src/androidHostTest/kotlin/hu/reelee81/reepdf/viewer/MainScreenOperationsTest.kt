@@ -24,6 +24,7 @@ import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -59,7 +60,7 @@ class MainScreenOperationsTest {
     fun aTapShowsTheWindowLocksAndStartsWithTheShownLayoutTheArraysAndTheSelection() {
         list.select(1, checked = true)
         operations.rotate(2)
-        assertCalls("acceptProgress", "resetProgress", "showOperation ROTATION", "lock", "pausePrefetch", "launch ROTATION", "start 1")
+        assertCalls("acceptProgress", "resetProgress", "layer true", "showOperation", "lock", "pausePrefetch", "launch ROTATION", "start 1")
         val start = work.started.single()
         assertEquals(PdfOperationKind.ROTATION, start.kind)
         assertEquals("ROTATION", start.message)
@@ -264,8 +265,8 @@ class MainScreenOperationsTest {
         work.refusesLaunch = true
         assertFalse(operations.rebuild(null, MainStarter.FIELDS))
         assertCalls(
-            "acceptProgress", "resetProgress", "showOperation PAGE_LAYOUT", "lock", "pausePrefetch", "launch LAYOUT",
-            "resumePrefetch", "hideWindows", "unlock"
+            "acceptProgress", "resetProgress", "layer true", "showOperation", "lock", "pausePrefetch", "launch LAYOUT",
+            "resumePrefetch", "hideWindows", "layer false", "unlock"
         )
         assertFalse(operations.rebuilding)
         assertFalse(operations.blocked)
@@ -286,7 +287,7 @@ class MainScreenOperationsTest {
         assertTrue(operations.handedOver)
         calls.clear()
         work.releaseReload()
-        assertCalls("hideWindows", "unlock", "acknowledge 1", "handoverFinished")
+        assertCalls("hideWindows", "layer false", "unlock", "acknowledge 1", "handoverFinished")
         assertFalse(operations.blocked)
         assertFalse(operations.handedOver)
         assertEquals(PdfOperationState.Idle, runner.state.value)
@@ -337,11 +338,11 @@ class MainScreenOperationsTest {
         operations.emptyPage()
         calls.clear()
         finish(null)
-        assertCalls("resumePrefetch", "acknowledge 1", "tell SelectAPage", "hideWindows", "unlock")
+        assertCalls("resumePrefetch", "acknowledge 1", "tell SelectAPage", "hideWindows", "layer false", "unlock")
         operations.rotate(0)
         calls.clear()
         finish(null)
-        assertCalls("resumePrefetch", "acknowledge 2", "hideWindows", "unlock")
+        assertCalls("resumePrefetch", "acknowledge 2", "hideWindows", "layer false", "unlock")
         assertTrue(work.reloads.isEmpty())
     }
 
@@ -350,7 +351,7 @@ class MainScreenOperationsTest {
         operations.delete(0)
         calls.clear()
         finish(MainApplied(PageArrays(IntArray(0), IntArray(0), emptyMap()), 5, null, emptyList(), cleared = true, pageSizes = null))
-        assertCalls("resumePrefetch", "acknowledge 1", "clearWorkspace", "clearThumbnails", "showButtons", "hideWindows", "unlock")
+        assertCalls("resumePrefetch", "acknowledge 1", "clearWorkspace", "clearThumbnails", "showButtons", "hideWindows", "layer false", "unlock")
         assertEquals(0, list.positions.size)
         assertTrue(work.reloads.isEmpty())
     }
@@ -360,7 +361,7 @@ class MainScreenOperationsTest {
         operations.rotate(0)
         calls.clear()
         fail()
-        assertCalls("resumePrefetch", "acknowledge 1", "tell OperationFailed(failure=ROTATION, reason=broken)", "hideWindows", "unlock")
+        assertCalls("resumePrefetch", "acknowledge 1", "tell OperationFailed(failure=ROTATION, reason=broken)", "hideWindows", "layer false", "unlock")
         assertFalse(operations.cancelRestoring)
     }
 
@@ -371,13 +372,13 @@ class MainScreenOperationsTest {
         fail()
         assertCalls(
             "resumePrefetch", "acknowledge 1", "tell OperationFailed(failure=DELETE_GROUP, reason=broken)",
-            "hideWindows", "notify Updating ${MainOperations.PROGRESS_NONE}", "resetProgress", "showUpdate Updating",
+            "hideWindows", "layer false", "notify Updating ${MainOperations.PROGRESS_NONE}", "resetProgress", "layer true",
             "cancelProgress", "dropReloads", "readArrays", "resetThumbnails cancelLongRunningWorkAndCleanup", "acceptProgress", "reload"
         )
         assertTrue(operations.cancelRestoring)
         calls.clear()
         work.releaseReload()
-        assertCalls("unlock", "hideUpdate")
+        assertCalls("unlock", "hideUpdate", "layer false")
         assertFalse(operations.cancelRestoring)
         assertFalse(operations.blocked)
     }
@@ -391,7 +392,7 @@ class MainScreenOperationsTest {
         work.arraysRead = MainArraysRead(PageArrays(intArrayOf(1, 0, 0, 0), IntArray(4) { 5 }, emptyMap()), workspaceLeft = true)
         calls.clear()
         operations.cancelPressed()
-        assertCalls("cancel 1", "hideWindows", "notify Updating ${MainOperations.PROGRESS_NONE}", "resetProgress", "showUpdate Updating")
+        assertCalls("cancel 1", "hideWindows", "layer false", "notify Updating ${MainOperations.PROGRESS_NONE}", "resetProgress", "layer true")
         operations.onState(runner.state.value)
         calls.clear()
         runner.cancelled()
@@ -406,7 +407,7 @@ class MainScreenOperationsTest {
         assertReload(MainReload(3, -12, restorePrevious = true, selected = setOf(2), thumbnailsFrom = 0))
         calls.clear()
         work.releaseReload()
-        assertCalls("unlock", "hideUpdate", "acknowledge 1", "handoverFinished")
+        assertCalls("unlock", "hideUpdate", "layer false", "acknowledge 1", "handoverFinished")
         assertFalse(operations.cancelRestoring)
     }
 
@@ -428,11 +429,11 @@ class MainScreenOperationsTest {
         calls.clear()
         operations.freshStart()
         operations.onState(runner.state.value)
-        assertCalls("cancel 1", "notify Updating ${MainOperations.PROGRESS_NONE}", "resetProgress", "showUpdate Updating", "lock", "pausePrefetch")
+        assertCalls("cancel 1", "notify Updating ${MainOperations.PROGRESS_NONE}", "resetProgress", "layer true", "lock", "pausePrefetch")
         calls.clear()
         runner.cancelled()
         operations.onState(runner.state.value)
-        assertCalls("resumePrefetch", "acknowledge 1", "clearWorkspace", "hideUpdate", "unlock", "showButtons")
+        assertCalls("resumePrefetch", "acknowledge 1", "clearWorkspace", "hideUpdate", "layer false", "unlock", "showButtons")
         assertFalse(operations.blocked)
     }
 
@@ -455,10 +456,10 @@ class MainScreenOperationsTest {
         calls.clear()
         operations.onState(runner.state.value)
         operations.onState(runner.state.value)
-        assertCalls("acceptProgress", "resetProgress", "showOperation Rotation", "lock", "pausePrefetch")
+        assertCalls("acceptProgress", "resetProgress", "layer true", "showOperation", "lock", "pausePrefetch")
         calls.clear()
         finish(null)
-        assertCalls("resumePrefetch", "acknowledge 1", "hideWindows", "unlock", "reload")
+        assertCalls("resumePrefetch", "acknowledge 1", "hideWindows", "layer false", "unlock", "reload")
         assertReload(MainReload(7, -3, restorePrevious = false, selected = setOf(2)))
     }
 
@@ -468,7 +469,7 @@ class MainScreenOperationsTest {
         runner.cancel(1)
         calls.clear()
         operations.onState(runner.state.value)
-        assertCalls("notify Updating ${MainOperations.PROGRESS_NONE}", "resetProgress", "showUpdate Updating", "lock", "pausePrefetch")
+        assertCalls("notify Updating ${MainOperations.PROGRESS_NONE}", "resetProgress", "layer true", "lock", "pausePrefetch")
         assertTrue(operations.updateShown)
         assertFalse(operations.operationShown)
     }
@@ -478,7 +479,7 @@ class MainScreenOperationsTest {
         operations.start(PdfOperationKind.PRINT, MainStarter.USER, work::launch)
         calls.clear()
         finish(null)
-        assertCalls("resumePrefetch", "acknowledge 1", "hideWindows", "unlock", "deliver PRINT")
+        assertCalls("resumePrefetch", "acknowledge 1", "hideWindows", "layer false", "unlock", "deliver PRINT")
     }
 
     @Test
@@ -487,7 +488,7 @@ class MainScreenOperationsTest {
         operations.start(PdfOperationKind.SAVE_WRITE, MainStarter.RESULT, work::launch)
         calls.clear()
         finish(null)
-        assertCalls("resumePrefetch", "cleanupAfterSave", "acknowledge 1", "hideWindows", "unlock", "tell PdfSaved", "maybeRecreate")
+        assertCalls("resumePrefetch", "cleanupAfterSave", "acknowledge 1", "hideWindows", "layer false", "unlock", "tell PdfSaved", "maybeRecreate")
         assertNull(operations.pendingSavePath)
         assertNull(operations.pendingSaveName)
         operations.saveTargetAsked("/cache/out.pdf", "out.pdf")
@@ -496,7 +497,7 @@ class MainScreenOperationsTest {
         fail()
         assertCalls(
             "resumePrefetch", "cleanupAfterSave", "acknowledge 2", "tell OperationFailed(failure=GENERATE, reason=broken)",
-            "hideWindows", "unlock", "maybeRecreate"
+            "hideWindows", "layer false", "unlock", "maybeRecreate"
         )
     }
 
@@ -512,8 +513,8 @@ class MainScreenOperationsTest {
     @Test
     fun theCancelButtonCancelsTheShownOperationAndShowsTheUpdateWindow() {
         operations.cancelPressed()
-        assertCalls("hideWindows", "notify Updating ${MainOperations.PROGRESS_NONE}", "resetProgress", "showUpdate Updating")
-        operations.hideUpdate()
+        assertCalls()
+        assertFalse(operations.updateShown)
         operations.rotate(0)
         calls.clear()
         operations.cancelPressed()
@@ -537,29 +538,123 @@ class MainScreenOperationsTest {
     fun theOwnOperationWindowShowsTheOperationsPercentWithoutNotifying() {
         operations.rotate(0)
         assertEquals(MainTick.Wait, operations.tick(4_999, 0) { 30 })
-        assertEquals(MainTick.Draw(linear = true, percent = MainOperations.PROGRESS_INDETERMINATE, notify = false), operations.tick(5_000, 0) { 30 })
+        assertEquals(MainOperations.PROGRESS_INDETERMINATE, operations.operationWindow?.percent)
+        assertEquals(MainTick.Draw(percent = MainOperations.PROGRESS_INDETERMINATE, notify = false), operations.tick(5_000, 0) { 30 })
         assertFalse(operations.percentShown)
         runner.progress(40)
-        assertEquals(MainTick.Draw(linear = true, percent = 40, notify = false), operations.tick(5_500, 0) { 30 })
+        assertEquals(MainTick.Draw(percent = 40, notify = false), operations.tick(5_500, 0) { 30 })
         assertTrue(operations.percentShown)
+        assertEquals(40, operations.operationWindow?.percent)
+        runner.progress(null)
+        assertEquals(MainTick.Draw(percent = MainOperations.PROGRESS_INDETERMINATE, notify = false), operations.tick(6_000, 0) { null })
+        assertEquals(MainOperations.PROGRESS_INDETERMINATE, operations.operationWindow?.percent)
+    }
+
+    @Test
+    fun everyShownWindowStartsWithoutPercentAndKeepsItsOwnText() {
+        operations.rotate(0)
+        val first = operations.operationWindow!!
+        assertEquals("ROTATION", first.text)
+        runner.progress(55)
+        operations.tick(5_000, 0) { null }
+        assertEquals(55, first.percent)
+        finish(null)
+        assertNull(operations.operationWindow)
+        operations.delete(0)
+        val second = operations.operationWindow!!
+        assertNotSame(first, second)
+        assertEquals("DELETE", second.text)
+        assertEquals(MainOperations.PROGRESS_INDETERMINATE, second.percent)
+        assertTrue(second.cancelEnabled)
+    }
+
+    @Test
+    fun theUpdateWindowGetsThePercentOnlyWhileNoOperationWindowShows() {
+        operations.rotate(0)
+        operations.showUpdate("Restoring")
+        val update = operations.updateWindow!!
+        assertEquals("Restoring", update.text)
+        runner.progress(20)
+        assertEquals(MainTick.Draw(percent = 20, notify = false), operations.tick(5_000, 0) { 70 })
+        assertEquals(20, operations.operationWindow?.percent)
+        assertEquals(MainOperations.PROGRESS_INDETERMINATE, update.percent)
+        operations.hideUpdate()
+        operations.showUpdate(null)
+        assertEquals("Updating", operations.updateWindow?.text)
+    }
+
+    @Test
+    fun theCancelButtonWorksOnlyWhileItIsShownAndEnabled() {
+        operations.disableCancel()
+        operations.rotate(0)
+        assertTrue(operations.operationWindow!!.cancelEnabled)
+        operations.disableCancel()
+        assertFalse(operations.operationWindow!!.cancelEnabled)
+        calls.clear()
+        operations.cancelPressed()
+        assertCalls()
+        assertTrue(operations.operationShown)
+        finish(null)
+        operations.rotate(1)
+        assertTrue(operations.operationWindow!!.cancelEnabled)
+        calls.clear()
+        operations.cancelPressed()
+        assertEquals("cancel 2", calls.first())
+    }
+
+    @Test
+    fun theLayerShowsWhileADialogOrAProgressWindowIsOpen() {
+        val dialogs = state.dialogs
+        dialogs.open(MainScreenDialog.About)
+        dialogs.close(MainDialog.ABOUT)
+        assertLayers("layer true", "layer false")
+        operations.rotate(0)
+        finish(null)
+        assertLayers("layer true", "layer false")
+        dialogs.open(MainScreenDialog.About)
+        operations.rotate(1)
+        dialogs.close(MainDialog.ABOUT)
+        finish(null)
+        assertLayers("layer true", "layer true", "layer true", "layer false")
+        operations.rotate(2)
+        dialogs.open(MainScreenDialog.About)
+        finish(null)
+        dialogs.close(MainDialog.ABOUT)
+        assertLayers("layer true", "layer true", "layer true", "layer false")
+        operations.showUpdate(null)
+        operations.hideUpdate()
+        assertLayers("layer true", "layer false")
+    }
+
+    @Test
+    fun theWindowStateChangesBeforeTheShellIsCalled() {
+        work.windows = operations
+        operations.rotate(0)
+        finish(null)
+        operations.showUpdate(null)
+        operations.hideUpdate()
+        assertEquals(
+            listOf("layer true", "showOperation ROTATION/null/true", "hideWindows null/null/false", "layer false", "layer true", "hideUpdate null/null/false", "layer false"),
+            calls.filter { it.startsWith("layer") || it.startsWith("show") || it.startsWith("hide") }
+        )
     }
 
     @Test
     fun theUpdateWindowShowsTheScreensPercentAndNotifiesAtItsPace() {
         operations.showUpdate(null)
-        assertEquals(MainTick.Draw(linear = false, percent = 30, notify = true), operations.tick(6_000, 0) { 30 })
+        assertEquals(MainTick.Draw(percent = 30, notify = true), operations.tick(6_000, 0) { 30 })
         assertEquals(30, operations.notified)
-        assertEquals(MainTick.Draw(linear = false, percent = 30, notify = false), operations.tick(6_500, 0) { 30 })
-        assertEquals(MainTick.Draw(linear = false, percent = 31, notify = false), operations.tick(6_900, 0) { 31 })
-        assertEquals(MainTick.Draw(linear = false, percent = 31, notify = true), operations.tick(7_000, 0) { 31 })
+        assertEquals(MainTick.Draw(percent = 30, notify = false), operations.tick(6_500, 0) { 30 })
+        assertEquals(MainTick.Draw(percent = 31, notify = false), operations.tick(6_900, 0) { 31 })
+        assertEquals(MainTick.Draw(percent = 31, notify = true), operations.tick(7_000, 0) { 31 })
         operations.reloadStarted(ProgressMath.THUMBNAIL_PHASE_START)
-        assertEquals(MainTick.Draw(linear = false, percent = 90, notify = true), operations.tick(8_000, 0) { 31 })
+        assertEquals(MainTick.Draw(percent = 90, notify = true), operations.tick(8_000, 0) { 31 })
         operations.thumbnailsCounted(95)
-        assertEquals(MainTick.Draw(linear = false, percent = 95, notify = true), operations.tick(9_000, 0) { 31 })
+        assertEquals(MainTick.Draw(percent = 95, notify = true), operations.tick(9_000, 0) { 31 })
         operations.reloadReleased(ProgressMath.THUMBNAIL_PHASE_START)
         operations.reloadStarted(0)
         assertEquals(
-            MainTick.Draw(linear = false, percent = ProgressMath.screenPercent(50, ProgressMath.THUMBNAIL_PHASE_START)!!, notify = true),
+            MainTick.Draw(percent = ProgressMath.screenPercent(50, ProgressMath.THUMBNAIL_PHASE_START)!!, notify = true),
             operations.tick(10_000, 0) { 50 }
         )
         operations.hideUpdate()
@@ -610,6 +705,11 @@ class MainScreenOperationsTest {
     }
 
     private fun assertCalls(vararg expected: String) = assertEquals(expected.toList(), calls)
+
+    private fun assertLayers(vararg expected: String) {
+        assertEquals(expected.toList(), calls.filter { it.startsWith("layer") })
+        calls.clear()
+    }
 
     private fun assertReload(expected: MainReload) {
         val reload = work.reloads.last()

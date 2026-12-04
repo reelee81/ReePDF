@@ -1,6 +1,7 @@
 package hu.reelee81.reepdf.viewer
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import hu.reelee81.reepdf.core.MainBusy
@@ -102,7 +103,15 @@ class MainStart internal constructor(
 sealed interface MainTick {
     data object Stop : MainTick
     data object Wait : MainTick
-    data class Draw(val linear: Boolean, val percent: Int, val notify: Boolean) : MainTick
+    data class Draw(val percent: Int, val notify: Boolean) : MainTick
+}
+
+class MainProgressWindow internal constructor(val text: String) {
+    var percent by mutableIntStateOf(MainOperations.PROGRESS_INDETERMINATE)
+        internal set
+
+    var cancelEnabled by mutableStateOf(true)
+        internal set
 }
 
 interface MainOperationShell {
@@ -114,8 +123,7 @@ interface MainOperationShell {
     fun listSpot(): MainListSpot
     fun launchChange(start: MainStart): Long?
     fun changeOf(result: PdfOperationResult?): MainApplied?
-    fun showOperationWindow(message: String)
-    fun showUpdateWindow(message: String)
+    fun showOperationWindow()
     fun hideWindows()
     fun hideUpdateWindow()
     fun showNotification(message: String, percent: Int)
@@ -160,9 +168,9 @@ class MainScreenOperations internal constructor(
     private var pageSizesShare: Int? = null
     private val incoming = ArrayDeque<Any>()
 
-    var operationShown by mutableStateOf(false)
+    var operationWindow: MainProgressWindow? by mutableStateOf(null)
         private set
-    var updateShown by mutableStateOf(false)
+    var updateWindow: MainProgressWindow? by mutableStateOf(null)
         private set
     var blocked by mutableStateOf(false)
         private set
@@ -180,6 +188,12 @@ class MainScreenOperations internal constructor(
         private set
     var pendingSaveName: String? = null
         private set
+
+    val operationShown: Boolean
+        get() = operationWindow != null
+
+    val updateShown: Boolean
+        get() = updateWindow != null
 
     val progressShown: Boolean
         get() = operationShown || updateShown
@@ -331,29 +345,34 @@ class MainScreenOperations internal constructor(
     }
 
     fun cancelPressed() {
+        if (operationWindow?.cancelEnabled != true) return
         shownId?.let(runner::cancel)
         hideWindows()
         showUpdate(null)
+    }
+
+    fun disableCancel() {
+        operationWindow?.cancelEnabled = false
     }
 
     fun showUpdate(message: String?) {
         val resolved = message?.takeUnless { it.isBlank() } ?: work.updatingText
         work.showNotification(resolved, MainOperations.PROGRESS_NONE)
         resetProgress(resolved)
-        work.showUpdateWindow(resolved)
-        updateShown = true
+        updateWindow = MainProgressWindow(resolved)
         blocked = true
+        screen.showLayer()
     }
 
     fun hideUpdate() {
-        work.hideUpdateWindow()
-        updateShown = false
+        updateWindow = null
         blocked = false
+        work.hideUpdateWindow()
+        screen.showLayer()
     }
 
     fun tick(now: Long, startedAt: Long, trackerPercent: () -> Int?): MainTick {
-        val linear = operationShown
-        if (!linear && !updateShown) return MainTick.Stop
+        val window = operationWindow ?: updateWindow ?: return MainTick.Stop
         if (now - startedAt < ProgressNotifyPacing.REVEAL_MS) return MainTick.Wait
         val percent = MainOperations.progressPercent(
             overlayOwned,
@@ -363,12 +382,13 @@ class MainScreenOperations internal constructor(
             pageSizesShare
         ) ?: MainOperations.PROGRESS_INDETERMINATE
         if (percent >= 0) percentShown = true
+        window.percent = percent
         val notify = notifies() && ProgressNotifyPacing.waitMs(startedAt, notified, notifiedAt, percent, now) == 0L
         if (notify) {
             notified = percent
             notifiedAt = now
         }
-        return MainTick.Draw(linear, percent, notify)
+        return MainTick.Draw(percent, notify)
     }
 
     fun notifies(): Boolean = MainOperations.notifiesScreenProgress(overlayOwned, handoverId != null, runner.isHolding)
@@ -651,16 +671,18 @@ class MainScreenOperations internal constructor(
         }
         this.message = resolved
         notified = MainOperations.PROGRESS_NONE
-        work.showOperationWindow(resolved)
-        operationShown = true
+        operationWindow = MainProgressWindow(resolved)
         blocked = true
+        screen.showLayer()
+        work.showOperationWindow()
     }
 
     private fun hideWindows() {
-        work.hideWindows()
-        operationShown = false
-        updateShown = false
+        operationWindow = null
+        updateWindow = null
         blocked = false
+        work.hideWindows()
+        screen.showLayer()
     }
 
     private fun resetProgress(message: String) {

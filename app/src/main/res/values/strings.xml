@@ -20,7 +20,6 @@
     <string name="margin_xy_hint_text">0</string>
     <string name="position_x" translatable="false">X</string>
     <string name="position_y" translatable="false">Y</string>
-    <string name="cancel_text" tools:ignore="ButtonCase">CANCEL</string>
     <string name="theme_light">Light theme</string>
     <string name="theme_dark">Dark theme</string>
     <string name="theme_phone">Phone theme</string>

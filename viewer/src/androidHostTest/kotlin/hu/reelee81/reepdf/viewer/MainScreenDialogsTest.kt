@@ -20,14 +20,16 @@ class MainScreenDialogsTest {
     private val answers = mutableListOf<String?>()
     private val calls = mutableListOf<String>()
     private var current: Int? = 5
-    private val dialogs = MainScreenDialogs(
+    private val shell = FakeDialogShell(calls)
+    private val dialogs: MainScreenDialogs = MainScreenDialogs(
         "3.35",
-        FakeDialogShell(calls),
+        shell,
         { slots ->
             calls += "current $slots"
             current
         },
-        { slots, position, fromMainWindow -> calls += "position $slots $position $fromMainWindow" }
+        { slots, position, fromMainWindow -> calls += "position $slots $position $fromMainWindow" },
+        { shell.showLayer(dialogs.shown.isNotEmpty()) }
     )
 
     @After

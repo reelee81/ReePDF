@@ -1,14 +1,8 @@
 package hu.reelee81.reepdf.viewer
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,7 +33,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -166,7 +159,7 @@ internal fun dialogTextStyle(size: Dp, color: Color, fontFamily: FontFamily): Te
 internal class ViewerDialogButton(val label: String, val onClick: () -> Unit, val enabled: Boolean = true)
 
 @Composable
-internal fun ViewerDialogButtons(buttons: List<ViewerDialogButton>, colors: ReeColors, fontFamily: FontFamily) {
+internal fun ViewerDialogButtons(buttons: List<ViewerDialogButton>, colors: ViewerColors, fontFamily: FontFamily) {
     Row(Modifier.fillMaxWidth()) {
         for (button in buttons) {
             ViewerTextButton(button.label, colors, fontFamily, button.onClick, Modifier.weight(1f), button.enabled)
@@ -177,7 +170,7 @@ internal fun ViewerDialogButtons(buttons: List<ViewerDialogButton>, colors: ReeC
 @Composable
 internal fun ViewerTextButton(
     label: String,
-    colors: ReeColors,
+    colors: ViewerColors,
     fontFamily: FontFamily,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -187,11 +180,11 @@ internal fun ViewerTextButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val textColor = when {
-        !enabled -> colors.materialTextbuttonTextColor.of(ReeColorState.DISABLED)
-        pressed -> colors.materialTextbuttonTextColor.of(ReeColorState.PRESSED)
-        else -> colors.materialTextbuttonTextColor.default
+        !enabled -> colors.textButton.of(ReeColorState.DISABLED)
+        pressed -> colors.textButton.of(ReeColorState.PRESSED)
+        else -> colors.textButton.default
     }
-    val pressedBackground = colors.materialTextbuttonRippleColor.default.copy(alpha = PRESSED_ALPHA)
+    val pressedBackground = colors.textButtonPressed.copy(alpha = PRESSED_ALPHA)
     Box(
         modifier.padding(vertical = BUTTON_INSET)
             .heightIn(min = BUTTON_MIN_HEIGHT)
@@ -211,39 +204,6 @@ internal fun ViewerTextButton(
             )
         )
     }
-}
-
-@Composable
-internal fun ViewerProgressBar(indicator: Color, track: Color, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition()
-    val time by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = CYCLE_MS.toFloat(),
-        animationSpec = infiniteRepeatable(tween(CYCLE_MS, easing = LinearEasing), RepeatMode.Restart)
-    )
-    Canvas(modifier) {
-        val gap = GAP_FRACTION_DP.toPx() / size.width
-        val first = segment(time, 333f, 850f) to segment(time, 0f, 750f)
-        val second = segment(time, 1267f, 533f) to segment(time, 1000f, 567f)
-        val active = listOf(first, second).filter { (start, end) -> end > start }
-        var trackStart = 0f
-        for ((start, end) in active.sortedBy { it.first }) {
-            drawBar(track, trackStart, start - gap)
-            drawBar(indicator, start, end)
-            trackStart = end + gap
-        }
-        drawBar(track, trackStart, 1f)
-    }
-}
-
-private fun segment(time: Float, delay: Float, duration: Float): Float =
-    FastOutSlowInEasing.transform(((time - delay) / duration).coerceIn(0f, 1f))
-
-private fun DrawScope.drawBar(color: Color, start: Float, end: Float) {
-    val from = start.coerceIn(0f, 1f) * size.width
-    val to = end.coerceIn(0f, 1f) * size.width
-    if (to - from <= 0f) return
-    drawRoundRect(color, Offset(from, 0f), Size(to - from, size.height), CornerRadius(size.height / 2))
 }
 
 internal class DialogScroll(val state: ScrollState) {
@@ -315,7 +275,6 @@ private val TITLE_TOP = 16.dp
 private val TITLE_SIZE = 18.dp
 private val LINK_SIZE = 14.dp
 private val LINK_BOTTOM = 16.dp
-private val GAP_FRACTION_DP = 4.dp
 private val BUTTON_INSET = 4.dp
 private val BUTTON_MIN_HEIGHT = 40.dp
 private val BUTTON_RADIUS = 4.dp
@@ -323,7 +282,6 @@ private val BUTTON_PADDING = 12.dp
 private val BUTTON_TEXT_SIZE = 13.dp
 private val BUTTON_LINE_HEIGHT = 17.dp
 private const val PRESSED_ALPHA = 0.5f
-private const val CYCLE_MS = 1800
 private val SCROLLBAR_WIDTH = 4.dp
 private const val SCROLLBAR_ALPHA = 0x84 / 255f
 private const val SCROLLBAR_AWAKE_MS = 1200

@@ -64,6 +64,7 @@ class ViewerStringsTest {
     private companion object {
         val FORMAT_ARGUMENT = Regex("""%\d+\$[ds]""")
         val VIEWER_ONLY = setOf(
+            "cancel_text",
             "pdf_edits_restore_incomplete",
             "pdf_edits_save_interrupted",
             "edit_scroll",

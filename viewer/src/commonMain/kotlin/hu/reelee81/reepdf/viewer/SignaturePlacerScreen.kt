@@ -76,6 +76,7 @@ fun SignaturePlacerScreen(state: SignaturePlacerState, actions: SignaturePlacerA
                 ViewerSaveQuestion(
                     text = stringResource(Res.string.signature_position_question),
                     colors = colors,
+                    viewerColors = viewerColors,
                     overlayColor = palette.dialogOverlayBackgroundColor,
                     fontFamily = fontFamily,
                     mainPanelWidth = mainPanelWidth,

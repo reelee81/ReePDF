@@ -35,7 +35,6 @@ import android.text.Spanned
 import android.text.style.AbsoluteSizeSpan
 import android.util.Log
 import android.view.KeyEvent
-import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
@@ -48,7 +47,6 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResultLauncher
@@ -85,10 +83,8 @@ import androidx.window.layout.WindowInfoTracker
 import androidx.window.layout.WindowMetricsCalculator
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.checkbox.MaterialCheckBox
-import com.google.android.material.progressindicator.BaseProgressIndicator
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.google.android.material.textfield.TextInputEditText
-import com.google.android.material.textview.MaterialTextView
 import com.itextpdf.io.image.ImageDataFactory
 import com.itextpdf.kernel.geom.PageSize
 import com.itextpdf.kernel.geom.Rectangle
@@ -186,7 +182,6 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.time.Duration.Companion.milliseconds
@@ -215,6 +210,8 @@ class MainActivity : AppCompatActivity() {
         private const val PROGRESS_TICK_MS = 500L
         private const val PROGRESS_IDLE_MS = 5_000L
         private const val PENDING_INTENT_RETRY_MS = 500L
+        private const val STATE_ORIENTATION_PREVIOUS = "state_orientation_previous"
+        private const val STATE_ORIENTATION_FIXED = "state_orientation_fixed"
         private val NUMBER_FIELDS = listOf(MainField.ROWS, MainField.COLUMNS, MainField.MARGIN, MainField.X, MainField.Y)
 
         private val pendingIncomingFiles = HashSet<String>()
@@ -285,6 +282,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingCacheCleanupAfterExternalReturn = false
     private var didPauseForExternalAction = false
     private var orientationLockPrevRequested: Int? = null
+    private var orientationLockFixed = ActivityInfo.SCREEN_ORIENTATION_LOCKED
     private var uiModeRecreateScheduled: Boolean = false
     private var lastConfigSnapshotForDiff: Configuration? = null
 
@@ -429,9 +427,9 @@ class MainActivity : AppCompatActivity() {
                 MainApplied(PageArrays(it.rotation, it.position, it.crops), it.defaultPosition, it.config, it.selected, it.cleared, it.pageSizes)
             }
 
-        override fun showOperationWindow(message: String) = showProgressPanel(message)
-
-        override fun showUpdateWindow(message: String) = showUpdatePanel(message)
+        override fun showOperationWindow() {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
 
         override fun hideWindows() = hideProgressPanels()
 
@@ -682,6 +680,9 @@ class MainActivity : AppCompatActivity() {
 
     internal var dialogLayer: View? = null
         private set
+
+    internal val orientationLocked: Boolean
+        get() = orientationLockPrevRequested != null
 
     private val savePrefsLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK && result.data?.data != null) {
@@ -1173,6 +1174,7 @@ class MainActivity : AppCompatActivity() {
         setIntent(Intent())
 
         if (savedInstanceState == null) removeObsoleteSettings()
+        savedInstanceState?.let(::adoptOrientationLock)
         screen.startup.restore(savedInstanceState?.mainScreen())
 
         updateButtonsState()
@@ -1196,22 +1198,20 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    private fun dialogLayer(): View = dialogLayer ?: mainDialogView(this, screen.dialogs, screen.signatures, R.font.roboto_regular, R.font.roboto_medium, R.dimen.dp_9999_main).also { layer ->
+    private fun dialogLayer(): View = dialogLayer ?: mainDialogView(
+        this, screen.dialogs, screen.signatures, screen.operations, R.font.roboto_regular, R.font.roboto_medium, R.dimen.dp_9999_main
+    ).also { layer ->
         layer.isClickable = true
         layer.elevation = resources.getDimension(R.dimen.dp_9999)
         layer.isVisible = false
         val fill = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        binding.root.addView(layer, binding.root.indexOfChild(binding.overlayProgressDialog), fill)
+        binding.root.addView(layer, binding.root.indexOfChild(binding.rootScroll) + 1, fill)
         dialogLayer = layer
     }
 
     private fun showDialogLayer(shown: Boolean) {
         val layer = if (shown) dialogLayer() else dialogLayer ?: return
         layer.isVisible = shown
-        if (!shown) return
-        layer.bringToFront()
-        binding.overlayProgressDialog.bringToFront()
-        binding.overlayProgressDialogUpdateUi.bringToFront()
     }
 
     private fun requestExit() {
@@ -1306,15 +1306,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun reapplyPanelsMaxWidthFromResources() {
         val maxPxMain = resources.getDimensionPixelSize(R.dimen.dp_9999_main)
-        val maxPxOverlay = maxPxMain - binding.topPanel.paddingLeft - binding.topPanel.paddingRight
 
         listOf(binding.topPanel, binding.bottomPanel)
             .forEach { updateMatchConstraintMaxWidth(it, maxPxMain) }
-
-        listOf(
-            binding.overlayProgressDialogPanel,
-            binding.overlayProgressDialogUpdateUiPanel
-        ).forEach { updateMatchConstraintMaxWidth(it, maxPxOverlay) }
     }
 
     private fun updateMatchConstraintMaxWidth(view: View, maxWidthPx: Int) {
@@ -1477,6 +1471,25 @@ class MainActivity : AppCompatActivity() {
             null
         }
         outState.putMainScreen(screen.startup.saved(spot))
+        orientationLockPrevRequested?.let {
+            outState.putInt(STATE_ORIENTATION_PREVIOUS, it)
+            outState.putInt(STATE_ORIENTATION_FIXED, orientationLockFixed)
+        }
+    }
+
+    private fun adoptOrientationLock(saved: Bundle) {
+        if (!saved.containsKey(STATE_ORIENTATION_PREVIOUS)) return
+        val fixed = saved.getInt(STATE_ORIENTATION_FIXED, ActivityInfo.SCREEN_ORIENTATION_LOCKED)
+        val requested = requestedOrientation
+        if (requested != ActivityInfo.SCREEN_ORIENTATION_LOCKED && requested != fixed) return
+        orientationLockPrevRequested = saved.getInt(STATE_ORIENTATION_PREVIOUS)
+        orientationLockFixed = fixed
+    }
+
+    private fun currentFixedOrientation(): Int? {
+        if (window.peekDecorView()?.isAttachedToWindow != true) return null
+        val bounds = WindowMetricsCalculator.getOrCreate().computeMaximumWindowMetrics(this).bounds
+        return OrientationLock.fixed(ContextCompat.getDisplayOrDefault(this).rotation, bounds.width(), bounds.height())
     }
 
     private fun lockScreenOrientation() {
@@ -1486,6 +1499,7 @@ class MainActivity : AppCompatActivity() {
         val requested = requestedOrientation
         orientationLockPrevRequested =
             if (requested == ActivityInfo.SCREEN_ORIENTATION_LOCKED) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else requested
+        orientationLockFixed = currentFixedOrientation() ?: ActivityInfo.SCREEN_ORIENTATION_LOCKED
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
     }
 
@@ -1496,13 +1510,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val prev = orientationLockPrevRequested
-        if (prev == null) {
-            if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_LOCKED) {
-                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            }
-            return
-        }
+        val prev = orientationLockPrevRequested ?: return
         orientationLockPrevRequested = null
         requestedOrientation = prev
     }
@@ -1965,6 +1973,10 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
 
+        if (orientationLockPrevRequested != null && requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_LOCKED) {
+            currentFixedOrientation()?.let { orientationLockFixed = it }
+        }
+
         try {
             if (!isChangingConfigurations) {
                 val v = currentFocus
@@ -2049,8 +2061,6 @@ class MainActivity : AppCompatActivity() {
                 binding.root.removeCallbacks(progressTicker)
                 binding.root.removeCallbacks(pendingIncomingIntentRetry)
                 binding.root.removeCallbacks(workspaceFilesCheck)
-                binding.overlayProgressDialog.visibility = View.GONE
-                binding.overlayProgressDialogUpdateUi.visibility = View.GONE
             }
         }.onFailure {
         }
@@ -2185,26 +2195,9 @@ class MainActivity : AppCompatActivity() {
             ?.resetForNewDocument("$reason|${System.nanoTime()}")
     }
 
-    private fun showUpdatePanel(message: String) {
-        runCatching {
-            val panel = binding.overlayProgressDialogUpdateUiPanel
-            panel.removeAllViews()
-            val view = LayoutInflater.from(this).inflate(R.layout.progress_dialog_update_ui, panel, false)
-            view.findViewById<MaterialTextView>(R.id.progress_bar_update_ui_simple_text)?.text = message
-            panel.addView(view)
-            binding.overlayProgressDialogUpdateUi.visibility = View.VISIBLE
-        }.onFailure {
-        }
-    }
-
     private fun hideUpdatePanel() {
         PdfProcessingForegroundService.stop(this)
         binding.root.removeCallbacks(progressTicker)
-
-        runCatching {
-            binding.overlayProgressDialogUpdateUi.visibility = View.GONE
-        }.onFailure {
-        }
     }
 
     private suspend fun backupSelectionState() {
@@ -2219,29 +2212,6 @@ class MainActivity : AppCompatActivity() {
         PdfOperations.stateBackup.saveSelection(selected, spot.first.takeIf { it != RecyclerView.NO_POSITION }, spot.second)
     }
 
-    private fun showProgressPanel(message: String) {
-        runCatching {
-            val panel = binding.overlayProgressDialogPanel
-            panel.removeAllViews()
-            val view = LayoutInflater.from(this).inflate(R.layout.progress_dialog, panel, false)
-            view.findViewById<MaterialTextView>(R.id.progress_bar_simple_text)?.text = message
-            view.findViewById<MaterialTextView>(R.id.progress_bar_percent)?.let { percent ->
-                percent.minWidth = ceil(percent.paint.measureText(getString(R.string.progress_percent, 100))).toInt()
-            }
-
-            val btnCancel = view.findViewById<MaterialButton>(R.id.progress_bar_cancel)
-            btnCancel?.setOnClickListener {
-                screen.operations.cancelPressed()
-            }
-
-            panel.addView(view)
-            binding.overlayProgressDialog.visibility = View.VISIBLE
-        }.onFailure {
-        }
-
-        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    }
-
     private fun progressStage(remaining: Long): PdfProgress = progressTracker.stage(remaining)
 
     private fun renderProgress(): Boolean {
@@ -2254,40 +2224,14 @@ class MainActivity : AppCompatActivity() {
             MainTick.Wait -> return true
             is MainTick.Draw -> tick
         }
-        val percent = draw.percent
 
-        val indicator: BaseProgressIndicator<*>?
-        val label: TextView?
-        if (draw.linear) {
-            indicator = binding.overlayProgressDialogPanel.findViewById(R.id.progress_bar_indicator)
-            label = binding.overlayProgressDialogPanel.findViewById(R.id.progress_bar_percent)
-        } else {
-            indicator = binding.overlayProgressDialogUpdateUiPanel.findViewById(R.id.progress_bar_indicator_update_ui)
-            label = binding.overlayProgressDialogUpdateUiPanel.findViewById(R.id.progress_bar_update_ui_percent)
-        }
-        if (percent >= 0) {
-            if (indicator?.isIndeterminate == true) indicator.isIndeterminate = false
-            indicator?.setProgressCompat(percent, true)
-            label?.text = getString(R.string.progress_percent, percent)
-            label?.visibility = View.VISIBLE
-        } else {
-            if (indicator?.isIndeterminate == false) indicator.isIndeterminate = true
-            label?.visibility = if (draw.linear) View.GONE else View.INVISIBLE
-        }
-
-        if (draw.notify) PdfProcessingForegroundService.start(this, screen.operations.message, percent)
+        if (draw.notify) PdfProcessingForegroundService.start(this, screen.operations.message, draw.percent)
         return true
     }
 
     private fun hideProgressPanels() {
         PdfProcessingForegroundService.stop(this)
         binding.root.removeCallbacks(progressTicker)
-
-        runCatching {
-            binding.overlayProgressDialog.visibility = View.GONE
-            binding.overlayProgressDialogUpdateUi.visibility = View.GONE
-        }.onFailure {
-        }
 
         window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
@@ -2778,13 +2722,13 @@ class MainActivity : AppCompatActivity() {
 
             onStarted?.invoke()
 
-            runCatching {
-                binding.overlayProgressDialog.findViewById<MaterialButton>(R.id.progress_bar_cancel)?.isEnabled = false
+            screen.operations.disableCancel()
 
+            runCatching {
                 PdfOperations.stateBackup.clear()
             }
 
-            binding.overlayProgressDialog.post {
+            binding.root.post {
                 if (screen.operations.operationShown) return@post
                 if (screen.operations.cancelRestoring) return@post
 
@@ -3367,6 +3311,8 @@ class MainActivity : AppCompatActivity() {
 
         if (!screen.operations.handedOver && ::adapter.isInitialized) adapter.stopRendering()
 
+        if (orientationLockPrevRequested != null && !isChangingConfigurations) requestedOrientation = orientationLockFixed
+
         super.onStop()
     }
 
@@ -3731,22 +3677,6 @@ class MainActivity : AppCompatActivity() {
         setThemedBackArrow()
         screen.resumed()
         runCatching { snapshotInitialPrefsIfNeeded() }
-
-        runCatching {
-            if (screen.operations.progressShown) {
-                var indicator = binding.overlayProgressDialogPanel.findViewById<BaseProgressIndicator<*>>(R.id.progress_bar_indicator)
-
-                if (indicator == null) {
-                    indicator = binding.overlayProgressDialogUpdateUiPanel.findViewById(R.id.progress_bar_indicator_update_ui)
-                }
-
-                indicator?.post {
-                    indicator.hide()
-                    indicator.show()
-                }
-            }
-        }.onFailure {
-        }
 
         if (pendingCacheCleanupAfterExternalReturn && didPauseForExternalAction) {
             pendingCacheCleanupAfterExternalReturn = false

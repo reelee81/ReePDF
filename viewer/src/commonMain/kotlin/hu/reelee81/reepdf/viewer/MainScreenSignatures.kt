@@ -92,7 +92,7 @@ class MainScreenSignatures internal constructor(
 
     fun selectDpi(index: Int) {
         val chooser = chooser() ?: return
-        if (index !in DPI_ROWS) return
+        if (index !in MainScreenDialog.SignatureChooser.DPI_ROWS) return
         chooser.dpi = index
         settings.locked { it.write(MainSettings.currentValue(MainSettings.SIGNATURE_DPI, index)) }
     }
@@ -256,9 +256,5 @@ class MainScreenSignatures internal constructor(
     private fun typedMm(text: String): Float? {
         val trimmed = text.trim()
         return if (trimmed.isEmpty()) 0f else trimmed.toFloatOrNull()
-    }
-
-    private companion object {
-        val DPI_ROWS = 0..1
     }
 }

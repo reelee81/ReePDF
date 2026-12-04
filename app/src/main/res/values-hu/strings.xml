@@ -18,7 +18,6 @@
     <string name="password_out_text">Jelszavas mentés</string>
     <string name="row_column_hint_text">1</string>
     <string name="margin_xy_hint_text">0</string>
-    <string name="cancel_text" tools:ignore="ButtonCase">MÉGSE</string>
     <string name="theme_light">Világos téma</string>
     <string name="theme_dark">Sötét téma</string>
     <string name="theme_phone">Telefon témája</string>

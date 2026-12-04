@@ -90,6 +90,7 @@ fun mainDialogView(
     context: Context,
     dialogs: MainScreenDialogs,
     signatures: MainScreenSignatures,
+    operations: MainScreenOperations,
     regularFont: Int,
     mediumFont: Int,
     mainPanelWidth: Int
@@ -98,7 +99,7 @@ fun mainDialogView(
     return ComposeView(context).apply {
         setContent {
             AutofillEndsWithTheScreen(dialogs)
-            MainDialogLayer(dialogs, signatures, fontFamily, dimensionResource(mainPanelWidth))
+            MainDialogLayer(dialogs, signatures, operations, fontFamily, dimensionResource(mainPanelWidth))
         }
     }
 }

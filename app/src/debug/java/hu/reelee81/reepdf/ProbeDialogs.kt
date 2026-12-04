@@ -7,7 +7,6 @@ import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.TextView
 import androidx.appcompat.widget.Toolbar
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsNode
@@ -19,8 +18,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
-import com.google.android.material.progressindicator.BaseProgressIndicator
 import hu.reelee81.reepdf.core.MainDialog
+import hu.reelee81.reepdf.viewer.MainProgressWindow
 import hu.reelee81.reepdf.viewer.MainScreenDialog
 import hu.reelee81.reepdf.viewer.MainScreenDialogs
 import hu.reelee81.reepdf.viewer.MainScreenState
@@ -182,12 +181,14 @@ class ProbeDialogs(private val screen: MainActivity) {
     private fun chooserRow(index: String?): String {
         val dialog = chooser(dialogs()) ?: return "error=chooser"
         val row = index?.toIntOrNull()?.takeIf { it in 0 until dialog.rows } ?: return "error=row"
+        val rows = MainScreenDialog.SignatureChooser
+        if (row < rows.SETTING_ROWS && dialog.shownSettings.isEmpty()) return "error=row"
         val signatures = screen.screen.signatures
-        val signature = row - MainScreenDialog.SignatureChooser.SETTING_ROWS
+        val signature = row - rows.SETTING_ROWS
         val label = when (row) {
-            DPI_FIRST, DPI_SECOND -> dialog.shownSettings.getOrNull(row).also { signatures.selectDpi(row) }
-            SCAN_ROW -> dialog.shownSettings.getOrNull(row).also { signatures.toggleScanEffect() }
-            GRAY_ROW -> dialog.shownSettings.getOrNull(row).also { signatures.toggleGrayscale() }
+            in rows.DPI_ROWS -> dialog.shownSettings.getOrNull(row).also { signatures.selectDpi(row) }
+            rows.SCAN_ROW -> dialog.shownSettings.getOrNull(row).also { signatures.toggleScanEffect() }
+            rows.GRAY_ROW -> dialog.shownSettings.getOrNull(row).also { signatures.toggleGrayscale() }
             else -> dialog.signatures[signature].name.also { signatures.selectSignature(signature) }
         }
         return "ok=1|text=${clean(label)}"
@@ -207,6 +208,7 @@ class ProbeDialogs(private val screen: MainActivity) {
     fun openNames(): String = DIALOGS.filter { (_, kind) -> isOpen(kind) }.joinToString(",") { (name, _) -> name }.ifEmpty { "none" }
 
     fun tap(name: String?): String? {
+        if (name == PROGRESS_CANCEL) return progressCancel()
         val tap = TAPS[name] ?: return null
         val state = screen.screen
         if (!state.dialogs.isOpen(tap.kind) || !tap.enabled(state)) return "error=disabled"
@@ -223,6 +225,13 @@ class ProbeDialogs(private val screen: MainActivity) {
         )
     }
 
+    private fun progressCancel(): String {
+        val operations = screen.screen.operations
+        if (operations.operationWindow?.cancelEnabled != true) return "error=disabled"
+        operations.cancelPressed()
+        return "ok=1"
+    }
+
     private fun dialogs(): MainScreenDialogs = screen.screen.dialogs
 
     private fun isOpen(kind: MainDialog): Boolean = dialogs().isOpen(kind)
@@ -234,40 +243,28 @@ class ProbeDialogs(private val screen: MainActivity) {
         return "ok=1"
     }
 
-    private fun shownLayers(): List<View> {
-        val root = screen.findViewById<ViewGroup>(R.id.main) ?: return emptyList()
-        return (0 until root.childCount).map(root::getChildAt).filter { it.isVisible }
+    private fun shownLayer(): View? = screen.dialogLayer?.takeIf { it.isVisible }
+
+    private fun layerNames(): List<String> {
+        val operations = screen.screen.operations
+        return dialogs().shown.map { nameOfKind(it.kind) } +
+            listOfNotNull(PROGRESS.takeIf { operations.operationShown }, UPDATE.takeIf { operations.updateShown })
     }
 
-    private fun order(): String = shownLayers()
-        .flatMap { layer ->
-            if (layer === screen.dialogLayer) dialogs().shown.map { nameOfKind(it.kind) }
-            else listOfNotNull(OVERLAYS.firstOrNull { (_, id) -> id == layer.id }?.first)
-        }
+    private fun order(): String = (if (shownLayer() == null) emptyList() else layerNames())
         .joinToString(",")
         .ifEmpty { "none" }
 
-    private fun panels(): String = shownLayers()
-        .mapNotNull { layer ->
-            if (layer === screen.dialogLayer) return@mapNotNull runCatching { composePanel(layer) }.getOrNull()
-            val name = OVERLAYS.firstOrNull { (_, id) -> id == layer.id }?.first ?: return@mapNotNull null
-            (layer as? ViewGroup)?.getChildAt(0)?.let { panel ->
-                val at = IntArray(2)
-                panel.getLocationOnScreen(at)
-                "$name:${at[0]},${at[1]},${at[0] + panel.width},${at[1] + panel.height}"
-            }
-        }
-        .joinToString(";")
-        .ifEmpty { "none" }
+    private fun panels(): String = shownLayer()?.let { layer -> runCatching { composePanel(layer) }.getOrNull() } ?: "none"
 
     private fun composePanel(layer: View): String? {
-        val top = dialogs().shown.lastOrNull() ?: return null
+        val top = layerNames().lastOrNull() ?: return null
         if (layer.width <= 0 || layer.height <= 0) return null
         val rows = opaqueSpan(layer, 1, layer.height, layer.width / 2, 0) ?: return null
         val columns = opaqueSpan(layer, layer.width, 1, 0, (rows.first + rows.last) / 2) ?: return null
         val at = IntArray(2)
         layer.getLocationOnScreen(at)
-        return "${nameOfKind(top.kind)}:${at[0] + columns.first},${at[1] + rows.first},${at[0] + columns.last + 1},${at[1] + rows.last + 1}"
+        return "$top:${at[0] + columns.first},${at[1] + rows.first},${at[0] + columns.last + 1},${at[1] + rows.last + 1}"
     }
 
     private fun opaqueSpan(layer: View, width: Int, height: Int, left: Int, top: Int): IntRange? {
@@ -293,26 +290,17 @@ class ProbeDialogs(private val screen: MainActivity) {
         return dialog.lines.joinToString(";") { "${it.kind}:${clean(it.name)}:${it.pages}" }
     }
 
+    private fun shownWindow(): MainProgressWindow? = screen.screen.operations.let { it.operationWindow ?: it.updateWindow }
+
     private fun percent(): String {
-        val id = when {
-            shown(R.id.overlay_progress_dialog) -> R.id.progress_bar_percent
-            shown(R.id.overlay_progress_dialog_update_ui) -> R.id.progress_bar_update_ui_percent
-            else -> return "-"
-        }
-        return screen.findViewById<TextView>(id)?.takeIf { it.isVisible }?.let { clean(it.text) } ?: "-"
+        val window = shownWindow() ?: return "-"
+        return if (window.percent >= 0) clean(screen.getString(R.string.progress_percent, window.percent)) else "-"
     }
 
     private fun bar(): String {
-        val id = when {
-            shown(R.id.overlay_progress_dialog) -> R.id.progress_bar_indicator
-            shown(R.id.overlay_progress_dialog_update_ui) -> R.id.progress_bar_indicator_update_ui
-            else -> return "-"
-        }
-        val indicator = screen.findViewById<BaseProgressIndicator<*>>(id) ?: return "-"
-        return if (indicator.isIndeterminate) "ind" else "det"
+        val window = shownWindow() ?: return "-"
+        return if (window.percent >= 0) "det" else "ind"
     }
-
-    private fun shown(id: Int): Boolean = screen.findViewById<View>(id)?.isVisible == true
 
     private fun flag(value: Boolean): String = ProbeWindow.flag(value)
 
@@ -327,10 +315,9 @@ class ProbeDialogs(private val screen: MainActivity) {
         )
 
         private const val OVERLAY_ALPHA = 0x80
-        private const val DPI_FIRST = 0
-        private const val DPI_SECOND = 1
-        private const val SCAN_ROW = 2
-        private const val GRAY_ROW = 3
+        private const val PROGRESS_CANCEL = "progressCancel"
+        private const val PROGRESS = "progress"
+        private const val UPDATE = "update"
 
         private val DIALOGS = listOf(
             "chooser" to MainDialog.SIGNATURE_CHOOSER,
@@ -343,11 +330,6 @@ class ProbeDialogs(private val screen: MainActivity) {
             "maxCoordinates" to MainDialog.MAX_COORDINATES,
             "importWarnings" to MainDialog.IMPORT_WARNINGS,
             "exitApp" to MainDialog.EXIT_APP
-        )
-
-        private val OVERLAYS = listOf(
-            "progress" to R.id.overlay_progress_dialog,
-            "update" to R.id.overlay_progress_dialog_update_ui
         )
 
         private class Tap(

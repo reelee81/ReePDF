@@ -70,7 +70,7 @@ class MainScreenStartupTest {
         assertReload(work.reloads.single(), first = null, offset = 0, restorePrevious = true, selected = null, thumbnailsFrom = 0)
         assertFalse(operations.blocked)
         work.releaseReload()
-        assertCalls("reload", "observe", "hideUpdate", "unlock")
+        assertCalls("reload", "observe", "hideUpdate", "layer false", "unlock")
         assertTrue(startup.done)
     }
 
@@ -78,7 +78,7 @@ class MainScreenStartupTest {
     fun aRecreatedScreenRestoresBehindTheUpdateWindowAndObservesOnlyAfterTheArrays() {
         startup.restore(record(placer = null, crop = null, viewer = null, fields = null))
         settle()
-        assertCalls("notify Updating -2", "resetProgress", "showUpdate Updating", "lock", "reload", "scrollRoot 291", "readSavedArrays")
+        assertCalls("notify Updating -2", "resetProgress", "layer true", "lock", "reload", "scrollRoot 291", "readSavedArrays")
         assertReload(work.reloads.single(), first = 12, offset = -240, restorePrevious = false, selected = setOf(1, 3), thumbnailsFrom = 0)
         assertEquals(BUILT, list.built)
         assertTrue(operations.blocked)
@@ -89,7 +89,7 @@ class MainScreenStartupTest {
         startupShell.arraysArrive(ARRAYS)
         settle()
         assertSame(ARRAYS, list.arrays)
-        assertEquals(listOf("observe", "hideUpdate", "unlock"), calls.takeLast(3))
+        assertEquals(listOf("observe", "hideUpdate", "layer false", "unlock"), calls.takeLast(4))
         assertFalse(operations.blocked)
         assertTrue(startup.done)
     }

@@ -3,6 +3,7 @@ package hu.reelee81.reepdf.viewer
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -119,6 +120,7 @@ import hu.reelee81.reepdf.viewer.resources.position_top_center
 import hu.reelee81.reepdf.viewer.resources.position_top_left
 import hu.reelee81.reepdf.viewer.resources.position_top_right
 import hu.reelee81.reepdf.viewer.resources.print_page_grayscale
+import hu.reelee81.reepdf.viewer.resources.progress_percent
 import hu.reelee81.reepdf.viewer.resources.remove_text
 import hu.reelee81.reepdf.viewer.resources.scan_effect
 import hu.reelee81.reepdf.viewer.resources.signature_image_too_large
@@ -129,7 +131,13 @@ import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-fun MainDialogLayer(dialogs: MainScreenDialogs, signatures: MainScreenSignatures, fontFamily: FontFamily, mainPanelWidth: Dp) {
+fun MainDialogLayer(
+    dialogs: MainScreenDialogs,
+    signatures: MainScreenSignatures,
+    operations: MainScreenOperations,
+    fontFamily: FontFamily,
+    mainPanelWidth: Dp
+) {
     val dark = isSystemInDarkTheme()
     val style = MainDialogStyle(
         colors = if (dark) ReeColors.dark else ReeColors.light,
@@ -156,7 +164,60 @@ fun MainDialogLayer(dialogs: MainScreenDialogs, signatures: MainScreenSignatures
                 }
             }
         }
+        operations.operationWindow?.let { window -> key(window) { OperationWindow(window, operations, style) } }
+        operations.updateWindow?.let { window -> key(window) { UpdateWindow(window, style) } }
     }
+}
+
+@Composable
+private fun OperationWindow(window: MainProgressWindow, operations: MainScreenOperations, style: MainDialogStyle) {
+    ProgressFrame(style) {
+        ViewerProgressContent(
+            caption = window.text,
+            buttonLabel = stringResource(Res.string.cancel_text),
+            colors = style.viewerColors,
+            fontFamily = style.fontFamily,
+            onCancel = operations::cancelPressed,
+            percent = window.percent,
+            cancelEnabled = window.cancelEnabled
+        )
+    }
+}
+
+@Composable
+private fun UpdateWindow(window: MainProgressWindow, style: MainDialogStyle) {
+    val colors = style.viewerColors
+    ProgressFrame(style) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(CIRCLE_SIZE), contentAlignment = Alignment.Center) {
+                ViewerProgressCircle(colors.progressIndicator, colors.progressTrack, window.percent, Modifier.matchParentSize().progressShown(window.percent))
+                if (window.percent >= 0) {
+                    BasicText(
+                        text = stringResource(Res.string.progress_percent, window.percent),
+                        style = dialogTextStyle(CIRCLE_PERCENT_SIZE, colors.progressText, style.fontFamily)
+                    )
+                }
+            }
+            BasicText(
+                text = window.text,
+                modifier = Modifier.padding(start = CIRCLE_TEXT_GAP),
+                style = dialogTextStyle(CAPTION_SIZE, colors.progressText, style.fontFamily).copy(textAlign = TextAlign.Start)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProgressFrame(style: MainDialogStyle, content: @Composable ColumnScope.() -> Unit) {
+    ViewerDialog(
+        colors = style.colors,
+        overlayColor = style.palette.dialogOverlayBackgroundColor,
+        mainPanelWidth = style.mainPanelWidth,
+        onOutside = null,
+        padding = PROGRESS_PADDING,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        content = content
+    )
 }
 
 @Composable
@@ -202,7 +263,7 @@ private fun ColumnScope.MainText(text: String, size: Dp, style: MainDialogStyle,
 
 @Composable
 private fun MainButtons(style: MainDialogStyle, vararg buttons: ViewerDialogButton) {
-    ViewerDialogButtons(buttons.toList(), style.colors, style.fontFamily)
+    ViewerDialogButtons(buttons.toList(), style.viewerColors, style.fontFamily)
 }
 
 @Composable
@@ -242,21 +303,21 @@ private fun SignatureChooser(
                 .padding(top = CHOOSER_LIST_TOP, start = CHOOSER_LIST_SIDE, end = CHOOSER_LIST_SIDE)
                 .dialogScroll(scroll, style.colors.normalTextColor.default)
         ) {
-            for (dpi in DPI_ROWS) {
+            for (dpi in MainScreenDialog.SignatureChooser.DPI_ROWS) {
                 val selected = dialog.dpi == dpi
                 ChooserRow(
-                    settings[dpi], row, line = dpi == DPI_ROWS.last,
+                    settings[dpi], row, line = dpi == MainScreenDialog.SignatureChooser.DPI_ROWS.last,
                     modifier = Modifier.selectable(selected, interactionSource = null, indication = null, role = Role.RadioButton) { signatures.selectDpi(dpi) }
                 ) { ChooserMark(row, radio = true, on = selected) }
                 Spacer(Modifier.height(CHOOSER_ROW_GAP))
             }
             ChooserRow(
-                settings[SCAN_ROW], row, line = false,
+                settings[MainScreenDialog.SignatureChooser.SCAN_ROW], row, line = false,
                 modifier = Modifier.toggleable(dialog.scanEffect, interactionSource = null, indication = null, role = Role.Checkbox) { signatures.toggleScanEffect() }
             ) { ChooserMark(row, radio = false, on = dialog.scanEffect) }
             Spacer(Modifier.height(CHOOSER_ROW_GAP))
             ChooserRow(
-                settings[GRAY_ROW], row, line = true,
+                settings[MainScreenDialog.SignatureChooser.GRAY_ROW], row, line = true,
                 modifier = Modifier.toggleable(dialog.grayscale, interactionSource = null, indication = null, role = Role.Checkbox) { signatures.toggleGrayscale() }
             ) { ChooserMark(row, radio = false, on = dialog.grayscale) }
             dialog.signatures.forEachIndexed { index, signature ->
@@ -683,9 +744,6 @@ private val POSITION_CELLS = listOf(
     Res.string.position_bottom_right
 )
 private const val GRID_LINES = 3
-private val DPI_ROWS = 0..1
-private const val SCAN_ROW = 2
-private const val GRAY_ROW = 3
 private val CHOOSER_LIST_TOP = 16.dp
 private val CHOOSER_LIST_SIDE = 10.dp
 private val CHOOSER_ROW_PADDING = 12.dp
@@ -727,6 +785,9 @@ private val EYE_SIZE = 24.dp
 private val FIELD_HEIGHT = EYE_SIZE
 private const val OBFUSCATION = '*'
 private val GRID_TOP = 16.dp
+private val CIRCLE_SIZE = 48.dp
+private val CIRCLE_PERCENT_SIZE = 11.dp
+private val CIRCLE_TEXT_GAP = 14.dp
 private val ABOUT_LINKS = listOf(
     Res.string.about_readme to "https://github.com/reelee81/ReePDF/blob/main/README.md",
     Res.string.about_privacy to "https://github.com/reelee81/ReePDF/blob/main/PRIVACY_POLICY.md",

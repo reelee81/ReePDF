@@ -69,6 +69,7 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
     val headings = mutableListOf<MainListSpot>()
     var arraysRead = MainArraysRead(null, workspaceLeft = true)
     var refusesLaunch = false
+    var windows: MainScreenOperations? = null
 
     override var hasSourceParts = true
     override var backgroundWork = false
@@ -91,22 +92,20 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
         pendingReloads.removeFirst()?.invoke()
     }
 
+    private fun shown(): String = windows?.let { " ${it.operationWindow?.text}/${it.updateWindow?.text}/${it.blocked}" }.orEmpty()
+
     override fun changeOf(result: PdfOperationResult?): MainApplied? = (result as? FakeResult)?.applied
 
-    override fun showOperationWindow(message: String) {
-        calls += "showOperation $message"
-    }
-
-    override fun showUpdateWindow(message: String) {
-        calls += "showUpdate $message"
+    override fun showOperationWindow() {
+        calls += "showOperation" + shown()
     }
 
     override fun hideWindows() {
-        calls += "hideWindows"
+        calls += "hideWindows" + shown()
     }
 
     override fun hideUpdateWindow() {
-        calls += "hideUpdate"
+        calls += "hideUpdate" + shown()
     }
 
     override fun showNotification(message: String, percent: Int) {
