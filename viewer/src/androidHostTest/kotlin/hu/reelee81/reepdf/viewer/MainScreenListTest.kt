@@ -313,6 +313,7 @@ class MainScreenListTest {
             FakeStartup(calls),
             MainOperationBackup(),
             FakeDialogShell(calls),
+            FakeSignatureShell(calls),
             "3.35"
         )
         assertFalse(state.isBusy)

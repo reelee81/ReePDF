@@ -4,6 +4,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import hu.reelee81.reepdf.core.MainDialog
@@ -43,6 +44,47 @@ enum class MainWarningKind {
 class MainWarningLine(val kind: MainWarningKind, val name: String, val pages: Int)
 
 sealed class MainScreenDialog(val kind: MainDialog) {
+    class SignatureChooser internal constructor(
+        signatures: List<MainSignatureFile>,
+        dpi: Int,
+        scanEffect: Boolean,
+        grayscale: Boolean,
+        selected: Int?
+    ) : MainScreenDialog(MainDialog.SIGNATURE_CHOOSER) {
+        var signatures: List<MainSignatureFile> by mutableStateOf(signatures)
+            internal set
+
+        var dpi: Int by mutableIntStateOf(dpi)
+            internal set
+
+        var scanEffect: Boolean by mutableStateOf(scanEffect)
+            internal set
+
+        var grayscale: Boolean by mutableStateOf(grayscale)
+            internal set
+
+        var selected: Int? by mutableStateOf(selected)
+            internal set
+
+        var listed: Int by mutableIntStateOf(0)
+            internal set
+
+        var shownSettings: List<String> = emptyList()
+            internal set
+
+        internal var placerSignature: String? = null
+
+        val selectedSignature: MainSignatureFile?
+            get() = selected?.let(signatures::getOrNull)
+
+        val rows: Int
+            get() = SETTING_ROWS + signatures.size
+
+        companion object {
+            const val SETTING_ROWS = 4
+        }
+    }
+
     data object ExitApp : MainScreenDialog(MainDialog.EXIT_APP)
 
     class MaxCoordinates(val x: Int, val y: Int, val imageTooLarge: Boolean) : MainScreenDialog(MainDialog.MAX_COORDINATES)

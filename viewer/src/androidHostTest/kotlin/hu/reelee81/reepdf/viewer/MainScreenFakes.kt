@@ -1,7 +1,6 @@
 package hu.reelee81.reepdf.viewer
 
 import hu.reelee81.reepdf.core.FileNameTemplates
-import hu.reelee81.reepdf.core.MainPlacerResult
 import hu.reelee81.reepdf.core.MainProgressText
 import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PdfOperationKind
@@ -270,14 +269,6 @@ internal class FakeStartup(private val calls: MutableList<String>) : MainStartup
         calls += "scrollRoot $y"
     }
 
-    override fun sign(result: MainPlacerResult) {
-        calls += "sign ${result.signaturePath}"
-    }
-
-    override fun reopenChooser(signaturePath: String) {
-        calls += "chooser $signaturePath"
-    }
-
     override fun editedInViewer(uri: String) {
         calls += "viewer $uri"
     }
@@ -285,5 +276,50 @@ internal class FakeStartup(private val calls: MutableList<String>) : MainStartup
     override fun abandonWorkspace(ready: suspend () -> Boolean) {
         calls += "abandonWorkspace"
         this.ready = ready
+    }
+}
+
+internal class FakeSignatureShell(private val calls: MutableList<String>) : MainSignatureShell {
+    val signed = mutableListOf<MainSignRequest>()
+    val placed = mutableListOf<MainPlacerRequest>()
+    val sizes = HashMap<String, MainImageSize>()
+    var files = emptyList<MainSignatureFile>()
+    var deletes = true
+    var opens = true
+    var hold: CompletableDeferred<Unit>? = null
+    var starts: (MainSignRequest) -> Unit = {}
+
+    override suspend fun signatures(): List<MainSignatureFile> {
+        calls += "list"
+        return files
+    }
+
+    override suspend fun size(path: String): MainImageSize {
+        calls += "size $path"
+        hold?.await()
+        return sizes[path] ?: MainImageSize(0, 0)
+    }
+
+    override suspend fun delete(path: String): Boolean {
+        calls += "delete $path"
+        hold?.await()
+        if (deletes) files = files.filter { it.path != path }
+        return deletes
+    }
+
+    override fun pickNew() {
+        calls += "pickNew"
+    }
+
+    override fun openPlacer(request: MainPlacerRequest): Boolean {
+        calls += "placer ${request.path}"
+        placed += request
+        return opens
+    }
+
+    override fun sign(request: MainSignRequest) {
+        calls += "sign ${request.path} ${request.starter}"
+        signed += request
+        starts(request)
     }
 }

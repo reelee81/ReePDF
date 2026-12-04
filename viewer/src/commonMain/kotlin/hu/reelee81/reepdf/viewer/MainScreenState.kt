@@ -30,6 +30,11 @@ sealed interface MainScreenMessage {
     data class OperationFailed(val failure: MainFailure, val reason: String?) : MainScreenMessage
     data object PdfSaved : MainScreenMessage
     data object WorkspaceCleared : MainScreenMessage
+    data object EnterValue0To100 : MainScreenMessage
+    data object SignatureImageInvalid : MainScreenMessage
+    data object TemporaryPdfNotFound : MainScreenMessage
+    data object EditorOpenError : MainScreenMessage
+    data object SignatureDeleteFailed : MainScreenMessage
 }
 
 interface MainScreenShell {
@@ -53,6 +58,7 @@ class MainScreenState(
     startupShell: MainStartupShell,
     backup: MainOperationBackup,
     dialogShell: MainDialogShell,
+    signatureShell: MainSignatureShell,
     version: String
 ) {
     var isAlive by mutableStateOf(false)
@@ -70,6 +76,8 @@ class MainScreenState(
     val startup: MainScreenStartup = MainScreenStartup(scope, runner, startupShell, work, shell, this)
 
     val dialogs: MainScreenDialogs = MainScreenDialogs(version, dialogShell, list::currentPosition, operations::position)
+
+    val signatures: MainScreenSignatures = MainScreenSignatures(scope, settings, shell, signatureShell, this)
 
     val isBusy: Boolean
         get() = fields.isProfileBusy || list.dragging

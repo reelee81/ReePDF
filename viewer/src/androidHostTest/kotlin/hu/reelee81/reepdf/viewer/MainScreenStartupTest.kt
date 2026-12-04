@@ -41,10 +41,11 @@ class MainScreenStartupTest {
     private val runner = FakeRunner(calls)
     private val work = FakeWork(runner, calls)
     private val startupShell = FakeStartup(calls)
+    private val signatureShell = FakeSignatureShell(calls)
     private val shell = FakeShell(calls)
     private val store = FakeStore()
     private val backup = MainOperationBackup()
-    private val state = MainScreenState(scope, FakeSettings(store), FakeProfiles(), shell, runner, work, startupShell, backup, FakeDialogShell(calls), "3.35")
+    private val state = MainScreenState(scope, FakeSettings(store), FakeProfiles(), shell, runner, work, startupShell, backup, FakeDialogShell(calls), signatureShell, "3.35")
     private val startup = state.startup
     private val operations = state.operations
     private val list = state.list
@@ -211,16 +212,52 @@ class MainScreenStartupTest {
 
     @Test
     fun theSavedResultsWaitForTheStartupAndApplyInTheirOrder() {
+        signatureShell.sizes[SIGNATURE] = MainImageSize(300, 100)
+        signatureShell.starts = { operations.sign(it.starter, work::launch) }
         startup.restore(record(placer = SIGNED, crop = CROPPED, viewer = EDITED, fields = null))
         startupShell.arraysArrive(ARRAYS)
         settle()
         assertResults()
+        list.loaded(MainListCells(2, null, null, 595f, 842f))
+        list.select(1, checked = true)
         work.releaseReload()
         settle()
-        assertResults("sign $SIGNATURE", "launch CROP")
-        assertEquals(MainChange.Crop(2, PdfCrops.fromDisplay(0f, 0f, 1f, 0.5f, 0), true), work.started.single().change)
+        assertResults("size $SIGNATURE", "sign $SIGNATURE RESULT", "launch SIGN")
         endOperation()
-        assertResults("sign $SIGNATURE", "launch CROP", "viewer $EDITED")
+        assertResults("size $SIGNATURE", "sign $SIGNATURE RESULT", "launch SIGN", "launch CROP")
+        assertEquals(MainChange.Crop(2, PdfCrops.fromDisplay(0f, 0f, 1f, 0.5f, 0), true), work.started.last().change)
+        endOperation()
+        assertResults("size $SIGNATURE", "sign $SIGNATURE RESULT", "launch SIGN", "launch CROP", "viewer $EDITED")
+    }
+
+    @Test
+    fun aResultArrivingWhileTheSavedPlacerIsReadIsAppliedAfterTheSigning() {
+        started()
+        list.loaded(MainListCells(2, null, null, 595f, 842f))
+        list.select(0, checked = true)
+        signatureShell.sizes[SIGNATURE] = MainImageSize(300, 100)
+        signatureShell.hold = CompletableDeferred()
+        signatureShell.starts = { operations.sign(it.starter, work::launch) }
+        startup.placerArrived(SIGNED)
+        settle()
+        startup.cropArrived(CROPPED)
+        startup.viewerArrived(EDITED)
+        settle()
+        assertResults("size $SIGNATURE")
+        signatureShell.hold?.complete(Unit)
+        settle()
+        assertResults("size $SIGNATURE", "sign $SIGNATURE RESULT", "launch SIGN")
+        endOperation()
+        assertResults("size $SIGNATURE", "sign $SIGNATURE RESULT", "launch SIGN", "launch CROP")
+    }
+
+    @Test
+    fun aRefusedPlacerSigningLetsTheNextResultFollow() {
+        started()
+        startup.placerArrived(SIGNED)
+        startup.viewerArrived(EDITED)
+        settle()
+        assertCalls("size $SIGNATURE", "tell SignatureImageInvalid", "viewer $EDITED")
     }
 
     @Test
@@ -250,9 +287,15 @@ class MainScreenStartupTest {
     @Test
     fun aCancelledPlacerReopensTheChooserAndTheNextResultFollows() {
         started()
+        list.loaded(MainListCells(2, null, null, 595f, 842f))
+        list.select(1, checked = true)
+        signatureShell.files = listOf(MainSignatureFile("/files/Signatures/sign_other.png", "sign_other.png"), MainSignatureFile(SIGNATURE, "sign_label.png"))
         startup.placerArrived(MainPlacerResult.cancelled(SIGNATURE))
         startup.viewerArrived(EDITED)
-        assertResults("chooser $SIGNATURE", "viewer $EDITED")
+        assertResults("viewer $EDITED")
+        settle()
+        val chooser = state.dialogs.shown.single() as MainScreenDialog.SignatureChooser
+        assertEquals(SIGNATURE, chooser.selectedSignature?.path)
     }
 
     @Test
@@ -398,18 +441,16 @@ class MainScreenStartupTest {
         fields.onFocus(MainField.ROWS, focused = true)
         fields.onText(MainField.ROWS, "3")
         fields.onPassword(true)
-        val record = startup.saved(MainScreenSaved.Spot(4, -8, 12), SIGNATURE)
+        val record = startup.saved(MainScreenSaved.Spot(4, -8, 12))
         val saved = requireNotNull(record.fields)
         assertEquals(listOf("3", "1", "0"), listOf(saved.rows, saved.columns, saved.margin))
         assertEquals(listOf(false, true), listOf(saved.landscape, saved.password))
         assertEquals(MainField.ROWS, saved.focus)
         assertEquals("1", saved.entered)
-        val placer = requireNotNull(record.placer)
-        assertFalse(placer.saved)
-        assertEquals(SIGNATURE, placer.signaturePath)
+        assertNull(record.placer)
         fields.onFocus(MainField.ROWS, focused = false)
         fields.onFocus(MainField.X, focused = true)
-        assertNull(startup.saved(null, null).fields?.focus)
+        assertNull(startup.saved(null).fields?.focus)
     }
 
     @Test
@@ -491,7 +532,7 @@ class MainScreenStartupTest {
     fun aSecondRecreationKeepsTheUnappliedLeave() {
         startup.restore(record(placer = null, crop = null, viewer = null, fields = savedFields("3", MainField.ROWS, "2", name = "Label_2_", landscape = false)))
         fields.onFocus(MainField.ROWS, focused = true)
-        val saved = requireNotNull(startup.saved(null, null).fields)
+        val saved = requireNotNull(startup.saved(null).fields)
         assertEquals(MainField.ROWS, saved.focus)
         assertEquals("2", saved.entered)
     }
@@ -523,7 +564,7 @@ class MainScreenStartupTest {
 
     private fun assertResults(vararg expected: String) = assertEquals(
         expected.toList(),
-        calls.filter { it.startsWith("sign ") || it.startsWith("chooser ") || it.startsWith("viewer ") || it.startsWith("launch ") }
+        calls.filter { it.startsWith("sign ") || it.startsWith("size ") || it.startsWith("viewer ") || it.startsWith("launch ") }
     )
 
     private fun assertReload(reload: MainReload, first: Int?, offset: Int, restorePrevious: Boolean, selected: Set<Int>?, thumbnailsFrom: Int?) {
@@ -535,7 +576,7 @@ class MainScreenStartupTest {
     }
 
     private fun assertRecord(live: MainScreenSaved.Spot, first: Int, offset: Int, selected: Set<Int>?) {
-        val record = startup.saved(live, null)
+        val record = startup.saved(live)
         assertEquals(listOf(first, offset, live.rootScroll), record.spot?.let { listOf(it.first, it.offset, it.rootScroll) })
         assertEquals(selected, record.selected)
     }

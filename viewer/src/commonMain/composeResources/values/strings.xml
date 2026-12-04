@@ -153,6 +153,13 @@
     <string name="wrong_password">Wrong password</string>
     <string name="password_empty">Password cannot be empty</string>
     <string name="password_do_not_match">Passwords don't match</string>
+    <string name="choose_text">Choose a signature</string>
+    <string name="dpi_144">144 dpi (1190 x 1683)</string>
+    <string name="dpi_300">300 dpi (2480 x 3507)</string>
+    <string name="scan_effect">Scan effect</string>
+    <string name="print_page_grayscale">Grayscale background</string>
+    <string name="new_text">NEW</string>
+    <string name="remove_text">REMOVE</string>
     <plurals name="import_warning_skipped_pages">
         <item quantity="one">%1$s: %2$d page could not be repaired and was left out.</item>
         <item quantity="other">%1$s: %2$d pages could not be repaired and were left out.</item>

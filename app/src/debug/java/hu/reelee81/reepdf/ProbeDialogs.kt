@@ -23,6 +23,7 @@ import com.google.android.material.progressindicator.BaseProgressIndicator
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.viewer.MainScreenDialog
 import hu.reelee81.reepdf.viewer.MainScreenDialogs
+import hu.reelee81.reepdf.viewer.MainScreenState
 import kotlin.math.roundToInt
 
 class ProbeDialogs(private val screen: MainActivity) {
@@ -35,6 +36,8 @@ class ProbeDialogs(private val screen: MainActivity) {
             "pw" -> password(first.orEmpty())
             "pwEye" -> eye()
             "tsRow" -> timestampRow(first)
+            "row" -> chooserRow(first)
+            "rowEdit" -> chooserPlace(first)
             "outside" -> outside(first)
             "imeHide" -> {
                 hideKeyboard()
@@ -174,12 +177,40 @@ class ProbeDialogs(private val screen: MainActivity) {
             .ifEmpty { "none" }
     }
 
+    fun chooserRows(): Int = chooser(dialogs())?.takeIf { it.shownSettings.isNotEmpty() }?.rows ?: 0
+
+    private fun chooserRow(index: String?): String {
+        val dialog = chooser(dialogs()) ?: return "error=chooser"
+        val row = index?.toIntOrNull()?.takeIf { it in 0 until dialog.rows } ?: return "error=row"
+        val signatures = screen.screen.signatures
+        val signature = row - MainScreenDialog.SignatureChooser.SETTING_ROWS
+        val label = when (row) {
+            DPI_FIRST, DPI_SECOND -> dialog.shownSettings.getOrNull(row).also { signatures.selectDpi(row) }
+            SCAN_ROW -> dialog.shownSettings.getOrNull(row).also { signatures.toggleScanEffect() }
+            GRAY_ROW -> dialog.shownSettings.getOrNull(row).also { signatures.toggleGrayscale() }
+            else -> dialog.signatures[signature].name.also { signatures.selectSignature(signature) }
+        }
+        return "ok=1|text=${clean(label)}"
+    }
+
+    private fun chooserPlace(index: String?): String {
+        val dialog = chooser(dialogs()) ?: return "error=chooser"
+        val row = index?.toIntOrNull()?.takeIf { it in 0 until dialog.rows } ?: return "error=row"
+        val signature = row - MainScreenDialog.SignatureChooser.SETTING_ROWS
+        if (signature < 0) return "error=edit"
+        val signatures = screen.screen.signatures
+        if (!signatures.canPlace(dialog, signature)) return "error=disabled"
+        signatures.place(signature)
+        return "ok=1"
+    }
+
     fun openNames(): String = DIALOGS.filter { (_, kind) -> isOpen(kind) }.joinToString(",") { (name, _) -> name }.ifEmpty { "none" }
 
     fun tap(name: String?): String? {
         val tap = TAPS[name] ?: return null
-        if (!dialogs().isOpen(tap.kind) || !tap.enabled(dialogs())) return "error=disabled"
-        tap.action(dialogs())
+        val state = screen.screen
+        if (!state.dialogs.isOpen(tap.kind) || !tap.enabled(state)) return "error=disabled"
+        tap.action(state)
         return "ok=1"
     }
 
@@ -194,19 +225,12 @@ class ProbeDialogs(private val screen: MainActivity) {
 
     private fun dialogs(): MainScreenDialogs = screen.screen.dialogs
 
-    private fun isOpen(kind: MainDialog): Boolean = VIEW_OVERLAYS[kind]?.let(::shown) ?: dialogs().isOpen(kind)
+    private fun isOpen(kind: MainDialog): Boolean = dialogs().isOpen(kind)
 
     private fun outside(name: String?): String {
         val kind = DIALOGS.toMap()[name] ?: return "error=dialog"
-        val id = VIEW_OVERLAYS[kind]
-        if (id == null) {
-            if (!dialogs().isOpen(kind)) return "error=closed"
-            dialogs().close(kind)
-            return "ok=1"
-        }
-        val overlay = screen.findViewById<View>(id) ?: return "error=missing"
-        if (!overlay.isShown) return "error=closed"
-        overlay.performClick()
+        if (!dialogs().isOpen(kind)) return "error=closed"
+        dialogs().close(kind)
         return "ok=1"
     }
 
@@ -298,9 +322,15 @@ class ProbeDialogs(private val screen: MainActivity) {
         private const val COMMAND = "k"
         private const val FIRST = "a"
 
-        val COMMANDS = setOf("menu", "orient", "secure", "pw", "pwEye", "tsRow", "outside", "imeHide", "dlgBox", "queueHold", "queueRelease")
+        val COMMANDS = setOf(
+            "menu", "orient", "secure", "pw", "pwEye", "tsRow", "row", "rowEdit", "outside", "imeHide", "dlgBox", "queueHold", "queueRelease"
+        )
 
         private const val OVERLAY_ALPHA = 0x80
+        private const val DPI_FIRST = 0
+        private const val DPI_SECOND = 1
+        private const val SCAN_ROW = 2
+        private const val GRAY_ROW = 3
 
         private val DIALOGS = listOf(
             "chooser" to MainDialog.SIGNATURE_CHOOSER,
@@ -315,38 +345,41 @@ class ProbeDialogs(private val screen: MainActivity) {
             "exitApp" to MainDialog.EXIT_APP
         )
 
-        private val VIEW_OVERLAYS = mapOf(
-            MainDialog.SIGNATURE_CHOOSER to R.id.overlay_dialog_signature_chooser
-        )
-
-        private val OVERLAYS = VIEW_OVERLAYS.map { (kind, id) -> nameOfKind(kind) to id } + listOf(
+        private val OVERLAYS = listOf(
             "progress" to R.id.overlay_progress_dialog,
             "update" to R.id.overlay_progress_dialog_update_ui
         )
 
         private class Tap(
             val kind: MainDialog,
-            val action: (MainScreenDialogs) -> Unit,
-            val enabled: (MainScreenDialogs) -> Boolean = { true }
+            val action: (MainScreenState) -> Unit,
+            val enabled: (MainScreenState) -> Boolean = { true }
         )
 
         private val TAPS: Map<String, Tap> = mapOf(
-            "exitCancel" to Tap(MainDialog.EXIT_APP, { it.close(MainDialog.EXIT_APP) }),
-            "exitOk" to Tap(MainDialog.EXIT_APP, MainScreenDialogs::exit),
-            "warningsOk" to Tap(MainDialog.IMPORT_WARNINGS, { it.close(MainDialog.IMPORT_WARNINGS) }),
-            "coordinatesOk" to Tap(MainDialog.MAX_COORDINATES, { it.close(MainDialog.MAX_COORDINATES) }),
-            "batteryOk" to Tap(MainDialog.BATTERY_OPTIMIZATION, MainScreenDialogs::openBatterySettings),
-            "batteryCancel" to Tap(MainDialog.BATTERY_OPTIMIZATION, { it.close(MainDialog.BATTERY_OPTIMIZATION) }),
-            "notifOk" to Tap(MainDialog.NOTIFICATIONS, MainScreenDialogs::openNotificationSettings),
-            "notifCancel" to Tap(MainDialog.NOTIFICATIONS, { it.close(MainDialog.NOTIFICATIONS) }),
-            "aboutOk" to Tap(MainDialog.ABOUT, { it.close(MainDialog.ABOUT) }),
-            "posOk" to Tap(MainDialog.POSITION, MainScreenDialogs::acceptPosition) { position(it)?.accepted == true },
-            "posCancel" to Tap(MainDialog.POSITION, { it.close(MainDialog.POSITION) }),
-            "tsOk" to Tap(MainDialog.TIMESTAMP, MainScreenDialogs::acceptTimestamp),
-            "tsCancel" to Tap(MainDialog.TIMESTAMP, { it.close(MainDialog.TIMESTAMP) }),
-            "pwOk" to Tap(MainDialog.PASSWORD, MainScreenDialogs::acceptPassword),
-            "pwCancel" to Tap(MainDialog.PASSWORD, { it.close(MainDialog.PASSWORD) })
-        ) + (1..9).associate { cell -> "posCell$cell" to Tap(MainDialog.POSITION, { it.selectPosition(cell) }) }
+            "chooserNew" to Tap(MainDialog.SIGNATURE_CHOOSER, { it.signatures.pickNew() }),
+            "chooserRemove" to Tap(MainDialog.SIGNATURE_CHOOSER, { it.signatures.remove() }) { chooser(it.dialogs)?.selected != null },
+            "chooserCancel" to Tap(MainDialog.SIGNATURE_CHOOSER, { it.dialogs.close(MainDialog.SIGNATURE_CHOOSER) }),
+            "chooserOk" to Tap(MainDialog.SIGNATURE_CHOOSER, { it.signatures.accept() }) { chooser(it.dialogs)?.selected != null },
+            "exitCancel" to Tap(MainDialog.EXIT_APP, { it.dialogs.close(MainDialog.EXIT_APP) }),
+            "exitOk" to Tap(MainDialog.EXIT_APP, { it.dialogs.exit() }),
+            "warningsOk" to Tap(MainDialog.IMPORT_WARNINGS, { it.dialogs.close(MainDialog.IMPORT_WARNINGS) }),
+            "coordinatesOk" to Tap(MainDialog.MAX_COORDINATES, { it.dialogs.close(MainDialog.MAX_COORDINATES) }),
+            "batteryOk" to Tap(MainDialog.BATTERY_OPTIMIZATION, { it.dialogs.openBatterySettings() }),
+            "batteryCancel" to Tap(MainDialog.BATTERY_OPTIMIZATION, { it.dialogs.close(MainDialog.BATTERY_OPTIMIZATION) }),
+            "notifOk" to Tap(MainDialog.NOTIFICATIONS, { it.dialogs.openNotificationSettings() }),
+            "notifCancel" to Tap(MainDialog.NOTIFICATIONS, { it.dialogs.close(MainDialog.NOTIFICATIONS) }),
+            "aboutOk" to Tap(MainDialog.ABOUT, { it.dialogs.close(MainDialog.ABOUT) }),
+            "posOk" to Tap(MainDialog.POSITION, { it.dialogs.acceptPosition() }) { position(it.dialogs)?.accepted == true },
+            "posCancel" to Tap(MainDialog.POSITION, { it.dialogs.close(MainDialog.POSITION) }),
+            "tsOk" to Tap(MainDialog.TIMESTAMP, { it.dialogs.acceptTimestamp() }),
+            "tsCancel" to Tap(MainDialog.TIMESTAMP, { it.dialogs.close(MainDialog.TIMESTAMP) }),
+            "pwOk" to Tap(MainDialog.PASSWORD, { it.dialogs.acceptPassword() }),
+            "pwCancel" to Tap(MainDialog.PASSWORD, { it.dialogs.close(MainDialog.PASSWORD) })
+        ) + (1..9).associate { cell -> "posCell$cell" to Tap(MainDialog.POSITION, { it.dialogs.selectPosition(cell) }) }
+
+        private fun chooser(dialogs: MainScreenDialogs): MainScreenDialog.SignatureChooser? =
+            dialogs.shown.filterIsInstance<MainScreenDialog.SignatureChooser>().lastOrNull()
 
         private fun position(dialogs: MainScreenDialogs): MainScreenDialog.Position? =
             dialogs.shown.filterIsInstance<MainScreenDialog.Position>().lastOrNull()

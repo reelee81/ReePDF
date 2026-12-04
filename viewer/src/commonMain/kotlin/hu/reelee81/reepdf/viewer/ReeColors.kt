@@ -15,11 +15,6 @@ class ReeColors private constructor(night: Boolean) {
         if (night) p.darkLight100 else p.darkLight000,
         ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight065)
     )
-    val icCheckboxFilenameColor = ReeColor(
-        if (night) p.darkLight100 else p.darkLight025,
-        ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight065),
-        ReeColorState.CHECKED to p.teal100
-    )
     val icCheckboxPasswordColor = ReeColor(
         if (night) p.darkLight100 else p.darkLight025,
         ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight065),
@@ -39,7 +34,6 @@ class ReeColors private constructor(night: Boolean) {
     val progressIndicatorColor = ReeColor(p.teal100)
     val progressInfoTextColor = ReeColor(if (night) p.darkLight100 else p.darkLight000)
     val progressTrackColor = ReeColor(if (night) p.darkLight025 else p.darkLight100)
-    val signatureChooserTitleTextColor = ReeColor(if (night) p.darkLight100 else p.darkLight000)
     val switchThumbColor = ReeColor(
         if (night) p.darkLight100 else p.darkLight095,
         ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight080),

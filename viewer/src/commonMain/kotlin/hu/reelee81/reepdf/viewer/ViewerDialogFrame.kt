@@ -133,11 +133,11 @@ internal fun ColumnScope.ViewerDialogText(
 }
 
 @Composable
-internal fun ViewerDialogTitle(text: String, colors: ReeColors, fontFamily: FontFamily) {
+internal fun ViewerDialogTitle(text: String, color: Color, fontFamily: FontFamily) {
     BasicText(
         text = text,
         modifier = Modifier.fillMaxWidth().padding(top = TITLE_TOP),
-        style = dialogTextStyle(TITLE_SIZE, colors.signatureChooserTitleTextColor.default, fontFamily)
+        style = dialogTextStyle(TITLE_SIZE, color, fontFamily)
     )
 }
 

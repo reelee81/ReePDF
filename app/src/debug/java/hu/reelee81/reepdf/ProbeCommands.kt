@@ -7,23 +7,20 @@ import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.view.View
-import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.CompoundButton
 import android.widget.EditText
-import android.widget.ImageButton
 import android.widget.ImageView
-import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
-import androidx.core.view.children
 import androidx.core.view.isVisible
 import androidx.core.widget.ImageViewCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.PdfOperationScreen
 import hu.reelee81.reepdf.core.PdfOperationState
 import java.io.File
@@ -49,8 +46,6 @@ class ProbeCommands(private val screen: MainActivity) {
             "cell" -> cell(first)
             "cellTap" -> cellTap(first, intent.getStringExtra(SECOND))
             "icon" -> iconInfo(first)
-            "row" -> row(first)
-            "rowEdit" -> rowEdit(first)
             "saveXml" -> file(first, screen::writeSettingsXml)
             "loadXml" -> file(first, screen::readSettingsXml)
             in ProbeDialogs.COMMANDS -> ProbeDialogs(screen).run(intent)
@@ -61,8 +56,8 @@ class ProbeCommands(private val screen: MainActivity) {
     private fun state(): String {
         val pages = screen.findViewById<RecyclerView>(R.id.rv_thumbnails).adapter?.itemCount ?: 0
         val selected = screen.screen.list.selectedCount
-        val chooser = shown(R.id.overlay_dialog_signature_chooser)
-        val chooserRows = if (chooser) screen.findViewById<ListView>(R.id.sic_listview)?.childCount ?: 0 else 0
+        val chooser = screen.screen.dialogs.isOpen(MainDialog.SIGNATURE_CHOOSER)
+        val chooserRows = ProbeDialogs(screen).chooserRows()
         val busy = shown(R.id.overlay_progress_dialog) || shown(R.id.overlay_progress_dialog_update_ui) ||
             PdfOperationScreen.isPending(PdfOperations.runner(screen).state.value)
         val focus = ProbeDialogs(screen).focus() ?: screen.currentFocus?.id?.takeIf { it != View.NO_ID }?.let(screen.resources::getResourceEntryName)
@@ -325,33 +320,6 @@ class ProbeCommands(private val screen: MainActivity) {
         return "ok=1"
     }
 
-    private fun row(index: String?): String {
-        if (!shown(R.id.overlay_dialog_signature_chooser)) return "error=chooser"
-        val list = screen.findViewById<ListView>(R.id.sic_listview) ?: return "error=chooser"
-        val position = index?.toIntOrNull() ?: return "error=row"
-        val row = list.getChildAt(position - list.firstVisiblePosition) ?: return "error=row"
-        val label = ((row as? ViewGroup)?.getChildAt(0) as? TextView)?.text
-        row.performClick()
-        return "ok=1|text=${clean(label)}"
-    }
-
-    private fun rowEdit(index: String?): String {
-        if (!shown(R.id.overlay_dialog_signature_chooser)) return "error=chooser"
-        val list = screen.findViewById<ListView>(R.id.sic_listview) ?: return "error=chooser"
-        val position = index?.toIntOrNull() ?: return "error=row"
-        val row = list.getChildAt(position - list.firstVisiblePosition) ?: return "error=row"
-        val edit = imageButton(row) ?: return "error=edit"
-        if (!edit.isShown || !edit.isEnabled) return "error=disabled"
-        edit.performClick()
-        return "ok=1"
-    }
-
-    private fun imageButton(view: View): ImageButton? = when (view) {
-        is ImageButton -> view
-        is ViewGroup -> view.children.firstNotNullOfOrNull(::imageButton)
-        else -> null
-    }
-
     private fun file(path: String?, action: (Uri) -> Unit): String {
         if (path.isNullOrBlank()) return "error=path"
         action(Uri.fromFile(File(path)))
@@ -398,7 +366,6 @@ class ProbeCommands(private val screen: MainActivity) {
             "loadTwo" to R.id.load_reeprofile2_pages,
             "selectAll" to R.id.all_select,
             "signature" to R.id.add_signature,
-            "chooserCancel" to R.id.sic_cancel,
             "listStart" to R.id.list_start,
             "listEnd" to R.id.list_end,
             "emptyPage" to R.id.empty_page,
@@ -406,13 +373,10 @@ class ProbeCommands(private val screen: MainActivity) {
             "rotateSelected" to R.id.rotate_left_select,
             "positionSelected" to R.id.position_select,
             "progressCancel" to R.id.progress_bar_cancel,
-            "chooserOk" to R.id.sic_ok,
             "print" to R.id.print_pdf,
             "save" to R.id.save_pdf_file,
             "send" to R.id.send_pdf,
-            "time" to R.id.add_time,
-            "chooserNew" to R.id.sic_new,
-            "chooserRemove" to R.id.sic_remove
+            "time" to R.id.add_time
         )
 
         val BUTTONS = listOf(

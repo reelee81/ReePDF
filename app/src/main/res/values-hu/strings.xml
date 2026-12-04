@@ -18,10 +18,6 @@
     <string name="password_out_text">Jelszavas mentés</string>
     <string name="row_column_hint_text">1</string>
     <string name="margin_xy_hint_text">0</string>
-    <string name="choose_text">Válassz aláírást</string>
-    <string name="new_text">ÚJ</string>
-    <string name="remove_text">TÖRLÉS</string>
-    <string name="ok_text">OK</string>
     <string name="cancel_text" tools:ignore="ButtonCase">MÉGSE</string>
     <string name="theme_light">Világos téma</string>
     <string name="theme_dark">Sötét téma</string>
@@ -32,7 +28,6 @@
     <string name="print_page_scale_off">Ki</string>
     <string name="print_page_scale_cell">Oldal a cellához skálázva</string>
     <string name="print_page_scale_content">Tartalom a cellához skálázva</string>
-    <string name="print_page_grayscale">Szürkeárnyalatos háttér</string>
     <string name="print_page_border">Keret</string>
     <string name="tv_size_label_text">--cm x --cm</string>
     <string name="settings_saved">Beállítások mentve</string>
@@ -88,9 +83,6 @@
     <string name="file_name_optional">A fájlnév megadása nem kötelező</string>
     <string name="enter_value_0_209">Adj meg 0 és 209 közötti értéket (mm)</string>
     <string name="enter_value_0_296">Adj meg 0 és 296 közötti értéket (mm)</string>
-    <string name="scan_effect">Szkennelt hatás</string>
-    <string name="dpi_144">144 dpi (1190 x 1683)</string>
-    <string name="dpi_300">300 dpi (2480 x 3507)</string>
     <string name="unsupported_image">Nem támogatott képformátum</string>
     <string name="large_image">Max. 8411 x 8411 px</string>
     <string name="image_decode_failed">Kép dekódolása sikertelen</string>
@@ -130,5 +122,4 @@
     <string name="select">Kijelölés</string>
     <string name="selection_select_all">Mind kijelöl</string>
     <string name="crop_title">Szabad vágás</string>
-    <string name="signature_position">Aláírás pozíciója</string>
 </resources>

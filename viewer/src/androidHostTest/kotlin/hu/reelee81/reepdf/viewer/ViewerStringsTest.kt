@@ -201,7 +201,16 @@ class ViewerStringsTest {
             "toggle_password_visibility",
             "wrong_password",
             "password_empty",
-            "password_do_not_match"
+            "password_do_not_match",
+            "signature_position",
+            "choose_text",
+            "dpi_144",
+            "dpi_300",
+            "scan_effect",
+            "print_page_grayscale",
+            "new_text",
+            "remove_text",
+            "ok_text"
         )
         val VIEWER_PLURALS = setOf("import_warning_skipped_pages")
     }

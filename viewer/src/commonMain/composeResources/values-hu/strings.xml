@@ -153,6 +153,13 @@
     <string name="wrong_password">Hibás jelszó</string>
     <string name="password_empty">A jelszó nem lehet üres</string>
     <string name="password_do_not_match">A jelszavak nem egyeznek</string>
+    <string name="choose_text">Válassz aláírást</string>
+    <string name="dpi_144">144 dpi (1190 x 1683)</string>
+    <string name="dpi_300">300 dpi (2480 x 3507)</string>
+    <string name="scan_effect">Szkennelt hatás</string>
+    <string name="print_page_grayscale">Szürkeárnyalatos háttér</string>
+    <string name="new_text">ÚJ</string>
+    <string name="remove_text">TÖRLÉS</string>
     <plurals name="import_warning_skipped_pages">
         <item quantity="one">%1$s: %2$d oldal nem javítható, kimaradt.</item>
         <item quantity="other">%1$s: %2$d oldal nem javítható, kimaradt.</item>

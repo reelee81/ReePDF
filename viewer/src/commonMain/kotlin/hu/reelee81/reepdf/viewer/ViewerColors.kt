@@ -27,8 +27,21 @@ class ViewerColors private constructor(night: Boolean) {
     val passwordError = p.love50
     val visibilityOn = if (night) p.darkLight100 else p.darkLight025
     val visibilityOff = if (night) p.darkLight075 else p.darkLight050
+    val dialogTitle = if (night) p.darkLight100 else p.darkLight000
+    val check = ReeColor(
+        if (night) p.darkLight100 else p.darkLight025,
+        ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight065),
+        ReeColorState.CHECKED to p.teal100
+    )
+    val placeSignature = ReeColor(
+        if (night) p.darkLight100 else p.darkLight025,
+        ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight065)
+    )
+    val chooserLine = (if (night) p.white else p.black).copy(alpha = CHOOSER_LINE_ALPHA)
 
     companion object {
+        private const val CHOOSER_LINE_ALPHA = 0.12f
+
         val light = ViewerColors(night = false)
         val dark = ViewerColors(night = true)
     }

@@ -37,7 +37,7 @@ class MainScreenOperationsTest {
     private val shell = FakeShell(calls)
     private val backup = MainOperationBackup()
     private val profiles = FakeProfiles()
-    private val state = MainScreenState(scope, FakeSettings(), profiles, shell, runner, work, FakeStartup(calls), backup, FakeDialogShell(calls), "3.35")
+    private val state = MainScreenState(scope, FakeSettings(), profiles, shell, runner, work, FakeStartup(calls), backup, FakeDialogShell(calls), FakeSignatureShell(calls), "3.35")
     private val operations = state.operations
     private val list = state.list
     private val fields = state.fields
@@ -501,6 +501,15 @@ class MainScreenOperationsTest {
     }
 
     @Test
+    fun aDroppedSaveTargetCleansUpAndRunsTheDeferredRecreationLikeASave() {
+        operations.saveTargetAsked("/cache/out.pdf", "out.pdf")
+        operations.saveTargetCancelled()
+        assertCalls("cleanupAfterSave", "maybeRecreate")
+        assertNull(operations.pendingSavePath)
+        assertNull(operations.pendingSaveName)
+    }
+
+    @Test
     fun theCancelButtonCancelsTheShownOperationAndShowsTheUpdateWindow() {
         operations.cancelPressed()
         assertCalls("hideWindows", "notify Updating ${MainOperations.PROGRESS_NONE}", "resetProgress", "showUpdate Updating")
@@ -612,7 +621,7 @@ class MainScreenOperationsTest {
     }
 
     private fun assertRecord(live: MainScreenSaved.Spot, spot: List<Int>, selected: Set<Int>) {
-        val record = state.startup.saved(live, null)
+        val record = state.startup.saved(live)
         assertEquals(spot, record.spot?.let { listOf(it.first, it.offset, it.rootScroll) })
         assertEquals(selected, record.selected)
     }

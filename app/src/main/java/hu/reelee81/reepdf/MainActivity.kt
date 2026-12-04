@@ -1,7 +1,6 @@
 package hu.reelee81.reepdf
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.UiModeManager
 import android.content.ComponentName
 import android.content.Intent
@@ -15,7 +14,6 @@ import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
@@ -36,7 +34,6 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.AbsoluteSizeSpan
 import android.util.Log
-import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.Menu
@@ -48,12 +45,9 @@ import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
-import android.widget.LinearLayout
-import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -77,9 +71,7 @@ import androidx.core.net.toUri
 import androidx.core.view.isVisible
 import androidx.core.view.MenuCompat
 import androidx.core.widget.doAfterTextChanged
-import androidx.core.widget.ImageViewCompat
 import androidx.core.widget.NestedScrollView
-import androidx.core.widget.TextViewCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -94,7 +86,6 @@ import androidx.window.layout.WindowMetricsCalculator
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.progressindicator.BaseProgressIndicator
-import com.google.android.material.radiobutton.MaterialRadioButton
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textview.MaterialTextView
@@ -123,7 +114,6 @@ import hu.reelee81.reepdf.core.MainPages
 import hu.reelee81.reepdf.core.MainPlacerResult
 import hu.reelee81.reepdf.core.MainProgressText
 import hu.reelee81.reepdf.core.MainScreenSaved
-import hu.reelee81.reepdf.core.MainSetting
 import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.MainValues
 import hu.reelee81.reepdf.core.OutputFileName
@@ -141,7 +131,6 @@ import hu.reelee81.reepdf.core.ScaleMode
 import hu.reelee81.reepdf.core.SettingsProfile
 import hu.reelee81.reepdf.core.SettingsStore
 import hu.reelee81.reepdf.core.SettingsXml
-import hu.reelee81.reepdf.core.SignatureGeometry
 import hu.reelee81.reepdf.core.SignatureGeometry.refPxForSignatureDpi
 import hu.reelee81.reepdf.core.WorkFileBackup
 import hu.reelee81.reepdf.core.WorkspacePresence
@@ -162,10 +151,12 @@ import hu.reelee81.reepdf.viewer.MainApplied
 import hu.reelee81.reepdf.viewer.MainArraysRead
 import hu.reelee81.reepdf.viewer.MainChange
 import hu.reelee81.reepdf.viewer.MainDialogShell
+import hu.reelee81.reepdf.viewer.MainImageSize
 import hu.reelee81.reepdf.viewer.MainImportWarning
 import hu.reelee81.reepdf.viewer.MainListCells
 import hu.reelee81.reepdf.viewer.MainListSpot
 import hu.reelee81.reepdf.viewer.MainOperationShell
+import hu.reelee81.reepdf.viewer.MainPlacerRequest
 import hu.reelee81.reepdf.viewer.MainReload
 import hu.reelee81.reepdf.viewer.MainScreenDialog
 import hu.reelee81.reepdf.viewer.MainScreenMessage
@@ -174,6 +165,9 @@ import hu.reelee81.reepdf.viewer.MainScreenRunner
 import hu.reelee81.reepdf.viewer.MainScreenSettings
 import hu.reelee81.reepdf.viewer.MainScreenShell
 import hu.reelee81.reepdf.viewer.MainScreenState
+import hu.reelee81.reepdf.viewer.MainSignRequest
+import hu.reelee81.reepdf.viewer.MainSignatureFile
+import hu.reelee81.reepdf.viewer.MainSignatureShell
 import hu.reelee81.reepdf.viewer.MainStart
 import hu.reelee81.reepdf.viewer.MainStarter
 import hu.reelee81.reepdf.viewer.MainStartupShell
@@ -193,10 +187,10 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -248,7 +242,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var signaturesDir: File
     private lateinit var signaturePickerLauncher: ActivityResultLauncher<Intent>
     private lateinit var signaturePlacerLauncher: ActivityResultLauncher<Intent>
-    private var placerChooserSignature: String? = null
     private lateinit var pageCropperLauncher: ActivityResultLauncher<Intent>
     private var pageCropperOpen = false
     private lateinit var numberOfRows: TextInputEditText
@@ -272,7 +265,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var fileNameField: TextInputEditText
     private var fastScroller: AlwaysVisibleFastScroller? = null
     private var lastGlobalAllSelected: Boolean? = null
-    private var selectedDpiIndexForSignature = 0
     private var restoreImeAfterBackground = false
     private var restoreImeAfterBackgroundEditTextId = View.NO_ID
     private var restoreImeAfterBackgroundWasActive = false
@@ -377,6 +369,16 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this@MainActivity, getString(R.string.pdf_saved_successfully), Toast.LENGTH_LONG).show()
                 MainScreenMessage.WorkspaceCleared ->
                     Toast.makeText(this@MainActivity, getString(R.string.workspace_files_cleared), Toast.LENGTH_LONG).show()
+                MainScreenMessage.EnterValue0To100 ->
+                    Toast.makeText(this@MainActivity, getString(R.string.enter_value_0_100), Toast.LENGTH_LONG).show()
+                MainScreenMessage.SignatureImageInvalid ->
+                    Toast.makeText(this@MainActivity, getString(R.string.signature_image_invalid), Toast.LENGTH_LONG).show()
+                MainScreenMessage.TemporaryPdfNotFound ->
+                    Toast.makeText(this@MainActivity, getString(R.string.temporary_pdf_not_found), Toast.LENGTH_LONG).show()
+                MainScreenMessage.EditorOpenError ->
+                    Toast.makeText(this@MainActivity, getString(R.string.editor_open_error), Toast.LENGTH_LONG).show()
+                MainScreenMessage.SignatureDeleteFailed ->
+                    Toast.makeText(this@MainActivity, getString(R.string.failed_to_delete_signature), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -550,17 +552,6 @@ class MainActivity : AppCompatActivity() {
             nsv?.post { nsv.scrollTo(0, y) }
         }
 
-        override fun sign(result: MainPlacerResult) {
-            selectedDpiIndexForSignature = result.dpiIndex
-            signWithSignature(
-                File(result.signaturePath), result.xMm, result.yMm, result.dpiIndex, result.scanEffect, result.grayscale, MainStarter.RESULT
-            )
-        }
-
-        override fun reopenChooser(signaturePath: String) {
-            if (!binding.overlayDialogSignatureChooser.isVisible) showSignatureDialog(signaturePath)
-        }
-
         override fun editedInViewer(uri: String) = handleEditedPdfFromViewer(uri.toUri())
 
         override fun abandonWorkspace(ready: suspend () -> Boolean) = clearCacheDir(ready)
@@ -630,9 +621,63 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val screenSignatures: MainSignatureShell = object : MainSignatureShell {
+        override suspend fun signatures(): List<MainSignatureFile> {
+            val dir = signaturesDir
+            return withContext(Dispatchers.IO) {
+                (dir.listFiles { file -> file.isFile }?.toList() ?: emptyList())
+                    .sortedBy { it.lastModified() }
+                    .map { MainSignatureFile(it.absolutePath, it.name) }
+            }
+        }
+
+        override suspend fun size(path: String): MainImageSize = withContext(Dispatchers.IO) {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, opts)
+            MainImageSize(opts.outWidth, opts.outHeight)
+        }
+
+        override suspend fun delete(path: String): Boolean {
+            val job = lifecycleScope.async(Dispatchers.IO) { File(path).delete() }
+            activeJobs.add(job)
+            job.invokeOnCompletion { activeJobs.remove(job) }
+            return job.await()
+        }
+
+        override fun pickNew() {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/png"
+            }
+            signaturePickerLauncher.launch(intent)
+        }
+
+        override fun openPlacer(request: MainPlacerRequest): Boolean = runCatching {
+            signaturePlacerLauncher.launch(
+                Intent(this@MainActivity, SignaturePlacer::class.java)
+                    .putExtra(SignaturePlacer.EXTRA_PATH, nupTempFile().absolutePath)
+                    .putExtra(SignaturePlacer.EXTRA_PAGE_INDEX, request.group)
+                    .putExtra(SignaturePlacer.EXTRA_SIGNATURE, request.path)
+                    .putExtra(SignaturePlacer.EXTRA_PAGE_WIDTH_MM, request.pageWidthMm)
+                    .putExtra(SignaturePlacer.EXTRA_PAGE_HEIGHT_MM, request.pageHeightMm)
+                    .putExtra(SignaturePlacer.EXTRA_SIGNATURE_WIDTH_MM, request.signatureWidthMm)
+                    .putExtra(SignaturePlacer.EXTRA_SIGNATURE_HEIGHT_MM, request.signatureHeightMm)
+                    .putExtra(SignaturePlacer.EXTRA_MAX_X_MM, request.maxXMm)
+                    .putExtra(SignaturePlacer.EXTRA_MAX_Y_MM, request.maxYMm)
+                    .putExtra(SignaturePlacer.EXTRA_START_X_MM, request.startXMm)
+                    .putExtra(SignaturePlacer.EXTRA_START_Y_MM, request.startYMm)
+                    .putExtra(SignaturePlacer.EXTRA_DPI_INDEX, request.dpiIndex)
+                    .putExtra(SignaturePlacer.EXTRA_SCAN_EFFECT, request.scanEffect)
+                    .putExtra(SignaturePlacer.EXTRA_GRAYSCALE, request.grayscale)
+            )
+        }.isSuccess
+
+        override fun sign(request: MainSignRequest) = signSelectedPagesOnSourceTemp(request)
+    }
+
     internal val screen: MainScreenState = MainScreenState(
         lifecycleScope, screenSettings, screenProfiles, screenShell, screenRunner, screenWork, screenStartup, PdfOperations.stateBackup, screenDialogs,
-        BuildConfig.VERSION_NAME
+        screenSignatures, BuildConfig.VERSION_NAME
     )
 
     internal var dialogLayer: View? = null
@@ -948,14 +993,10 @@ class MainActivity : AppCompatActivity() {
                 if (uri != null) {
                     startSaveWrite(uri)
                 } else {
-                    screen.operations.saveTargetDropped()
-                    lifecycleScope.launch(Dispatchers.IO) { cleanupCacheExceptTemps() }
-                    maybeRunDeferredUiModeRecreate()
+                    screen.operations.saveTargetCancelled()
                 }
             } else {
-                screen.operations.saveTargetDropped()
-                lifecycleScope.launch(Dispatchers.IO) { cleanupCacheExceptTemps() }
-                maybeRunDeferredUiModeRecreate()
+                screen.operations.saveTargetCancelled()
             }
         }
 
@@ -1109,7 +1150,7 @@ class MainActivity : AppCompatActivity() {
         printPdf.setOnClickListener { printNupPdf() }
         savePdf.setOnClickListener { saveNupPdf() }
         sendPdf.setOnClickListener { shareNupPdf() }
-        addSignature.setOnClickListener { showSignatureDialog() }
+        addSignature.setOnClickListener { screen.signatures.open() }
 
         addTimeBtn.setOnClickListener { screen.dialogs.openTimestamp() }
 
@@ -1146,41 +1187,16 @@ class MainActivity : AppCompatActivity() {
                     requestExit()
                     return
                 }
-                when (val back = MainOperations.back(openDialogsTopFirst(), screen.operations.progressShown)) {
+                when (val back = MainOperations.back(screen.dialogs.shown.asReversed().map { it.kind }, screen.operations.progressShown)) {
                     MainBack.Ignore -> Unit
-                    is MainBack.Close -> closeDialog(back.dialog)
+                    is MainBack.Close -> screen.dialogs.close(back.dialog)
                     MainBack.Exit -> requestExit()
                 }
             }
         })
     }
 
-    private fun openDialogsTopFirst(): List<MainDialog> {
-        val root = binding.root
-        return (root.childCount - 1 downTo 0).map(root::getChildAt).filter { it.isVisible }.flatMap { child ->
-            if (child === dialogLayer) screen.dialogs.shown.asReversed().map { it.kind }
-            else MainDialog.entries.filter { dialogOverlay(it) === child }
-        }
-    }
-
-    private fun closeDialog(dialog: MainDialog) {
-        if (screen.dialogs.isOpen(dialog)) screen.dialogs.close(dialog) else dialogOverlay(dialog)?.performClick()
-    }
-
-    private fun dialogOverlay(dialog: MainDialog): View? = when (dialog) {
-        MainDialog.SIGNATURE_CHOOSER -> binding.overlayDialogSignatureChooser
-        MainDialog.PASSWORD,
-        MainDialog.TIMESTAMP,
-        MainDialog.POSITION,
-        MainDialog.BATTERY_OPTIMIZATION,
-        MainDialog.NOTIFICATIONS,
-        MainDialog.ABOUT,
-        MainDialog.MAX_COORDINATES,
-        MainDialog.IMPORT_WARNINGS,
-        MainDialog.EXIT_APP -> null
-    }
-
-    private fun dialogLayer(): View = dialogLayer ?: mainDialogView(this, screen.dialogs, R.font.roboto_regular, R.font.roboto_medium, R.dimen.dp_9999_main).also { layer ->
+    private fun dialogLayer(): View = dialogLayer ?: mainDialogView(this, screen.dialogs, screen.signatures, R.font.roboto_regular, R.font.roboto_medium, R.dimen.dp_9999_main).also { layer ->
         layer.isClickable = true
         layer.elevation = resources.getDimension(R.dimen.dp_9999)
         layer.isVisible = false
@@ -1296,7 +1312,6 @@ class MainActivity : AppCompatActivity() {
             .forEach { updateMatchConstraintMaxWidth(it, maxPxMain) }
 
         listOf(
-            binding.overlayDialogSignatureChooserPanel,
             binding.overlayProgressDialogPanel,
             binding.overlayProgressDialogUpdateUiPanel
         ).forEach { updateMatchConstraintMaxWidth(it, maxPxOverlay) }
@@ -1455,14 +1470,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        val reopenChooser = placerChooserSignature?.takeIf { ::binding.isInitialized && binding.overlayDialogSignatureChooser.isVisible }
         val spot = if (::binding.isInitialized) {
             val (first, offset) = thumbnailListSpot()
             MainScreenSaved.Spot(first, offset, findViewById<NestedScrollView>(R.id.root_scroll)?.scrollY ?: -1)
         } else {
             null
         }
-        outState.putMainScreen(screen.startup.saved(spot, reopenChooser))
+        outState.putMainScreen(screen.startup.saved(spot))
     }
 
     private fun lockScreenOrientation() {
@@ -1889,588 +1903,8 @@ class MainActivity : AppCompatActivity() {
     private fun fileNameTemplates(): FileNameTemplates =
         FileNameTemplates(getString(R.string.default_tmpl_reeprofile1), getString(R.string.default_tmpl_reeprofile2))
 
-    private fun <T : Any> storedSetting(setting: MainSetting<T>): T {
-        val templates = fileNameTemplates()
-        return synchronized(prefsBackupLock) { MainSettings.readCurrent(settings, setting, templates) }
-    }
-
     private fun storeSettings(values: Map<String, EditorTransfer.Value>) {
         synchronized(prefsBackupLock) { settings.write(values) }
-    }
-
-    private fun showMaxCoordinatesAlert(maxXi: Int, maxYi: Int, imageTooLarge: Boolean) =
-        screen.dialogs.open(MainScreenDialog.MaxCoordinates(maxXi, maxYi, imageTooLarge))
-
-    private fun currentSignatureRefPx(): Float = refPxForSignatureDpi(selectedDpiIndexForSignature)
-
-    @SuppressLint("RtlHardcoded")
-    private fun showSignatureDialog(preselect: String? = null) {
-        placerChooserSignature = null
-        if (screen.list.selectedCount == 0) {
-            Toast.makeText(this, getString(R.string.select_a_page), Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        lifecycleScope.launch(Dispatchers.Main) {
-            val signatureFiles = withContext(Dispatchers.IO) {
-                (signaturesDir.listFiles { file ->
-                    file.isFile &&
-                            file.name.startsWith("sign_") &&
-                            file.name.endsWith(".png", ignoreCase = true)
-                }?.toList() ?: emptyList()).sortedBy { it.lastModified() }
-            }
-
-            val sigDisplayNames = signatureFiles.map { file ->
-                file.name.removePrefix("sign_").removeSuffix(".png").replace('_', ' ')
-            }.toTypedArray()
-
-            val lastDpiSaved = storedSetting(MainSettings.SIGNATURE_DPI).coerceIn(0, 1)
-            selectedDpiIndexForSignature = lastDpiSaved
-
-            val overlay = binding.overlayDialogSignatureChooser
-            val panel = binding.overlayDialogSignatureChooserPanel
-            panel.removeAllViews()
-            val dialogView = LayoutInflater.from(this@MainActivity).inflate(R.layout.dialog_signature_chooser, panel, false)
-            panel.addView(dialogView)
-            overlay.visibility = View.VISIBLE
-            overlay.bringToFront()
-
-            overlay.setOnClickListener {
-                overlay.visibility = View.GONE
-                overlay.setOnClickListener(null)
-            }
-            panel.setOnClickListener {
-            }
-
-            val listView = dialogView.findViewById<ListView>(R.id.sic_listview)
-
-            var applyScanEffect = storedSetting(MainSettings.SCAN_EFFECT)
-            var applyGrayscalePage = storedSetting(MainSettings.GRAYSCALE)
-
-            var dpiSelectedIndex = selectedDpiIndexForSignature
-
-            run {
-                data class RowViews(
-                    val container: LinearLayout,
-                    val text: MaterialTextView,
-                    val rightGroup: LinearLayout?,
-                    val radio: MaterialRadioButton?,
-                    val edit: AppCompatImageButton?,
-                    val scanCheck: MaterialCheckBox?,
-                    val type: Int
-                )
-
-                val customAdapter = object : BaseAdapter() {
-                    override fun getCount(): Int = sigDisplayNames.size + 4
-
-                    override fun getItem(position: Int): Any =
-                        when (position) {
-                            0 -> getString(R.string.dpi_144)
-                            1 -> getString(R.string.dpi_300)
-                            2 -> getString(R.string.scan_effect)
-                            3 -> getString(R.string.print_page_grayscale)
-                            else -> sigDisplayNames[position - 4]
-                        }
-
-                    override fun getItemId(position: Int): Long = position.toLong()
-
-                    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                        val isDpiRow = (position == 0 || position == 1)
-                        val isScanRow = (position == 2)
-                        val isGrayRow = (position == 3)
-                        val isSignatureRow = (position >= 4)
-
-                        val desiredType = when {
-                            isDpiRow -> 0
-                            isScanRow || isGrayRow -> 1
-                            else -> 2
-                        }
-
-                        val row = if (convertView == null || ((convertView.tag as? RowViews)?.type != desiredType)) {
-                            val container = LinearLayout(parent.context).apply {
-                                orientation = LinearLayout.HORIZONTAL
-                                gravity = Gravity.CENTER_VERTICAL
-                                layoutParams = ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.WRAP_CONTENT
-                                )
-
-                                val padH = parent.resources.getDimensionPixelSize(R.dimen.dp_16)
-                                val padV = parent.resources.getDimensionPixelSize(R.dimen.dp_12)
-                                setPadding(
-                                    padH,
-                                    padV,
-                                    padH - (padH - parent.resources.getDimensionPixelSize(R.dimen.dp_12)),
-                                    padV
-                                )
-                                isClickable = true
-                                isFocusable = true
-                            }
-
-                            val tv = MaterialTextView(parent.context).apply {
-                                layoutParams = LinearLayout.LayoutParams(
-                                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
-                                )
-                                textAlignment = View.TEXT_ALIGNMENT_GRAVITY
-                                gravity = Gravity.LEFT
-                                TextViewCompat.setTextAppearance(
-                                    this, R.style.TextAppearance_ReePDF_ListItem
-                                )
-                            }
-
-                            if (isScanRow || isGrayRow) {
-                                val rightGroup = LinearLayout(parent.context).apply {
-                                    orientation = LinearLayout.HORIZONTAL
-                                    gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-                                    layoutParams = LinearLayout.LayoutParams(
-                                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                                        ViewGroup.LayoutParams.WRAP_CONTENT
-                                    ).apply {
-                                        gravity = Gravity.RIGHT
-                                    }
-                                    isBaselineAligned = false
-                                }
-
-                                val chk = MaterialCheckBox(parent.context).apply {
-                                    layoutParams = LinearLayout.LayoutParams(
-                                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                                        ViewGroup.LayoutParams.WRAP_CONTENT
-                                    ).apply {
-                                        gravity = Gravity.RIGHT
-                                    }
-                                    contentDescription = null
-                                    background = null
-                                    setPadding(0, 0, 0, 0)
-
-                                    isUseMaterialThemeColors = false
-                                    buttonDrawable = AppCompatResources.getDrawable(context, R.drawable.ic_checkbox)
-                                    buttonTintList = AppCompatResources.getColorStateList(context, R.color.ic_checkbox_filename_color)
-
-                                    isChecked = applyScanEffect
-
-                                    isClickable = false
-                                    isFocusable = false
-
-                                    minWidth = 0
-                                    minHeight = 0
-                                }
-
-                                run {
-                                    val rbProbe = MaterialRadioButton(parent.context)
-                                    val rbW = (rbProbe.buttonDrawable?.intrinsicWidth ?: 0)
-                                    val chkW = (chk.buttonDrawable?.intrinsicWidth ?: 0)
-                                    val extraEnd = (rbW - chkW)
-                                    if (extraEnd > 0) {
-                                        rightGroup.setPadding(0, 0, extraEnd, 0)
-                                    }
-                                }
-
-                                rightGroup.addView(chk)
-                                container.addView(tv)
-                                container.addView(rightGroup)
-
-                                container.tag = RowViews(
-                                    container = container,
-                                    text = tv,
-                                    rightGroup = rightGroup,
-                                    radio = null,
-                                    edit = null,
-                                    scanCheck = chk,
-                                    type = 1
-                                )
-                                container
-                            } else if (isDpiRow) {
-                                val rightGroup = LinearLayout(parent.context).apply {
-                                    orientation = LinearLayout.HORIZONTAL
-                                    gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-                                    layoutParams = LinearLayout.LayoutParams(
-                                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                                        ViewGroup.LayoutParams.WRAP_CONTENT
-                                    ).apply {
-                                        gravity = Gravity.RIGHT
-                                    }
-                                    isBaselineAligned = false
-                                }
-
-                                val rb = MaterialRadioButton(parent.context).apply {
-                                    layoutParams = LinearLayout.LayoutParams(
-                                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                                        ViewGroup.LayoutParams.WRAP_CONTENT
-                                    ).apply {
-                                        gravity = Gravity.RIGHT
-                                    }
-                                    isClickable = false
-                                    isFocusable = false
-                                    setPadding(0, 0, 0, 0)
-                                    minWidth = 0
-                                    minHeight = 0
-                                }
-
-                                rightGroup.addView(rb)
-                                container.addView(tv)
-                                container.addView(rightGroup)
-
-                                container.tag = RowViews(
-                                    container = container,
-                                    text = tv,
-                                    rightGroup = rightGroup,
-                                    radio = rb,
-                                    edit = null,
-                                    scanCheck = null,
-                                    type = 0
-                                )
-                                container
-                            } else {
-                                val rightGroup = LinearLayout(parent.context).apply {
-                                    orientation = LinearLayout.HORIZONTAL
-                                    gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-                                    layoutParams = LinearLayout.LayoutParams(
-                                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                                        ViewGroup.LayoutParams.WRAP_CONTENT
-                                    ).apply {
-                                        gravity = Gravity.RIGHT
-                                    }
-                                    isBaselineAligned = false
-                                }
-
-                                val rb = MaterialRadioButton(parent.context).apply {
-                                    layoutParams = LinearLayout.LayoutParams(
-                                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                                        ViewGroup.LayoutParams.WRAP_CONTENT
-                                    ).apply {
-                                        gravity = Gravity.RIGHT
-                                    }
-                                    isClickable = false
-                                    isFocusable = false
-                                    setPadding(0, 0, 0, 0)
-                                    minWidth = 0
-                                    minHeight = 0
-                                }
-
-                                val editBtn = AppCompatImageButton(parent.context).apply {
-                                    layoutParams = LinearLayout.LayoutParams(
-                                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                                        ViewGroup.LayoutParams.WRAP_CONTENT
-                                    ).apply {
-                                        leftMargin = 0
-                                        gravity = Gravity.RIGHT
-                                        gravity = Gravity.CENTER_VERTICAL
-                                    }
-                                    setImageDrawable(AppCompatResources.getDrawable(context, R.drawable.ic_edit_24))
-                                    ImageViewCompat.setImageTintList(
-                                        this,
-                                        AppCompatResources.getColorStateList(context, R.color.ic_edit_color)
-                                    )
-                                    ImageViewCompat.setImageTintMode(this, PorterDuff.Mode.SRC_IN)
-                                    contentDescription = context.getString(R.string.signature_position)
-                                    background = null
-                                    isFocusable = false
-                                    setPadding(0, 0, 0, 0)
-                                }
-
-                                labelTooltip.attach(listOf(editBtn))
-                                rightGroup.addView(rb)
-                                rightGroup.addView(editBtn)
-                                container.addView(tv)
-                                container.addView(rightGroup)
-
-                                container.tag = RowViews(
-                                    container = container,
-                                    text = tv,
-                                    rightGroup = rightGroup,
-                                    radio = rb,
-                                    edit = editBtn,
-                                    scanCheck = null,
-                                    type = 2
-                                )
-                                container
-                            }
-                        } else convertView
-
-                        val holder = row.tag as RowViews
-
-                        holder.container.background = if (position == 1 || position == 3) {
-                            AppCompatResources.getDrawable(parent.context, R.drawable.signature_group_divider)
-                        } else {
-                            null
-                        }
-
-                        holder.text.text = when {
-                            isDpiRow && position == 0 -> getString(R.string.dpi_144)
-                            isDpiRow -> getString(R.string.dpi_300)
-                            isScanRow -> getString(R.string.scan_effect)
-                            isGrayRow -> getString(R.string.print_page_grayscale)
-                            else -> sigDisplayNames[position - 4]
-                        }
-
-                        run {
-                            val checkedPos = listView.checkedItemPosition
-                            if (isSignatureRow) {
-                                holder.radio?.isEnabled = true
-
-                                holder.radio?.isChecked = (position == checkedPos)
-                                val onePageSelected = (screen.list.selectedCount == 1)
-                                val isThisSigSelected = (position == checkedPos)
-                                val canEdit = onePageSelected && isThisSigSelected
-                                holder.edit?.isEnabled = canEdit
-
-                                holder.edit?.setOnClickListener {
-                                    if (!canEdit) return@setOnClickListener
-
-                                    val singleIdx = screen.list.selectedSlots().firstOrNull()?.let(screen.list::group)
-                                        ?: return@setOnClickListener
-
-                                    lifecycleScope.launch(Dispatchers.Main) {
-                                        val sigFile = signatureFiles[position - 4]
-                                        val (pxW, pxH) = withContext(Dispatchers.IO) {
-                                            readImageBounds(sigFile.absolutePath)
-                                        }
-
-                                        if (pxW <= 0 || pxH <= 0) {
-                                            Toast.makeText(this@MainActivity, getString(R.string.signature_image_invalid), Toast.LENGTH_LONG).show()
-                                            return@launch
-                                        }
-
-                                        val isLand = screen.fields.landscape
-                                        val (maxXf, maxYf) = SignatureGeometry.maxPositionMm(
-                                            pxW, pxH, refPxForSignatureDpi(dpiSelectedIndex), isLand
-                                        )
-                                        val maxXi = floor(maxXf).toInt()
-                                        val maxYi = floor(maxYf).toInt()
-
-                                        if (maxXf < 0f || maxYf < 0f) {
-                                            showMaxCoordinatesAlert(maxXi, maxYi, imageTooLarge = true)
-                                            return@launch
-                                        }
-
-                                        runCatching {
-                                            openSignaturePlacer(sigFile, singleIdx, pxW, pxH, dpiSelectedIndex, applyScanEffect, applyGrayscalePage)
-                                        }.onFailure {
-                                            Toast.makeText(this@MainActivity, getString(R.string.editor_open_error), Toast.LENGTH_LONG).show()
-                                        }
-                                    }
-                                }
-                            } else if (isScanRow) {
-                                holder.scanCheck?.isChecked = applyScanEffect
-                            } else if (isGrayRow) {
-                                holder.scanCheck?.isChecked = applyGrayscalePage
-                            } else if (isDpiRow) {
-                                holder.radio?.isChecked = (dpiSelectedIndex == position)
-                            }
-                        }
-
-                        holder.container.setOnClickListener {
-                            if (isDpiRow) {
-                                dpiSelectedIndex = position
-                                selectedDpiIndexForSignature = position
-                                storeSettings(MainSettings.currentValue(MainSettings.SIGNATURE_DPI, position))
-                                (listView.adapter as? BaseAdapter)?.notifyDataSetChanged()
-                            } else if (isScanRow) {
-                                applyScanEffect = !applyScanEffect
-                                (row.tag as RowViews).scanCheck?.isChecked = applyScanEffect
-                                storeSettings(MainSettings.currentValue(MainSettings.SCAN_EFFECT, applyScanEffect))
-                                (listView.adapter as? BaseAdapter)?.notifyDataSetChanged()
-                            } else if (isGrayRow) {
-                                applyGrayscalePage = !applyGrayscalePage
-                                (row.tag as RowViews).scanCheck?.isChecked = applyGrayscalePage
-                                storeSettings(MainSettings.currentValue(MainSettings.GRAYSCALE, applyGrayscalePage))
-                                (listView.adapter as? BaseAdapter)?.notifyDataSetChanged()
-                            } else {
-                                listView.setItemChecked(position, true)
-                                (listView.adapter as? BaseAdapter)?.notifyDataSetChanged()
-                                listView.performItemClick(row, position, listView.getItemIdAtPosition(position))
-                            }
-                        }
-
-                        return row
-                    }
-                }
-
-                listView.adapter = customAdapter
-                listView.choiceMode = ListView.CHOICE_MODE_SINGLE
-            }
-
-            val btnNew = dialogView.findViewById<Button>(R.id.sic_new)
-            val btnRemove = dialogView.findViewById<Button>(R.id.sic_remove)
-            val btnOk = dialogView.findViewById<Button>(R.id.sic_ok)
-            val btnCancel = dialogView.findViewById<Button>(R.id.sic_cancel)
-
-            btnNew.setOnClickListener {
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "image/png"
-                }
-                signaturePickerLauncher.launch(intent)
-
-                overlay.visibility = View.GONE
-                overlay.setOnClickListener(null)
-            }
-
-            btnRemove.isEnabled = false
-            btnRemove.setOnClickListener {
-                val checkedPosition = listView.checkedItemPosition
-                if (checkedPosition != ListView.INVALID_POSITION && checkedPosition >= 4) {
-                    val job = lifecycleScope.launch(Dispatchers.IO) {
-                        val fileToDelete = signatureFiles[checkedPosition - 4]
-                        val deleted = fileToDelete.delete()
-                        withContext(Dispatchers.Main) {
-                            if (deleted) {
-                                overlay.visibility = View.GONE
-                                overlay.setOnClickListener(null)
-
-                                showSignatureDialog()
-                            } else {
-                                Toast.makeText(this@MainActivity, getString(R.string.failed_to_delete_signature), Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                    activeJobs.add(job)
-                    job.invokeOnCompletion { activeJobs.remove(job) }
-                }
-            }
-
-            btnOk.isEnabled = false
-            btnOk.setOnClickListener {
-                val pos = listView.checkedItemPosition
-                if (pos == ListView.INVALID_POSITION || pos < 4) return@setOnClickListener
-
-                val sigFile = signatureFiles[pos - 4]
-
-                val xStr = screen.fields.x.trim()
-                val yStr = screen.fields.y.trim()
-                val inputXmm = if (xStr.isEmpty()) 0f else xStr.toFloatOrNull()
-                val inputYmm = if (yStr.isEmpty()) 0f else yStr.toFloatOrNull()
-
-                if (inputXmm == null || inputYmm == null) {
-                    Toast.makeText(this@MainActivity, getString(R.string.enter_value_0_100), Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
-
-                signWithSignature(sigFile, inputXmm, inputYmm, dpiSelectedIndex, applyScanEffect, applyGrayscalePage, MainStarter.USER)
-            }
-
-            listView.setOnItemClickListener { _, _, position, _ ->
-                btnRemove.isEnabled = (position >= 4)
-                btnOk.isEnabled     = false
-
-                lifecycleScope.launch(Dispatchers.Main) {
-                    if (position >= 4) {
-                        btnOk.isEnabled = true
-
-                        (listView.adapter as? BaseAdapter)?.notifyDataSetChanged()
-                    } else {
-                        (listView.adapter as? BaseAdapter)?.notifyDataSetChanged()
-
-                        btnOk.isEnabled = false
-                    }
-                }
-            }
-
-            btnCancel.setOnClickListener {
-
-                overlay.visibility = View.GONE
-                overlay.setOnClickListener(null)
-            }
-
-            val preselected = signatureFiles.indexOfFirst { it.absolutePath == preselect }
-            if (preselected >= 0) {
-                val position = preselected + 4
-                listView.setItemChecked(position, true)
-                (listView.adapter as? BaseAdapter)?.notifyDataSetChanged()
-                listView.performItemClick(null, position, listView.getItemIdAtPosition(position))
-            }
-        }
-    }
-
-    private fun signWithSignature(
-        sigFile: File,
-        inputXmm: Float,
-        inputYmm: Float,
-        dpiIndex: Int,
-        applyScanEffect: Boolean,
-        applyGrayscalePage: Boolean,
-        starter: MainStarter
-    ) {
-        val overlay = binding.overlayDialogSignatureChooser
-        lifecycleScope.launch(Dispatchers.Main) {
-            val (pxW, pxH) = withContext(Dispatchers.IO) {
-                readImageBounds(sigFile.absolutePath)
-            }
-
-            if (pxW <= 0 || pxH <= 0) {
-                Toast.makeText(this@MainActivity, getString(R.string.signature_image_invalid), Toast.LENGTH_LONG).show()
-                return@launch
-            }
-
-            val isLand = screen.fields.landscape
-            val (maxXf, maxYf) = SignatureGeometry.maxPositionMm(
-                pxW, pxH, refPxForSignatureDpi(dpiIndex), isLand
-            )
-            val maxXi = floor(maxXf).toInt()
-            val maxYi = floor(maxYf).toInt()
-
-            if (inputXmm !in 0f..maxXf || inputYmm !in 0f..maxYf) {
-                overlay.visibility = View.GONE
-                overlay.setOnClickListener(null)
-
-                window?.decorView?.post {
-                    showMaxCoordinatesAlert(maxXi, maxYi, imageTooLarge = maxXf < 0f || maxYf < 0f)
-                }
-                return@launch
-            }
-
-            signSelectedPagesOnSourceTemp(
-                signatureFile = sigFile,
-                signatureWidth = pxW,
-                signatureHeight = pxH,
-                inputXMM = inputXmm,
-                inputYMM = inputYmm,
-                applyScanEffect = applyScanEffect,
-                applyGrayscalePage = applyGrayscalePage,
-                starter = starter
-            )
-
-            overlay.visibility = View.GONE
-            overlay.setOnClickListener(null)
-        }
-    }
-
-    private fun openSignaturePlacer(
-        sigFile: File,
-        nupPageIndex: Int,
-        pxW: Int,
-        pxH: Int,
-        dpiIndex: Int,
-        applyScanEffect: Boolean,
-        applyGrayscalePage: Boolean
-    ) {
-        val nup = nupTempFile()
-        if (!hasNupTemp()) {
-            Toast.makeText(this, getString(R.string.temporary_pdf_not_found), Toast.LENGTH_LONG).show()
-            return
-        }
-        val isLand = screen.fields.landscape
-        val refPx = refPxForSignatureDpi(dpiIndex)
-        val (signatureWidthMm, signatureHeightMm) = SignatureGeometry.signatureSizeMm(pxW, pxH, refPx, isLand)
-        val (maxXmm, maxYmm) = SignatureGeometry.maxPositionMm(pxW, pxH, refPx, isLand)
-        placerChooserSignature = sigFile.absolutePath
-        signaturePlacerLauncher.launch(
-            Intent(this, SignaturePlacer::class.java)
-                .putExtra(SignaturePlacer.EXTRA_PATH, nup.absolutePath)
-                .putExtra(SignaturePlacer.EXTRA_PAGE_INDEX, nupPageIndex)
-                .putExtra(SignaturePlacer.EXTRA_SIGNATURE, sigFile.absolutePath)
-                .putExtra(SignaturePlacer.EXTRA_PAGE_WIDTH_MM, SignatureGeometry.pageWidthMm(isLand))
-                .putExtra(SignaturePlacer.EXTRA_PAGE_HEIGHT_MM, SignatureGeometry.pageHeightMm(isLand))
-                .putExtra(SignaturePlacer.EXTRA_SIGNATURE_WIDTH_MM, signatureWidthMm)
-                .putExtra(SignaturePlacer.EXTRA_SIGNATURE_HEIGHT_MM, signatureHeightMm)
-                .putExtra(SignaturePlacer.EXTRA_MAX_X_MM, floor(maxXmm))
-                .putExtra(SignaturePlacer.EXTRA_MAX_Y_MM, floor(maxYmm))
-                .putExtra(SignaturePlacer.EXTRA_START_X_MM, screen.fields.x.trim().toFloatOrNull() ?: 0f)
-                .putExtra(SignaturePlacer.EXTRA_START_Y_MM, screen.fields.y.trim().toFloatOrNull() ?: 0f)
-                .putExtra(SignaturePlacer.EXTRA_DPI_INDEX, dpiIndex)
-                .putExtra(SignaturePlacer.EXTRA_SCAN_EFFECT, applyScanEffect)
-                .putExtra(SignaturePlacer.EXTRA_GRAYSCALE, applyGrayscalePage)
-        )
     }
 
     private fun placerResultOf(intent: Intent?, saved: Boolean): MainPlacerResult? {
@@ -2485,12 +1919,6 @@ class MainActivity : AppCompatActivity() {
             intent.getBooleanExtra(SignaturePlacer.EXTRA_SCAN_EFFECT, false),
             intent.getBooleanExtra(SignaturePlacer.EXTRA_GRAYSCALE, false)
         )
-    }
-
-    private fun readImageBounds(path: String): Pair<Int, Int> {
-        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(path, opts)
-        return (opts.outWidth to opts.outHeight)
     }
 
     private fun copySignatureToAppDir(uri: Uri) {
@@ -2525,7 +1953,7 @@ class MainActivity : AppCompatActivity() {
                         true
                     } ?: false
                 }
-                if (copied) showSignatureDialog()
+                if (copied) screen.signatures.open()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -4126,7 +3554,7 @@ class MainActivity : AppCompatActivity() {
             }
             saveDocumentLauncher.launch(intent)
         } catch (e: Exception) {
-            screen.operations.saveTargetDropped()
+            screen.operations.saveTargetCancelled()
             Toast.makeText(
                 this,
                 getString(R.string.failed_to_generate_pdf_with_msg, e.message),
@@ -4243,38 +3671,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun signSelectedPagesOnSourceTemp(
-        signatureFile: File,
-        signatureWidth: Int,
-        signatureHeight: Int,
-        inputXMM: Float,
-        inputYMM: Float,
-        applyScanEffect: Boolean,
-        applyGrayscalePage: Boolean,
-        starter: MainStarter
-    ) {
-        if (signatureWidth <= 0 || signatureHeight <= 0) {
-            Toast.makeText(this, getString(R.string.signature_image_invalid), Toast.LENGTH_LONG).show()
-            return
-        }
-
-        screen.operations.sign(starter) { start ->
+    private fun signSelectedPagesOnSourceTemp(request: MainSignRequest) {
+        screen.operations.sign(request.starter) { start ->
             val operation = PdfSignOperation(
                 files = operationFiles(),
                 saveSelection = start::saveSelection,
                 input = PdfSignOperation.Input(
                     signature = SignedPageRenderer.Signature(
-                        file = signatureFile,
-                        width = signatureWidth,
-                        height = signatureHeight,
-                        refPx = currentSignatureRefPx(),
-                        xMm = inputXMM,
-                        yMm = inputYMM,
+                        file = File(request.path),
+                        width = request.width,
+                        height = request.height,
+                        refPx = refPxForSignatureDpi(request.dpiIndex),
+                        xMm = request.xMm,
+                        yMm = request.yMm,
                         isLandscape = screen.fields.landscape,
-                        scanEffect = applyScanEffect,
-                        grayscale = applyGrayscalePage
+                        scanEffect = request.scanEffect,
+                        grayscale = request.grayscale
                     ),
-                    highDpi = selectedDpiIndexForSignature == 1,
+                    highDpi = request.dpiIndex == 1,
                     nupIndices = start.groups,
                     perGroup = start.per,
                     config = start.layout,

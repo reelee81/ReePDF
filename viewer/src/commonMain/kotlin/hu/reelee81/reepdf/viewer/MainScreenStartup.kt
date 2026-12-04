@@ -24,8 +24,6 @@ interface MainStartupShell {
     suspend fun readWorkspace(): MainWorkspaceRead
     fun observe()
     fun scrollRoot(y: Int)
-    fun sign(result: MainPlacerResult)
-    fun reopenChooser(signaturePath: String)
     fun editedInViewer(uri: String)
     fun abandonWorkspace(ready: suspend () -> Boolean)
 }
@@ -42,6 +40,7 @@ class MainScreenStartup internal constructor(
     private var crop: MainCropResult? = null
     private var viewer: String? = null
     private var resultsWaiting: Job? = null
+    private var signing: Job? = null
     private var workspaceCheck: Job? = null
 
     var done = false
@@ -102,13 +101,13 @@ class MainScreenStartup internal constructor(
         applyResults()
     }
 
-    fun saved(spot: MainScreenSaved.Spot?, reopenChooser: String?): MainScreenSaved = MainScreenSaved(
+    fun saved(spot: MainScreenSaved.Spot?): MainScreenSaved = MainScreenSaved(
         spot = screen.list.savedSpot(spot),
         selection = screen.list.savedSelection(),
         built = screen.list.built,
         savePath = screen.operations.pendingSavePath,
         saveName = screen.operations.pendingSaveName,
-        placer = placer ?: reopenChooser?.let(MainPlacerResult::cancelled),
+        placer = placer ?: screen.signatures.reopening()?.let(MainPlacerResult::cancelled),
         crop = crop,
         viewerResult = viewer,
         fields = screen.fields.saved()
@@ -192,6 +191,7 @@ class MainScreenStartup internal constructor(
     }
 
     private fun applyResults() {
+        if (signing?.isActive == true) return
         val operations = screen.operations
         while (MainScreenRestore.resultApplies(done, operations.isFree)) {
             if (!applyNext()) return
@@ -208,8 +208,16 @@ class MainScreenStartup internal constructor(
         val placer = placer
         if (placer != null) {
             this.placer = null
-            if (placer.saved) shell.sign(placer) else shell.reopenChooser(placer.signaturePath)
-            return true
+            if (!placer.saved) {
+                screen.signatures.placerCancelled(placer.signaturePath)
+                return true
+            }
+            signing = scope.launch {
+                screen.signatures.placerSaved(placer)
+                signing = null
+                applyResults()
+            }
+            return false
         }
         val crop = crop
         if (crop != null) {

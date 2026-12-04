@@ -35,7 +35,6 @@
         <item name="materialButtonStyle">@style/Widget.ReePDF.Button</item>
         <item name="android:textViewStyle">@style/Widget.ReePDF.TextView</item>
         <item name="editTextStyle">@style/Widget.ReePDF.EditText</item>
-        <item name="radioButtonStyle">@style/Widget.ReePDF.RadioButton</item>
         <item name="switchStyle">@style/Widget.ReePDF.Switch.M2</item>
         <item name="floatingActionButtonStyle">@style/Widget.ReePDF.Fab</item>
         <item name="textAppearanceListItem">@style/TextAppearance.ReePDF.ListItem</item>
@@ -261,26 +260,6 @@
         <item name="android:includeFontPadding">false</item>
 
         <item name="android:textAppearance">@style/TextAppearance.ReePDF.EditText.Filename</item>
-    </style>
-
-    <!-- RADIO BUTTON -->
-    <style name="TextAppearance.ReePDF.Radio.NoScale" parent="TextAppearance.Material3.BodyMedium">
-        <item name="android:textSize">@dimen/dp_13</item>
-        <item name="fontFamily">@font/roboto</item>
-        <item name="android:fontFamily">@font/roboto</item>
-    </style>
-
-    <style name="Widget.ReePDF.RadioButton" parent="Widget.Material3.CompoundButton.RadioButton">
-        <item name="android:textColor">@color/radio_switch_text_color</item>
-        <item name="android:background">@android:color/transparent</item>
-        <item name="buttonTint">@color/radio_button_bg_color</item>
-        <item name="useMaterialThemeColors">false</item>
-        <item name="android:windowElevation">@dimen/dp_0</item>
-        <item name="elevation">@dimen/dp_0</item>
-        <item name="android:stateListAnimator">@null</item>
-        <item name="rippleColor">@null</item>
-
-        <item name="android:textAppearance">@style/TextAppearance.ReePDF.Radio.NoScale</item>
     </style>
 
     <!-- CHECKBOX BUTTON -->

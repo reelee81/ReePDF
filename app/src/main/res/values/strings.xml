@@ -20,10 +20,6 @@
     <string name="margin_xy_hint_text">0</string>
     <string name="position_x" translatable="false">X</string>
     <string name="position_y" translatable="false">Y</string>
-    <string name="choose_text">Choose a signature</string>
-    <string name="new_text">NEW</string>
-    <string name="remove_text">REMOVE</string>
-    <string name="ok_text">OK</string>
     <string name="cancel_text" tools:ignore="ButtonCase">CANCEL</string>
     <string name="theme_light">Light theme</string>
     <string name="theme_dark">Dark theme</string>
@@ -34,7 +30,6 @@
     <string name="print_page_scale_off">Off</string>
     <string name="print_page_scale_cell">Page scaled to the cell</string>
     <string name="print_page_scale_content">Content scaled to the cell</string>
-    <string name="print_page_grayscale">Grayscale background</string>
     <string name="print_page_border">Border</string>
     <string name="tv_size_label_text">--cm x --cm</string>
     <string name="settings_saved">Settings saved</string>
@@ -91,9 +86,6 @@
     <string name="file_name_optional">File name is optional</string>
     <string name="enter_value_0_209">Enter a value between 0 and 209 (mm)</string>
     <string name="enter_value_0_296">Enter a value between 0 and 296 (mm)</string>
-    <string name="scan_effect">Scan effect</string>
-    <string name="dpi_144">144 dpi (1190 x 1683)</string>
-    <string name="dpi_300">300 dpi (2480 x 3507)</string>
     <string name="unsupported_image">Not supported image format</string>
     <string name="large_image">Max 8411 x 8411 px</string>
     <string name="image_decode_failed">Image decode failed</string>
@@ -133,5 +125,4 @@
     <string name="select">Select</string>
     <string name="selection_select_all">Select all</string>
     <string name="crop_title">Free crop</string>
-    <string name="signature_position">Signature position</string>
 </resources>

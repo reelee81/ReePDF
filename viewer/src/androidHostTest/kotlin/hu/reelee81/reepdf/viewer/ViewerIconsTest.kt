@@ -13,7 +13,7 @@ class ViewerIconsTest {
     fun arrowBackMatchesTheAppIcon() = assertMatchesApp("ic_arrow_back_24", ViewerIcons.ARROW_BACK_PATH, ViewerIcons.VIEWPORT)
 
     @Test
-    fun editMatchesTheAppIcon() = assertMatchesApp("ic_edit_24", ViewerIcons.EDIT_PATH, ViewerIcons.VIEWPORT)
+    fun editMatchesItsDesign() = assertMatchesDesign("ic_edit_24", ViewerIcons.EDIT_PATH, ViewerIcons.VIEWPORT)
 
     @Test
     fun visibilityOffMatchesItsDesign() = assertMatchesDesign("ic_visibility_off_24", ViewerIcons.VISIBILITY_OFF_PATH, ViewerIcons.VIEWPORT)
@@ -43,6 +43,12 @@ class ViewerIconsTest {
 
     @Test
     fun removeMatchesItsDesign() = assertMatchesDesign("ic_remove_24", ViewerIcons.REMOVE_PATH, ViewerIcons.SMALL_VIEWPORT)
+
+    @Test
+    fun radioOnMatchesItsDesign() = assertMatchesDesign("radio_button_checked_24", ViewerIcons.RADIO_ON_PATH, ViewerIcons.STEP_VIEWPORT)
+
+    @Test
+    fun radioOffMatchesItsDesign() = assertMatchesDesign("radio_button_unchecked_24", ViewerIcons.RADIO_OFF_PATH, ViewerIcons.STEP_VIEWPORT)
 
     @Test
     fun searchMatchesItsDesign() = assertMatchesDesign("ic_search_24", ViewerIcons.SEARCH_PATH, ViewerIcons.VIEWPORT)
@@ -142,7 +148,9 @@ class ViewerIconsTest {
             ViewerIcons.CHECK_OFF_PATH,
             ViewerIcons.ADD_PATH,
             ViewerIcons.CHECK_PATH,
-            ViewerIcons.REMOVE_PATH
+            ViewerIcons.REMOVE_PATH,
+            ViewerIcons.RADIO_ON_PATH,
+            ViewerIcons.RADIO_OFF_PATH
         ) + ViewerIcons.POSITION_PATHS
         for (path in paths) {
             assertTrue(addPathNodes(path).isNotEmpty())

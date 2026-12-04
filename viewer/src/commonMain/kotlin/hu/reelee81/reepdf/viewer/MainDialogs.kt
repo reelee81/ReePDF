@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicText
@@ -44,6 +45,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalAutofillManager
@@ -54,6 +56,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -81,6 +84,9 @@ import hu.reelee81.reepdf.viewer.resources.app_name
 import hu.reelee81.reepdf.viewer.resources.battery_optimization
 import hu.reelee81.reepdf.viewer.resources.battery_optimization_text
 import hu.reelee81.reepdf.viewer.resources.cancel_text
+import hu.reelee81.reepdf.viewer.resources.choose_text
+import hu.reelee81.reepdf.viewer.resources.dpi_144
+import hu.reelee81.reepdf.viewer.resources.dpi_300
 import hu.reelee81.reepdf.viewer.resources.enter_pdf_password
 import hu.reelee81.reepdf.viewer.resources.exit_app_question
 import hu.reelee81.reepdf.viewer.resources.exit_text
@@ -89,6 +95,7 @@ import hu.reelee81.reepdf.viewer.resources.import_warning_missing_content
 import hu.reelee81.reepdf.viewer.resources.import_warning_skipped_pages
 import hu.reelee81.reepdf.viewer.resources.import_warnings_title
 import hu.reelee81.reepdf.viewer.resources.max_coordinates_x_y_mm
+import hu.reelee81.reepdf.viewer.resources.new_text
 import hu.reelee81.reepdf.viewer.resources.ok_text
 import hu.reelee81.reepdf.viewer.resources.opt_day_dd
 import hu.reelee81.reepdf.viewer.resources.opt_hour_hh
@@ -111,14 +118,18 @@ import hu.reelee81.reepdf.viewer.resources.position_on_page
 import hu.reelee81.reepdf.viewer.resources.position_top_center
 import hu.reelee81.reepdf.viewer.resources.position_top_left
 import hu.reelee81.reepdf.viewer.resources.position_top_right
+import hu.reelee81.reepdf.viewer.resources.print_page_grayscale
+import hu.reelee81.reepdf.viewer.resources.remove_text
+import hu.reelee81.reepdf.viewer.resources.scan_effect
 import hu.reelee81.reepdf.viewer.resources.signature_image_too_large
+import hu.reelee81.reepdf.viewer.resources.signature_position
 import hu.reelee81.reepdf.viewer.resources.toggle_password_visibility
 import hu.reelee81.reepdf.viewer.resources.wrong_password
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-fun MainDialogLayer(dialogs: MainScreenDialogs, fontFamily: FontFamily, mainPanelWidth: Dp) {
+fun MainDialogLayer(dialogs: MainScreenDialogs, signatures: MainScreenSignatures, fontFamily: FontFamily, mainPanelWidth: Dp) {
     val dark = isSystemInDarkTheme()
     val style = MainDialogStyle(
         colors = if (dark) ReeColors.dark else ReeColors.light,
@@ -132,6 +143,7 @@ fun MainDialogLayer(dialogs: MainScreenDialogs, fontFamily: FontFamily, mainPane
         for (dialog in dialogs.shown) {
             key(dialog) {
                 when (dialog) {
+                    is MainScreenDialog.SignatureChooser -> SignatureChooser(dialog, dialogs, signatures, style)
                     MainScreenDialog.ExitApp -> ExitQuestion(dialogs, style)
                     is MainScreenDialog.MaxCoordinates -> MaxCoordinates(dialog, dialogs, style)
                     is MainScreenDialog.ImportWarnings -> ImportWarnings(dialog, dialogs, style)
@@ -194,6 +206,148 @@ private fun MainButtons(style: MainDialogStyle, vararg buttons: ViewerDialogButt
 }
 
 @Composable
+private fun SignatureChooser(
+    dialog: MainScreenDialog.SignatureChooser,
+    dialogs: MainScreenDialogs,
+    signatures: MainScreenSignatures,
+    style: MainDialogStyle
+) {
+    val settings = listOf(
+        stringResource(Res.string.dpi_144),
+        stringResource(Res.string.dpi_300),
+        stringResource(Res.string.scan_effect),
+        stringResource(Res.string.print_page_grayscale)
+    )
+    SideEffect { dialog.shownSettings = settings }
+    val placeLabel = stringResource(Res.string.signature_position)
+    val row = ChooserRowStyle(
+        text = dialogTextStyle(BODY_SIZE, style.colors.listFirstTextColor.default, style.fontFamily).copy(textAlign = TextAlign.Start),
+        line = style.viewerColors.chooserLine,
+        check = style.viewerColors.check,
+        radioOn = rememberVectorPainter(ViewerIcons.radioOn),
+        radioOff = rememberVectorPainter(ViewerIcons.radioOff),
+        checkOn = rememberVectorPainter(ViewerIcons.checkOn),
+        checkOff = rememberVectorPainter(ViewerIcons.checkOff)
+    )
+    val edit = rememberVectorPainter(ViewerIcons.edit)
+    val placeColor = style.viewerColors.placeSignature
+    val scroll = rememberDialogScroll()
+    LaunchedEffect(dialog.listed) {
+        if (dialog.listed > 0) scroll.state.scrollTo(0)
+    }
+    MainDialogFrame(MainDialog.SIGNATURE_CHOOSER, dialogs, style) {
+        ViewerDialogTitle(stringResource(Res.string.choose_text), style.viewerColors.dialogTitle, style.fontFamily)
+        Column(
+            Modifier.weight(1f, fill = false)
+                .padding(top = CHOOSER_LIST_TOP, start = CHOOSER_LIST_SIDE, end = CHOOSER_LIST_SIDE)
+                .dialogScroll(scroll, style.colors.normalTextColor.default)
+        ) {
+            for (dpi in DPI_ROWS) {
+                val selected = dialog.dpi == dpi
+                ChooserRow(
+                    settings[dpi], row, line = dpi == DPI_ROWS.last,
+                    modifier = Modifier.selectable(selected, interactionSource = null, indication = null, role = Role.RadioButton) { signatures.selectDpi(dpi) }
+                ) { ChooserMark(row, radio = true, on = selected) }
+                Spacer(Modifier.height(CHOOSER_ROW_GAP))
+            }
+            ChooserRow(
+                settings[SCAN_ROW], row, line = false,
+                modifier = Modifier.toggleable(dialog.scanEffect, interactionSource = null, indication = null, role = Role.Checkbox) { signatures.toggleScanEffect() }
+            ) { ChooserMark(row, radio = false, on = dialog.scanEffect) }
+            Spacer(Modifier.height(CHOOSER_ROW_GAP))
+            ChooserRow(
+                settings[GRAY_ROW], row, line = true,
+                modifier = Modifier.toggleable(dialog.grayscale, interactionSource = null, indication = null, role = Role.Checkbox) { signatures.toggleGrayscale() }
+            ) { ChooserMark(row, radio = false, on = dialog.grayscale) }
+            dialog.signatures.forEachIndexed { index, signature ->
+                val selected = dialog.selected == index
+                val placeable = signatures.canPlace(dialog, index)
+                Spacer(Modifier.height(CHOOSER_ROW_GAP))
+                ChooserRow(
+                    signature.name, row, line = false,
+                    modifier = Modifier.selectable(selected, interactionSource = null, indication = null, role = Role.RadioButton) {
+                        signatures.selectSignature(index)
+                    }
+                ) {
+                    ChooserMark(row, radio = true, on = selected)
+                    Image(
+                        edit,
+                        null,
+                        Modifier.viewerTooltip(placeLabel)
+                            .semantics {
+                                contentDescription = placeLabel
+                                if (!placeable) disabled()
+                            }
+                            .clickable(interactionSource = null, indication = null, role = Role.Button) { signatures.place(index) }
+                            .size(PLACE_SIZE),
+                        colorFilter = ColorFilter.tint(if (placeable) placeColor.default else placeColor.of(ReeColorState.DISABLED))
+                    )
+                }
+            }
+        }
+        val chosen = dialog.selected != null
+        MainButtons(
+            style,
+            ViewerDialogButton(stringResource(Res.string.new_text), signatures::pickNew),
+            ViewerDialogButton(stringResource(Res.string.remove_text), signatures::remove, chosen),
+            ViewerDialogButton(stringResource(Res.string.cancel_text), { dialogs.close(MainDialog.SIGNATURE_CHOOSER) }),
+            ViewerDialogButton(stringResource(Res.string.ok_text), signatures::accept, chosen)
+        )
+    }
+}
+
+private class ChooserRowStyle(
+    val text: TextStyle,
+    val line: Color,
+    val check: ReeColor,
+    val radioOn: Painter,
+    val radioOff: Painter,
+    val checkOn: Painter,
+    val checkOff: Painter
+)
+
+@Composable
+private fun ChooserRow(
+    label: String,
+    style: ChooserRowStyle,
+    line: Boolean,
+    modifier: Modifier = Modifier,
+    end: @Composable () -> Unit
+) {
+    Row(
+        modifier.fillMaxWidth()
+            .drawBehind {
+                if (!line) return@drawBehind
+                val thickness = CHOOSER_LINE.toPx()
+                drawRect(style.line, Offset(0f, size.height - thickness), Size(size.width, thickness))
+            }
+            .padding(start = SIDE, top = CHOOSER_ROW_PADDING, end = CHOOSER_ROW_END, bottom = CHOOSER_ROW_PADDING),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BasicText(label, Modifier.weight(1f), style = style.text)
+        end()
+    }
+}
+
+@Composable
+private fun ChooserMark(style: ChooserRowStyle, radio: Boolean, on: Boolean) {
+    Box(Modifier.size(CHOOSER_MARK_AREA), contentAlignment = Alignment.Center) {
+        Image(
+            when {
+                radio && on -> style.radioOn
+                radio -> style.radioOff
+                on -> style.checkOn
+                else -> style.checkOff
+            },
+            null,
+            Modifier.size(CHOOSER_MARK_SIZE),
+            colorFilter = ColorFilter.tint(if (on) style.check.of(ReeColorState.CHECKED) else style.check.default)
+        )
+    }
+    Spacer(Modifier.width(CHOOSER_MARK_END))
+}
+
+@Composable
 private fun ExitQuestion(dialogs: MainScreenDialogs, style: MainDialogStyle) {
     MainDialogFrame(MainDialog.EXIT_APP, dialogs, style) {
         MainText(stringResource(Res.string.exit_app_question), QUESTION_SIZE, style, QUESTION_PADDING, QUESTION_MARGIN)
@@ -225,7 +379,7 @@ private fun ImportWarnings(dialog: MainScreenDialog.ImportWarnings, dialogs: Mai
         }
     }
     MainDialogFrame(MainDialog.IMPORT_WARNINGS, dialogs, style) {
-        ViewerDialogTitle(stringResource(Res.string.import_warnings_title), style.colors, style.fontFamily)
+        ViewerDialogTitle(stringResource(Res.string.import_warnings_title), style.viewerColors.dialogTitle, style.fontFamily)
         MainText(lines.joinToString("\n\n"), BODY_SIZE, style, BODY_PADDING, BODY_MARGIN)
         MainButtons(style, ViewerDialogButton(stringResource(Res.string.ok_text), { dialogs.close(MainDialog.IMPORT_WARNINGS) }))
     }
@@ -234,7 +388,7 @@ private fun ImportWarnings(dialog: MainScreenDialog.ImportWarnings, dialogs: Mai
 @Composable
 private fun BatteryOptimization(dialogs: MainScreenDialogs, style: MainDialogStyle) {
     MainDialogFrame(MainDialog.BATTERY_OPTIMIZATION, dialogs, style) {
-        ViewerDialogTitle(stringResource(Res.string.battery_optimization), style.colors, style.fontFamily)
+        ViewerDialogTitle(stringResource(Res.string.battery_optimization), style.viewerColors.dialogTitle, style.fontFamily)
         MainText(stringResource(Res.string.battery_optimization_text), BODY_SIZE, style, BODY_PADDING, BODY_MARGIN)
         MainButtons(
             style,
@@ -247,7 +401,7 @@ private fun BatteryOptimization(dialogs: MainScreenDialogs, style: MainDialogSty
 @Composable
 private fun Notifications(dialogs: MainScreenDialogs, style: MainDialogStyle) {
     MainDialogFrame(MainDialog.NOTIFICATIONS, dialogs, style) {
-        ViewerDialogTitle(stringResource(Res.string.allow_notifications), style.colors, style.fontFamily)
+        ViewerDialogTitle(stringResource(Res.string.allow_notifications), style.viewerColors.dialogTitle, style.fontFamily)
         MainText(stringResource(Res.string.allow_notifications_text), BODY_SIZE, style, BODY_PADDING, BODY_MARGIN)
         MainButtons(
             style,
@@ -262,7 +416,7 @@ private fun About(dialogs: MainScreenDialogs, style: MainDialogStyle) {
     val text = dialogTextStyle(BODY_SIZE, style.colors.normalTextColor.default, style.fontFamily)
     val link = style.viewerColors.aboutLink
     MainDialogFrame(MainDialog.ABOUT, dialogs, style) {
-        ViewerDialogTitle("${stringResource(Res.string.app_name)} ${dialogs.version}", style.colors, style.fontFamily)
+        ViewerDialogTitle("${stringResource(Res.string.app_name)} ${dialogs.version}", style.viewerColors.dialogTitle, style.fontFamily)
         BasicText(AUTHOR, Modifier.fillMaxWidth().padding(top = AUTHOR_TOP), style = text)
         Column(
             Modifier.weight(1f, fill = false)
@@ -285,7 +439,7 @@ private fun About(dialogs: MainScreenDialogs, style: MainDialogStyle) {
 private fun Position(dialog: MainScreenDialog.Position, dialogs: MainScreenDialogs, style: MainDialogStyle) {
     val names = POSITION_CELLS.map { stringResource(it) }
     MainDialogFrame(MainDialog.POSITION, dialogs, style) {
-        ViewerDialogTitle(stringResource(Res.string.position_on_page), style.colors, style.fontFamily)
+        ViewerDialogTitle(stringResource(Res.string.position_on_page), style.viewerColors.dialogTitle, style.fontFamily)
         Box(
             Modifier.weight(1f, fill = false)
                 .padding(top = GRID_TOP)
@@ -298,7 +452,7 @@ private fun Position(dialog: MainScreenDialog.Position, dialogs: MainScreenDialo
                     rememberVectorPainter(ViewerIcons.position(dialog.mark)),
                     null,
                     Modifier.matchParentSize(),
-                    colorFilter = ColorFilter.tint(style.colors.icCheckboxFilenameColor.default)
+                    colorFilter = ColorFilter.tint(style.viewerColors.check.default)
                 )
                 Column(Modifier.matchParentSize()) {
                     for (row in 0 until GRID_LINES) {
@@ -328,11 +482,11 @@ private fun Position(dialog: MainScreenDialog.Position, dialogs: MainScreenDialo
 @Composable
 private fun Timestamp(dialog: MainScreenDialog.Timestamp, dialogs: MainScreenDialogs, style: MainDialogStyle) {
     val text = dialogTextStyle(BODY_SIZE, style.colors.listFirstTextColor.default, style.fontFamily).copy(textAlign = TextAlign.Start)
-    val check = style.colors.icCheckboxFilenameColor
+    val check = style.viewerColors.check
     val checkedIcon = rememberVectorPainter(ViewerIcons.checkOn)
     val uncheckedIcon = rememberVectorPainter(ViewerIcons.checkOff)
     MainDialogFrame(MainDialog.TIMESTAMP, dialogs, style) {
-        ViewerDialogTitle(stringResource(Res.string.add_timestamp), style.colors, style.fontFamily)
+        ViewerDialogTitle(stringResource(Res.string.add_timestamp), style.viewerColors.dialogTitle, style.fontFamily)
         Column(
             Modifier.weight(1f, fill = false)
                 .padding(top = TIME_LIST_TOP, start = TIME_LIST_SIDE, end = TIME_LIST_SIDE)
@@ -386,12 +540,12 @@ private fun Password(dialog: MainScreenDialog.Password, dialogs: MainScreenDialo
         snapshotFlow { dialog.input.text.isNotEmpty() }.collect { dialogs.passwordChanged() }
     }
     MainDialogFrame(MainDialog.PASSWORD, dialogs, style) {
-        ViewerDialogTitle(title, style.colors, style.fontFamily)
+        ViewerDialogTitle(title, style.viewerColors.dialogTitle, style.fontFamily)
         dialog.fileName?.let { name ->
             BasicText(
                 name,
                 Modifier.fillMaxWidth().padding(start = SIDE, top = FILE_TOP, end = SIDE),
-                style = dialogTextStyle(FILE_SIZE, style.colors.signatureChooserTitleTextColor.default, style.fontFamily),
+                style = dialogTextStyle(FILE_SIZE, style.viewerColors.dialogTitle, style.fontFamily),
                 onTextLayout = { layout ->
                     dialog.fileLines = layout.lineCount
                     dialog.fileCut = layout.isLineEllipsized(layout.lineCount - 1)
@@ -529,6 +683,19 @@ private val POSITION_CELLS = listOf(
     Res.string.position_bottom_right
 )
 private const val GRID_LINES = 3
+private val DPI_ROWS = 0..1
+private const val SCAN_ROW = 2
+private const val GRAY_ROW = 3
+private val CHOOSER_LIST_TOP = 16.dp
+private val CHOOSER_LIST_SIDE = 10.dp
+private val CHOOSER_ROW_PADDING = 12.dp
+private val CHOOSER_ROW_END = 12.dp
+private val CHOOSER_ROW_GAP = 1.dp
+private val CHOOSER_LINE = 1.dp
+private val CHOOSER_MARK_AREA = 48.dp
+private val CHOOSER_MARK_SIZE = 24.dp
+private val CHOOSER_MARK_END = 8.dp
+private val PLACE_SIZE = 24.dp
 private val TIME_ROWS = listOf(
     Res.string.opt_year_yyyy,
     Res.string.opt_year_yy,

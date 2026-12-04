@@ -86,12 +86,19 @@ fun pageCropperView(
     }
 }
 
-fun mainDialogView(context: Context, dialogs: MainScreenDialogs, regularFont: Int, mediumFont: Int, mainPanelWidth: Int): View {
+fun mainDialogView(
+    context: Context,
+    dialogs: MainScreenDialogs,
+    signatures: MainScreenSignatures,
+    regularFont: Int,
+    mediumFont: Int,
+    mainPanelWidth: Int
+): View {
     val fontFamily = fontFamily(regularFont, mediumFont)
     return ComposeView(context).apply {
         setContent {
             AutofillEndsWithTheScreen(dialogs)
-            MainDialogLayer(dialogs, fontFamily, dimensionResource(mainPanelWidth))
+            MainDialogLayer(dialogs, signatures, fontFamily, dimensionResource(mainPanelWidth))
         }
     }
 }

@@ -238,9 +238,15 @@ class MainScreenOperations internal constructor(
         pendingSaveName = name
     }
 
-    fun saveTargetDropped() {
+    private fun saveTargetDropped() {
         pendingSavePath = null
         pendingSaveName = null
+    }
+
+    fun saveTargetCancelled() {
+        saveTargetDropped()
+        work.cleanupAfterSave()
+        work.maybeRecreate()
     }
 
     fun rotate(slot: Int) {
