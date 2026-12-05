@@ -55,6 +55,7 @@ import kotlin.time.Duration.Companion.milliseconds
 @Composable
 internal fun ViewerDialog(
     colors: ReeColors,
+    viewerColors: ViewerColors,
     overlayColor: Color,
     mainPanelWidth: Dp,
     onOutside: (() -> Unit)?,
@@ -64,7 +65,7 @@ internal fun ViewerDialog(
     content: @Composable ColumnScope.() -> Unit
 ) {
     ViewerDialogOverlay(overlayColor, onOutside, modifier) {
-        ViewerDialogPanel(colors, mainPanelWidth, padding = padding, horizontalAlignment = horizontalAlignment, content = content)
+        ViewerDialogPanel(colors, viewerColors, mainPanelWidth, padding = padding, horizontalAlignment = horizontalAlignment, content = content)
     }
 }
 
@@ -87,6 +88,7 @@ internal fun ViewerDialogOverlay(
 @Composable
 internal fun ViewerDialogPanel(
     colors: ReeColors,
+    viewerColors: ViewerColors,
     mainPanelWidth: Dp,
     padding: PaddingValues = NO_PADDING,
     horizontalAlignment: Alignment.Horizontal = Alignment.Start,
@@ -96,7 +98,7 @@ internal fun ViewerDialogPanel(
     Column(
         Modifier.dialogFrame(mainPanelWidth)
             .fillMaxWidth()
-            .background(colors.alertdialogBackgroundColor.default, RoundedCornerShape(PANEL_RADIUS))
+            .background(viewerColors.popupBackground, RoundedCornerShape(PANEL_RADIUS))
             .pointerInput(Unit) { detectTapGestures { } }
             .then(if (scroll == null) Modifier else Modifier.dialogScroll(scroll, colors.normalTextColor.default, padding))
             .padding(padding),

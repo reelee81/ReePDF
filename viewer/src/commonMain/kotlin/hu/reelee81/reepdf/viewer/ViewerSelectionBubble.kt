@@ -34,7 +34,6 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun ViewerSelectionBubble(
     state: ViewerState,
-    colors: ReeColors,
     viewerColors: ViewerColors,
     fontFamily: FontFamily,
     onCopy: () -> Unit,
@@ -47,7 +46,7 @@ internal fun ViewerSelectionBubble(
             Row(
                 Modifier.height(HEIGHT)
                     .shadow(ELEVATION, CircleShape)
-                    .background(colors.alertdialogBackgroundColor.default, CircleShape)
+                    .background(viewerColors.popupBackground, CircleShape)
                     .padding(horizontal = ROW_PADDING),
                 verticalAlignment = Alignment.CenterVertically
             ) {

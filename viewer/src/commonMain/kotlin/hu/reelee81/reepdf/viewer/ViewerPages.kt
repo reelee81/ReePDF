@@ -189,7 +189,7 @@ internal fun ViewerPages(
         PageDescriptions(state)
         FastScroller(state, fastScroll, colors, fontFamily) { scrollerAlpha.value }
         if (state.selection.isActive && state.selection.dragged == null && !motion.busy) {
-            ViewerSelectionBubble(state, reeColors, colors, fontFamily, onCopy, Modifier.matchParentSize())
+            ViewerSelectionBubble(state, colors, fontFamily, onCopy, Modifier.matchParentSize())
         }
         if (editing && typing != null) ViewerTypingField(state.editor, focusRequests, fontFamily)
     }

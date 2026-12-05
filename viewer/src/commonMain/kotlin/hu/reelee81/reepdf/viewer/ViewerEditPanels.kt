@@ -144,7 +144,7 @@ internal fun ViewerEditPanels(
                 underIcon = panel == ViewerEditPanel.STYLE
             )
         }
-        val background = colors.alertdialogBackgroundColor.default
+        val background = viewerColors.popupBackground
         Layout(
             content = {
                 Box(

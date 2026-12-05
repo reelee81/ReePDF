@@ -31,7 +31,9 @@ class ProbeCropper(private val screen: PageCropper) {
             "all=${flag(state.allPages)}",
             "asking=${flag(state.asking)}",
             "dialogs=${if (state.asking) "question" else "none"}",
-            "panels=none"
+            "panels=none",
+            "page=${state.pageOnScreen()?.let { "${it.left},${it.top},${it.right},${it.bottom}" } ?: "-"}",
+            "view=${state.surface.viewport?.let { "${it.width},${it.height}" } ?: "-"}"
         ) + ProbeWindow.keys(screen)).joinToString("|")
     }
 

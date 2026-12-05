@@ -66,6 +66,7 @@ internal fun ViewerSignaturePadDialog(
             val padPixels = with(density) { padWidth.toPx() }
             ViewerDialogPanel(
                 colors = colors,
+                viewerColors = viewerColors,
                 mainPanelWidth = mainPanelWidth,
                 padding = PaddingValues(start = SIDE_PADDING, top = TOP_PADDING, end = SIDE_PADDING, bottom = BOTTOM_PADDING),
                 horizontalAlignment = Alignment.CenterHorizontally,

@@ -251,6 +251,49 @@ class ViewerViewportTest {
     }
 
     @Test
+    fun aWiderStepOnTheWayKeepsAGutteredPageAtItsTopGutter() {
+        val portrait = ViewerViewport.atPage(0, 1080, 2000, single, fitLimits, GUTTER)
+        assertEquals(-GUTTER, portrait.resized(2400, 1000, single).scrollY, 1e-3)
+        val throughWider = portrait.resized(2560, 1000, single).resized(2400, 1000, single)
+        assertEquals(-GUTTER, throughWider.scrollY, 1e-9)
+        val throughNarrower = portrait.resized(2200, 1000, single).resized(2400, 1000, single)
+        assertEquals(-GUTTER, throughNarrower.scrollY, 1e-9)
+    }
+
+    @Test
+    fun aNarrowerWindowKeepsAZoomedGutteredPageAtItsLeftGutter() {
+        val zoomed = ViewerViewport.atPage(0, 2400, 1000, single, fitLimits, GUTTER).zoomedTo(100f, 0.0, 0.0, single)
+        assertEquals(-GUTTER, zoomed.scrollX, 1e-9)
+        assertEquals(-GUTTER, zoomed.resized(2160, 1000, single).scrollX, 1e-9)
+    }
+
+    @Test
+    fun aPartlyShownGutterKeepsItsPixelsWhileTheScrolledPageScales() {
+        val landscape = ViewerViewport.atPage(0, 2400, 1000, single, fitLimits, GUTTER)
+        val partly = landscape.scrolledTo(landscape.scrollX, -30.0, single)
+        assertEquals(-30.0, partly.scrollY, 1e-9)
+        assertEquals(-30.0, partly.resized(2560, 1000, single).scrollY, 1e-9)
+        val inside = landscape.scrolledTo(landscape.scrollX, 400.0, single)
+        val wider = inside.resized(2560, 1000, single)
+        assertEquals(400.0 * (wider.zoom / inside.zoom.toDouble()), wider.scrollY, 1e-6)
+    }
+
+    @Test
+    fun withoutAGutterAWidthChangeScalesTheScrollOrCentersThePage() {
+        val zoomedIn = ViewerViewport.atPage(5, 1080, 2000, layout).zoomedTo(4f, 540.0, 1000.0, layout)
+        val wideIn = zoomedIn.resized(2160, 1000, layout)
+        val factorIn = wideIn.zoom / zoomedIn.zoom.toDouble()
+        assertEquals(zoomedIn.scrollX * factorIn, wideIn.scrollX, 1e-6)
+        assertEquals(zoomedIn.scrollY * factorIn, wideIn.scrollY, 1e-6)
+        val zoomedOut = ViewerViewport.atPage(5, 1080, 2000, layout).zoomedTo(0.5f, 540.0, 1000.0, layout)
+        assertEquals(-(1080.0 - 595.0 * zoomedOut.zoom) / 2, zoomedOut.scrollX, 1e-6)
+        val wideOut = zoomedOut.resized(2160, 1000, layout)
+        val factorOut = wideOut.zoom / zoomedOut.zoom.toDouble()
+        assertEquals(-(2160.0 - 595.0 * wideOut.zoom) / 2, wideOut.scrollX, 1e-6)
+        assertEquals(zoomedOut.scrollY * factorOut, wideOut.scrollY, 1e-6)
+    }
+
+    @Test
     fun noGutterKeepsTheViewerLimitsExactly() {
         val plain = ViewerViewport.atPage(5, 1080, 2000, layout)
         val explicit = ViewerViewport.atPage(5, 1080, 2000, layout, ViewerZoomLimits.FREE, 0.0)

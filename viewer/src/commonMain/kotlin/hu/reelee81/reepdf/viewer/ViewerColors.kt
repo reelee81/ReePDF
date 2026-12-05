@@ -27,7 +27,9 @@ class ViewerColors private constructor(night: Boolean) {
     val passwordError = p.love50
     val visibilityOn = if (night) p.darkLight100 else p.darkLight025
     val visibilityOff = if (night) p.darkLight075 else p.darkLight050
+    val popupBackground = if (night) p.darkLight025 else p.darkLight100
     val dialogTitle = if (night) p.darkLight100 else p.darkLight000
+    val listText = if (night) p.darkLight100 else p.darkLight000
     val check = ReeColor(
         if (night) p.darkLight100 else p.darkLight025,
         ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight065),

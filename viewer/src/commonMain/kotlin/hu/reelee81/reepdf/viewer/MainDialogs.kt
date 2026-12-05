@@ -211,6 +211,7 @@ private fun UpdateWindow(window: MainProgressWindow, style: MainDialogStyle) {
 private fun ProgressFrame(style: MainDialogStyle, content: @Composable ColumnScope.() -> Unit) {
     ViewerDialog(
         colors = style.colors,
+        viewerColors = style.viewerColors,
         overlayColor = style.palette.dialogOverlayBackgroundColor,
         mainPanelWidth = style.mainPanelWidth,
         onOutside = null,
@@ -249,6 +250,7 @@ private fun MainDialogFrame(
 ) {
     ViewerDialog(
         colors = style.colors,
+        viewerColors = style.viewerColors,
         overlayColor = style.palette.dialogOverlayBackgroundColor,
         mainPanelWidth = style.mainPanelWidth,
         onOutside = { dialogs.close(kind) },
@@ -282,7 +284,7 @@ private fun SignatureChooser(
     SideEffect { dialog.shownSettings = settings }
     val placeLabel = stringResource(Res.string.signature_position)
     val row = ChooserRowStyle(
-        text = dialogTextStyle(BODY_SIZE, style.colors.listFirstTextColor.default, style.fontFamily).copy(textAlign = TextAlign.Start),
+        text = dialogTextStyle(BODY_SIZE, style.viewerColors.listText, style.fontFamily).copy(textAlign = TextAlign.Start),
         line = style.viewerColors.chooserLine,
         check = style.viewerColors.check,
         radioOn = rememberVectorPainter(ViewerIcons.radioOn),
@@ -542,7 +544,7 @@ private fun Position(dialog: MainScreenDialog.Position, dialogs: MainScreenDialo
 
 @Composable
 private fun Timestamp(dialog: MainScreenDialog.Timestamp, dialogs: MainScreenDialogs, style: MainDialogStyle) {
-    val text = dialogTextStyle(BODY_SIZE, style.colors.listFirstTextColor.default, style.fontFamily).copy(textAlign = TextAlign.Start)
+    val text = dialogTextStyle(BODY_SIZE, style.viewerColors.listText, style.fontFamily).copy(textAlign = TextAlign.Start)
     val check = style.viewerColors.check
     val checkedIcon = rememberVectorPainter(ViewerIcons.checkOn)
     val uncheckedIcon = rememberVectorPainter(ViewerIcons.checkOff)

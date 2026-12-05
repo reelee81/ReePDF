@@ -42,7 +42,8 @@ class ProbeDialogs(private val screen: MainActivity) {
                 hideKeyboard()
                 "ok=1"
             }
-            "dlgBox" -> textBox(first)
+            "dlgBox" -> nodeBox(first, ::nodeText)
+            "dlgDesc" -> nodeBox(first, ::nodeDescription)
             "queueHold" -> ProbeQueue.hold(screen)
             "queueRelease" -> ProbeQueue.release()
             else -> "error=command"
@@ -134,6 +135,8 @@ class ProbeDialogs(private val screen: MainActivity) {
 
     private fun nodeText(node: SemanticsNode): String? = node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
 
+    private fun nodeDescription(node: SemanticsNode): String? = node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("")
+
     private fun box(node: SemanticsNode?): String {
         if (node == null) return "-"
         val at = node.positionOnScreen
@@ -146,10 +149,10 @@ class ProbeDialogs(private val screen: MainActivity) {
         WindowCompat.getInsetsController(screen.window, screen.window.decorView).hide(WindowInsetsCompat.Type.ime())
     }
 
-    private fun textBox(text: String?): String {
+    private fun nodeBox(text: String?, read: (SemanticsNode) -> String?): String {
         if (text.isNullOrEmpty()) return "error=text"
-        val nodes = dialogNodes().filter { nodeText(it) == text }
-        return "ok=1|count=${nodes.size}|box=${box(nodes.lastOrNull())}"
+        val nodes = dialogNodes().filter { read(it) == text }
+        return "ok=1|count=${nodes.size}|box=${box(nodes.lastOrNull())}|boxes=${nodes.joinToString(";") { box(it) }.ifEmpty { "-" }}"
     }
 
     private fun keyboardTop(insets: WindowInsetsCompat?): String {
@@ -311,7 +314,7 @@ class ProbeDialogs(private val screen: MainActivity) {
         private const val FIRST = "a"
 
         val COMMANDS = setOf(
-            "menu", "orient", "secure", "pw", "pwEye", "tsRow", "row", "rowEdit", "outside", "imeHide", "dlgBox", "queueHold", "queueRelease"
+            "menu", "orient", "secure", "pw", "pwEye", "tsRow", "row", "rowEdit", "outside", "imeHide", "dlgBox", "dlgDesc", "queueHold", "queueRelease"
         )
 
         private const val OVERLAY_ALPHA = 0x80

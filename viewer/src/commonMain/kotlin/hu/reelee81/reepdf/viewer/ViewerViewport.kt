@@ -49,8 +49,10 @@ class ViewerViewport private constructor(
         val ratio = ((newWidth - 2 * gutter) / (width - 2 * gutter)).toFloat()
         val target = (zoom * ratio).coerceIn(limits.min(newWidth, layout, gutter), limits.max(newWidth, layout, gutter))
         val factor = target / zoom.toDouble()
-        return create(newWidth, newHeight, target, scrollX * factor, scrollY * factor, layout, limits, gutter, cover.coerceIn(0, newHeight))
+        return create(newWidth, newHeight, target, scaled(scrollX, factor), scaled(scrollY, factor), layout, limits, gutter, cover.coerceIn(0, newHeight))
     }
+
+    private fun scaled(scroll: Double, factor: Double): Double = if (scroll < 0.0) scroll else scroll * factor
 
     fun doubleTapZoom(layout: ViewerPageLayout): Float? {
         val fit = ((width - 2 * gutter) / layout.maxWidth).toFloat()

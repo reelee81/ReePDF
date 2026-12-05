@@ -40,5 +40,23 @@ class ViewerColorsTest {
         )
     }
 
+    @Test
+    fun theDialogPanelAndRowColorsKeepTheirLightValues() {
+        val colors = ViewerColors.light
+        assertEquals(
+            listOf("#FFFFFFFF", "#FF000000"),
+            listOf(colors.popupBackground, colors.listText).map(::hex)
+        )
+    }
+
+    @Test
+    fun theDialogPanelAndRowColorsKeepTheirDarkValues() {
+        val colors = ViewerColors.dark
+        assertEquals(
+            listOf("#FF404040", "#FFFFFFFF"),
+            listOf(colors.popupBackground, colors.listText).map(::hex)
+        )
+    }
+
     private fun hex(color: Color): String = "#%08X".format(color.toArgb())
 }

@@ -40,6 +40,7 @@ internal fun ViewerWaitDialog(
 ) {
     ViewerDialog(
         colors = colors,
+        viewerColors = viewerColors,
         overlayColor = overlayColor,
         mainPanelWidth = mainPanelWidth,
         onOutside = null,
