@@ -46,6 +46,41 @@ class ViewerTooltipPlacementTest {
     }
 
     @Test
+    fun aFullWidthScreenKeepsItsOwnSideEdge() {
+        assertArea(IntRect(22, 44, 1058, 2356), ViewerTooltipPlacement.area(1080, 2400, 22, 44, null))
+    }
+
+    @Test
+    fun aDialogPanelLimitsTheAreaToItsEdges() {
+        assertArea(IntRect(44, 44, 1036, 2356), ViewerTooltipPlacement.area(1080, 2400, 22, 44, IntRect(44, 900, 1036, 1500)))
+    }
+
+    @Test
+    fun aNarrowerColumnLimitsTheAreaSideways() {
+        assertArea(IntRect(316, 112, 1658, 2224), ViewerTooltipPlacement.inColumn(IntRect(44, 112, 2356, 2224), 316, 1658))
+    }
+
+    @Test
+    fun theScreenEdgeWinsWhereTheColumnReachesBeyondIt() {
+        assertArea(IntRect(44, 112, 1036, 2224), ViewerTooltipPlacement.inColumn(area, 0, 1080))
+        assertArea(IntRect(200, 112, 1036, 2224), ViewerTooltipPlacement.inColumn(area, 200, 1200))
+    }
+
+    @Test
+    fun anEmptyColumnLeavesTheScreenArea() {
+        assertArea(area, ViewerTooltipPlacement.inColumn(area, 600, 600))
+        assertArea(area, ViewerTooltipPlacement.inColumn(area, 1100, 1300))
+    }
+
+    @Test
+    fun aBubbleNearTheColumnEdgeStaysInsideTheColumn() {
+        val column = ViewerTooltipPlacement.inColumn(IntRect(44, 112, 2356, 2224), 316, 1658)
+        assertEquals(IntOffset(316, 368), ViewerTooltipPlacement.place(IntRect(330, 480, 410, 600), IntSize(300, 90), column, GAP))
+        assertEquals(IntOffset(1358, 368), ViewerTooltipPlacement.place(IntRect(1600, 480, 1680, 600), IntSize(300, 90), column, GAP))
+        assertEquals(IntOffset(316, 368), ViewerTooltipPlacement.place(IntRect(60, 480, 140, 600), IntSize(300, 90), column, GAP))
+    }
+
+    @Test
     fun anAnchorIsTheItemItselfByDefault() {
         assertEquals(IntRect(100, 201, 221, 355), ViewerTooltipPlacement.anchor(Offset(100.4f, 200.6f), IntSize(121, 154), null, null))
     }
@@ -65,6 +100,8 @@ class ViewerTooltipPlacementTest {
         val anchor = ViewerTooltipPlacement.anchor(Offset(800f, 33f), IntSize(88, 88), null, 154f)
         assertEquals(IntOffset(694, 176), ViewerTooltipPlacement.place(anchor, IntSize(300, 86), IntRect(44, 44, 1036, 2224), GAP))
     }
+
+    private fun assertArea(expected: IntRect, actual: IntRect) = assertEquals(expected, actual)
 
     private companion object {
         const val GAP = 22

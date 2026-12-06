@@ -115,6 +115,9 @@ sealed class MainScreenDialog(val kind: MainDialog) {
         var checked: List<Boolean> by mutableStateOf(List(TIME_TOKENS.size) { false })
             internal set
 
+        val accepted: Boolean
+            get() = true in checked
+
         val insertion: String
             get() = TIME_TOKENS.filterIndexed { row, _ -> checked[row] }.joinToString("")
     }
@@ -244,8 +247,8 @@ class MainScreenDialogs internal constructor(
     }
 
     fun acceptTimestamp() {
-        val insertion = timestamp()?.insertion ?: return
-        if (insertion.isNotEmpty()) shell.insertIntoName(insertion)
+        val dialog = timestamp()?.takeIf { it.accepted } ?: return
+        shell.insertIntoName(dialog.insertion)
         close(MainDialog.TIMESTAMP)
     }
 

@@ -71,7 +71,7 @@ fun PageCropperScreen(
         snapshotFlow { if (state.asking) emptyList() else state.sideMarkZones(markSlop).map { it.translate(origin) } }
             .collect { currentExclude(it) }
     }
-    ViewerTooltipHost(colors, fontFamily) {
+    ViewerTooltipHost(colors, fontFamily, SCREEN_SIDE) {
         Box(Modifier.fillMaxSize().background(colors.pdfViewerSbBgColor.default)) {
             Column(Modifier.fillMaxSize()) {
                 val allPages = ViewerBarAction(

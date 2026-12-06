@@ -12,7 +12,6 @@ import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
-import androidx.compose.ui.semantics.getOrNull
 import androidx.core.graphics.createBitmap
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -23,7 +22,6 @@ import hu.reelee81.reepdf.viewer.MainProgressWindow
 import hu.reelee81.reepdf.viewer.MainScreenDialog
 import hu.reelee81.reepdf.viewer.MainScreenDialogs
 import hu.reelee81.reepdf.viewer.MainScreenState
-import kotlin.math.roundToInt
 
 class ProbeDialogs(private val screen: MainActivity) {
     fun run(intent: Intent): String {
@@ -42,8 +40,7 @@ class ProbeDialogs(private val screen: MainActivity) {
                 hideKeyboard()
                 "ok=1"
             }
-            "dlgBox" -> nodeBox(first, ::nodeText)
-            "dlgDesc" -> nodeBox(first, ::nodeDescription)
+            in ProbeSemantics.COMMANDS -> ProbeSemantics.find(dialogNodes(), intent)
             "queueHold" -> ProbeQueue.hold(screen)
             "queueRelease" -> ProbeQueue.release()
             else -> "error=command"
@@ -64,7 +61,8 @@ class ProbeDialogs(private val screen: MainActivity) {
             "overlayBar=${bar()}",
             "coordinatesText=${coordinatesText()}",
             "warnText=${warnText()}",
-            "tsChecked=${timestampChecked()}"
+            "tsChecked=${timestampChecked()}",
+            "tsOk=${timestamp(dialogs())?.let { flag(it.accepted) } ?: "-"}"
         ) + passwordState()
     }
 
@@ -119,12 +117,12 @@ class ProbeDialogs(private val screen: MainActivity) {
     private fun passwordBoxes(dialog: MainScreenDialog.Password): List<String> {
         val nodes = dialogNodes()
         val field = nodes.lastOrNull { SemanticsProperties.Password in it.config }
-        val title = nodes.lastOrNull { nodeText(it) == dialog.shownTitle }
-        val file = dialog.fileName?.let { name -> nodes.lastOrNull { nodeText(it) == name } }
+        val title = nodes.lastOrNull { ProbeSemantics.text(it) == dialog.shownTitle }
+        val file = dialog.fileName?.let { name -> nodes.lastOrNull { ProbeSemantics.text(it) == name } }
         return listOf(
-            "pwField=${box(field)}",
-            "pwTitleBox=${box(title)}",
-            "pwFileBox=${box(file)}"
+            "pwField=${ProbeSemantics.box(field)}",
+            "pwTitleBox=${ProbeSemantics.box(title)}",
+            "pwFileBox=${ProbeSemantics.box(file)}"
         )
     }
 
@@ -133,26 +131,8 @@ class ProbeDialogs(private val screen: MainActivity) {
         return root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)
     }
 
-    private fun nodeText(node: SemanticsNode): String? = node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
-
-    private fun nodeDescription(node: SemanticsNode): String? = node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("")
-
-    private fun box(node: SemanticsNode?): String {
-        if (node == null) return "-"
-        val at = node.positionOnScreen
-        val left = at.x.roundToInt()
-        val top = at.y.roundToInt()
-        return "$left,$top,${left + node.size.width},${top + node.size.height}"
-    }
-
     private fun hideKeyboard() {
         WindowCompat.getInsetsController(screen.window, screen.window.decorView).hide(WindowInsetsCompat.Type.ime())
-    }
-
-    private fun nodeBox(text: String?, read: (SemanticsNode) -> String?): String {
-        if (text.isNullOrEmpty()) return "error=text"
-        val nodes = dialogNodes().filter { read(it) == text }
-        return "ok=1|count=${nodes.size}|box=${box(nodes.lastOrNull())}|boxes=${nodes.joinToString(";") { box(it) }.ifEmpty { "-" }}"
     }
 
     private fun keyboardTop(insets: WindowInsetsCompat?): String {
@@ -314,8 +294,8 @@ class ProbeDialogs(private val screen: MainActivity) {
         private const val FIRST = "a"
 
         val COMMANDS = setOf(
-            "menu", "orient", "secure", "pw", "pwEye", "tsRow", "row", "rowEdit", "outside", "imeHide", "dlgBox", "dlgDesc", "queueHold", "queueRelease"
-        )
+            "menu", "orient", "secure", "pw", "pwEye", "tsRow", "row", "rowEdit", "outside", "imeHide", "queueHold", "queueRelease"
+        ) + ProbeSemantics.COMMANDS
 
         private const val OVERLAY_ALPHA = 0x80
         private const val PROGRESS_CANCEL = "progressCancel"
@@ -357,7 +337,7 @@ class ProbeDialogs(private val screen: MainActivity) {
             "aboutOk" to Tap(MainDialog.ABOUT, { it.dialogs.close(MainDialog.ABOUT) }),
             "posOk" to Tap(MainDialog.POSITION, { it.dialogs.acceptPosition() }) { position(it.dialogs)?.accepted == true },
             "posCancel" to Tap(MainDialog.POSITION, { it.dialogs.close(MainDialog.POSITION) }),
-            "tsOk" to Tap(MainDialog.TIMESTAMP, { it.dialogs.acceptTimestamp() }),
+            "tsOk" to Tap(MainDialog.TIMESTAMP, { it.dialogs.acceptTimestamp() }) { timestamp(it.dialogs)?.accepted == true },
             "tsCancel" to Tap(MainDialog.TIMESTAMP, { it.dialogs.close(MainDialog.TIMESTAMP) }),
             "pwOk" to Tap(MainDialog.PASSWORD, { it.dialogs.acceptPassword() }),
             "pwCancel" to Tap(MainDialog.PASSWORD, { it.dialogs.close(MainDialog.PASSWORD) })

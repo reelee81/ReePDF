@@ -271,7 +271,7 @@ class MainActivity : AppCompatActivity() {
     private var lastRootW: Int = -1
     private var lastRootH: Int = -1
     private var bottomPanelView: View? = null
-    private val labelTooltip = LabelTooltip()
+    private val labelTooltip = LabelTooltip { if (::binding.isInitialized) binding.topPanel else null }
     private var thumbnailLabelPressed = false
     private var hasWindowFocusFlag: Boolean = true
     private var pendingRvUpdate: Boolean = false

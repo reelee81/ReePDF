@@ -2,10 +2,9 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="960"
-    android:viewportHeight="960">
-  <path
-      android:pathData="M784,840 L532,588q-30,24 -69,38t-83,14q-109,0 -184.5,-75.5T120,380q0,-109 75.5,-184.5T380,120q109,0 184.5,75.5T640,380q0,44 -14,83t-38,69l252,252 -56,56ZM380,560q75,0 127.5,-52.5T560,380q0,-75 -52.5,-127.5T380,200q-75,0 -127.5,52.5T200,380q0,75 52.5,127.5T380,560Z"
-      android:fillColor="#ffffff"
-      android:strokeColor="#00000000"/>
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <path
+        android:fillColor="#ffffff"
+        android:pathData="M78.4 84L53.2 58.8Q50.2 61.2 46.3 62.6Q42.4 64 38 64Q27.1 64 19.55 56.45Q12 48.9 12 38Q12 27.1 19.55 19.55Q27.1 12 38 12Q48.9 12 56.45 19.55Q64 27.1 64 38Q64 42.4 62.6 46.3Q61.2 50.2 58.8 53.2L84 78.4ZM38 56Q45.5 56 50.75 50.75Q56 45.5 56 38Q56 30.5 50.75 25.25Q45.5 20 38 20Q30.5 20 25.25 25.25Q20 30.5 20 38Q20 45.5 25.25 50.75Q30.5 56 38 56Z" />
 </vector>

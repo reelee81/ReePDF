@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import hu.reelee81.reepdf.viewer.resources.Res
 import hu.reelee81.reepdf.viewer.resources.cancel_text
-import hu.reelee81.reepdf.viewer.resources.clear_text
+import hu.reelee81.reepdf.viewer.resources.clear_drawing
 import hu.reelee81.reepdf.viewer.resources.edit_signature_1
 import hu.reelee81.reepdf.viewer.resources.edit_signature_2
 import hu.reelee81.reepdf.viewer.resources.ok_text
@@ -59,7 +59,7 @@ internal fun ViewerSignaturePadDialog(
     val drawing = remember { mutableStateOf<PointerId?>(null) }
     ViewerDialogOverlay(overlayColor, onOutside = null, modifier = Modifier.pointerInput(drawing) { blockOthersWhileDrawing(drawing) }) {
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            val chrome = TOP_PADDING + TITLE_HEIGHT + WIDTH_SLIDER_HEIGHT + PAD_GAP + BUTTONS_HEIGHT + BOTTOM_PADDING
+            val chrome = TOP_PADDING + TITLE_HEIGHT + WIDTH_SLIDER_HEIGHT + PAD_GAP + DIALOG_BUTTONS_HEIGHT
             val panelWidth = dialogWidth(maxWidth, mainPanelWidth)
             val byHeight = (maxHeight - DIALOG_EDGE * 2 - chrome) / ViewerSignature.HEIGHT
             val padWidth = minOf(panelWidth - SIDE_PADDING * 2, byHeight).coerceAtLeast(MIN_PAD_WIDTH)
@@ -68,7 +68,7 @@ internal fun ViewerSignaturePadDialog(
                 colors = colors,
                 viewerColors = viewerColors,
                 mainPanelWidth = mainPanelWidth,
-                padding = PaddingValues(start = SIDE_PADDING, top = TOP_PADDING, end = SIDE_PADDING, bottom = BOTTOM_PADDING),
+                padding = PaddingValues(start = SIDE_PADDING, top = TOP_PADDING, end = SIDE_PADDING),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 scroll = rememberDialogScroll()
             ) {
@@ -104,12 +104,11 @@ internal fun ViewerSignaturePadDialog(
                 Spacer(Modifier.height(PAD_GAP))
                 ViewerDialogButtons(
                     listOf(
-                        ViewerDialogButton(stringResource(Res.string.cancel_text), editor.signatures::cancelPad),
-                        ViewerDialogButton(stringResource(Res.string.clear_text), pad::clear, enabled = !pad.isEmpty),
-                        ViewerDialogButton(stringResource(Res.string.ok_text), editor::confirmSignaturePad, enabled = !pad.isEmpty)
+                        ViewerDialogButton(ViewerIcons.popupCancel, stringResource(Res.string.cancel_text), editor.signatures::cancelPad),
+                        ViewerDialogButton(ViewerIcons.popupDelete, stringResource(Res.string.clear_drawing), pad::clear, enabled = !pad.isEmpty),
+                        ViewerDialogButton(ViewerIcons.popupOk, stringResource(Res.string.ok_text), editor::confirmSignaturePad, enabled = !pad.isEmpty)
                     ),
-                    viewerColors,
-                    fontFamily
+                    viewerColors
                 )
             }
         }
@@ -179,10 +178,8 @@ private suspend fun PointerInputScope.blockOthersWhileDrawing(drawing: State<Poi
 
 private val SIDE_PADDING = 16.dp
 private val TOP_PADDING = 8.dp
-private val BOTTOM_PADDING = 4.dp
 private val TITLE_HEIGHT = 48.dp
 private val TITLE_SIZE = 20.dp
 private val PAD_GAP = 8.dp
-private val BUTTONS_HEIGHT = 48.dp
 private val MIN_PAD_WIDTH = 120.dp
 private val STROKE_STEP = 1.dp

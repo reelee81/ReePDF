@@ -3,6 +3,7 @@ package hu.reelee81.reepdf.viewer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,12 +21,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -33,16 +36,22 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
@@ -95,16 +104,20 @@ internal fun ViewerDialogPanel(
     scroll: DialogScroll? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val column = remember { ViewerTooltipColumn() }
     Column(
         Modifier.dialogFrame(mainPanelWidth)
             .fillMaxWidth()
-            .background(viewerColors.popupBackground, RoundedCornerShape(PANEL_RADIUS))
+            .onPlaced { column.coordinates = it }
+            .shadow(PANEL_ELEVATION, PANEL_SHAPE, clip = false)
+            .background(viewerColors.popupBackground, PANEL_SHAPE)
             .pointerInput(Unit) { detectTapGestures { } }
             .then(if (scroll == null) Modifier else Modifier.dialogScroll(scroll, colors.normalTextColor.default, padding))
             .padding(padding),
-        horizontalAlignment = horizontalAlignment,
-        content = content
-    )
+        horizontalAlignment = horizontalAlignment
+    ) {
+        CompositionLocalProvider(LocalViewerTooltipColumn provides column) { content() }
+    }
 }
 
 @Composable
@@ -158,53 +171,38 @@ internal fun dialogTextStyle(size: Dp, color: Color, fontFamily: FontFamily): Te
     )
 }
 
-internal class ViewerDialogButton(val label: String, val onClick: () -> Unit, val enabled: Boolean = true)
+internal class ViewerDialogButton(val icon: ImageVector, val label: String, val onClick: () -> Unit, val enabled: Boolean = true)
 
 @Composable
-internal fun ViewerDialogButtons(buttons: List<ViewerDialogButton>, colors: ViewerColors, fontFamily: FontFamily) {
+internal fun ViewerDialogButtons(buttons: List<ViewerDialogButton>, colors: ViewerColors) {
     Row(Modifier.fillMaxWidth()) {
         for (button in buttons) {
-            ViewerTextButton(button.label, colors, fontFamily, button.onClick, Modifier.weight(1f), button.enabled)
+            ViewerIconButton(button, colors, Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-internal fun ViewerTextButton(
-    label: String,
-    colors: ViewerColors,
-    fontFamily: FontFamily,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true
-) {
-    val density = LocalDensity.current
+internal fun ViewerIconButton(button: ViewerDialogButton, colors: ViewerColors, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val textColor = when {
-        !enabled -> colors.textButton.of(ReeColorState.DISABLED)
+    val tint = when {
+        !button.enabled -> colors.textButton.of(ReeColorState.DISABLED)
         pressed -> colors.textButton.of(ReeColorState.PRESSED)
         else -> colors.textButton.default
     }
     val pressedBackground = colors.textButtonPressed.copy(alpha = PRESSED_ALPHA)
     Box(
-        modifier.padding(vertical = BUTTON_INSET)
-            .heightIn(min = BUTTON_MIN_HEIGHT)
+        modifier.padding(top = BUTTON_TOP, bottom = BUTTON_BOTTOM)
+            .heightIn(min = BUTTON_HEIGHT)
+            .widthIn(min = BUTTON_MIN_WIDTH)
             .background(if (pressed) pressedBackground else Color.Transparent, RoundedCornerShape(BUTTON_RADIUS))
-            .clickable(enabled = enabled, interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-            .padding(horizontal = BUTTON_PADDING),
+            .viewerTooltip(button.label)
+            .clickable(enabled = button.enabled, interactionSource = interaction, indication = null, role = Role.Button, onClick = button.onClick)
+            .semantics { contentDescription = button.label },
         contentAlignment = Alignment.Center
     ) {
-        BasicText(
-            text = label,
-            style = TextStyle(
-                color = textColor,
-                fontSize = with(density) { BUTTON_TEXT_SIZE.toSp() },
-                lineHeight = with(density) { BUTTON_LINE_HEIGHT.toSp() },
-                fontFamily = fontFamily,
-                fontWeight = FontWeight.Medium
-            )
-        )
+        Image(rememberVectorPainter(button.icon), null, Modifier.size(BUTTON_ICON), colorFilter = ColorFilter.tint(tint))
     }
 }
 
@@ -241,6 +239,19 @@ internal class DialogScroll(val state: ScrollState) {
             Size(thickness, thumb.endInclusive - thumb.start)
         )
     }
+
+    fun drawBarThumb(scope: DrawScope, color: Color) = with(scope) {
+        val alpha = shown.value
+        if (alpha <= 0f) return@with
+        val thickness = SCROLLBAR_WIDTH.toPx()
+        val rtl = layoutDirection == LayoutDirection.Rtl
+        val thumb = barThumb(size.width, state.viewportSize, state.maxValue, state.value, thickness, rtl) ?: return@with
+        drawRect(
+            color.copy(alpha = color.alpha * SCROLLBAR_ALPHA * alpha),
+            Offset(thumb.start, size.height - thickness),
+            Size(thumb.endInclusive - thumb.start, thickness)
+        )
+    }
 }
 
 internal fun scrollThumb(track: Float, viewport: Int, max: Int, value: Int, thickness: Float): ClosedFloatingPointRange<Float>? {
@@ -250,11 +261,18 @@ internal fun scrollThumb(track: Float, viewport: Int, max: Int, value: Int, thic
     return start..start + length
 }
 
+internal fun barThumb(track: Float, viewport: Int, max: Int, value: Int, thickness: Float, rtl: Boolean): ClosedFloatingPointRange<Float>? {
+    val thumb = scrollThumb(track, viewport, max, value, thickness) ?: return null
+    return if (rtl) track - thumb.endInclusive..track - thumb.start else thumb
+}
+
 private fun scrollable(viewport: Int, max: Int): Boolean = viewport > 0 && max > 0 && max != Int.MAX_VALUE
 
 @Composable
-internal fun rememberDialogScroll(): DialogScroll {
-    val state = rememberScrollState()
+internal fun rememberDialogScroll(): DialogScroll = rememberDialogScroll(rememberScrollState())
+
+@Composable
+internal fun rememberDialogScroll(state: ScrollState): DialogScroll {
     val scroll = remember(state) { DialogScroll(state) }
     LaunchedEffect(scroll) { scroll.follow() }
     return scroll
@@ -272,17 +290,19 @@ internal fun dialogWidth(availableWidth: Dp, mainPanelWidth: Dp): Dp = minOf(ava
 
 internal val DIALOG_EDGE = 16.dp
 private val NO_PADDING = PaddingValues(0.dp)
-private val PANEL_RADIUS = 12.dp
+private val PANEL_SHAPE = RoundedCornerShape(12.dp)
+private val PANEL_ELEVATION = 3.dp
 private val TITLE_TOP = 16.dp
 private val TITLE_SIZE = 18.dp
 private val LINK_SIZE = 14.dp
 private val LINK_BOTTOM = 16.dp
-private val BUTTON_INSET = 4.dp
-private val BUTTON_MIN_HEIGHT = 40.dp
+private val BUTTON_TOP = 4.dp
+private val BUTTON_BOTTOM = 4.dp
+private val BUTTON_HEIGHT = 44.dp
+internal val DIALOG_BUTTONS_HEIGHT = BUTTON_TOP + BUTTON_HEIGHT + BUTTON_BOTTOM
+private val BUTTON_ICON = 32.dp
+private val BUTTON_MIN_WIDTH = 64.dp
 private val BUTTON_RADIUS = 4.dp
-private val BUTTON_PADDING = 12.dp
-private val BUTTON_TEXT_SIZE = 13.dp
-private val BUTTON_LINE_HEIGHT = 17.dp
 private const val PRESSED_ALPHA = 0.5f
 private val SCROLLBAR_WIDTH = 4.dp
 private const val SCROLLBAR_ALPHA = 0x84 / 255f

@@ -22,8 +22,8 @@
     <string name="theme_dark">Sötét téma</string>
     <string name="theme_phone">Telefon témája</string>
     <string name="add_timestamp">Időbélyeg hozzáadása</string>
-    <string name="landscape">Fekvő tájolás</string>
-    <string name="print_page_scale">Skála</string>
+    <string name="landscape">Fekvő tájolás be/ki kapcsolása</string>
+    <string name="print_page_scale">Tartalom skálázása</string>
     <string name="print_page_scale_off">Ki</string>
     <string name="print_page_scale_cell">Oldal a cellához skálázva</string>
     <string name="print_page_scale_content">Tartalom a cellához skálázva</string>
@@ -106,7 +106,7 @@
     <string name="battery_optimization">Akkumulátor-optimalizálás</string>
     <string name="allow_notifications">Értesítések engedélyezése</string>
     <string name="allow_notifications_turned_off">Értesítések engedélyezése – kikapcsolva</string>
-    <string name="position_on_page">Pozicionálás az oldal(ak)on</string>
+    <string name="position">Pozicionálás</string>
     <string name="pdf_edits_save_failed">A PDF-módosítások mentése sikertelen: %1$s</string>
     <string name="pdf_edits_erasing">Szerkesztések törlése</string>
     <string name="about_app">Alkalmazás névjegye</string>
@@ -118,6 +118,9 @@
     <string name="go_to_list_end">Ugrás a lista végére</string>
     <string name="rotate_left">Forgatás balra</string>
     <string name="delete">Törlés</string>
+    <string name="position_selected_pages">Kijelöltek pozicionálása</string>
+    <string name="rotate_selected_pages_left">Kijelöltek forgatása balra</string>
+    <string name="delete_selected_pages">Kijelöltek törlése</string>
     <string name="select">Kijelölés</string>
     <string name="selection_select_all">Mind kijelöl</string>
     <string name="crop_title">Szabad vágás</string>

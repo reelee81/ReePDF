@@ -1,0 +1,47 @@
+package hu.reelee81.reepdf
+
+import android.app.Activity
+import android.content.Intent
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
+import kotlin.math.roundToInt
+
+object ProbeSemantics {
+    val COMMANDS = setOf("dlgBox", "dlgDesc")
+
+    fun run(screen: Activity, intent: Intent): String = find(screenNodes(screen.window.decorView), intent)
+
+    fun find(nodes: List<SemanticsNode>, intent: Intent): String {
+        val text = intent.getStringExtra(FIRST)
+        if (text.isNullOrEmpty()) return "error=text"
+        val read: (SemanticsNode) -> String? = if (intent.getStringExtra(COMMAND) == "dlgDesc") ::description else ::text
+        val found = nodes.filter { read(it) == text }
+        return "ok=1|count=${found.size}|box=${box(found.lastOrNull())}|boxes=${found.joinToString(";") { box(it) }.ifEmpty { "-" }}"
+    }
+
+    fun text(node: SemanticsNode): String? = node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
+
+    fun box(node: SemanticsNode?): String {
+        if (node == null) return "-"
+        val at = node.positionOnScreen
+        val left = at.x.roundToInt()
+        val top = at.y.roundToInt()
+        return "$left,$top,${left + node.size.width},${top + node.size.height}"
+    }
+
+    private fun description(node: SemanticsNode): String? = node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("")
+
+    private fun screenNodes(view: View): List<SemanticsNode> = when (view) {
+        is RootForTest -> view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)
+        is ViewGroup -> (0 until view.childCount).flatMap { screenNodes(view.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    private const val COMMAND = "k"
+    private const val FIRST = "a"
+}

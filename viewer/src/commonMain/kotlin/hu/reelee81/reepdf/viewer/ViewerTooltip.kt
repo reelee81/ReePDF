@@ -58,10 +58,17 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 
-internal class ViewerTooltipTip(val text: String, val anchor: IntRect)
+internal class ViewerTooltipTip(val text: String, val anchor: IntRect, val column: IntRect? = null)
+
+internal class ViewerTooltipColumn {
+    var coordinates: LayoutCoordinates? = null
+}
+
+internal val LocalViewerTooltipColumn = staticCompositionLocalOf<ViewerTooltipColumn?> { null }
 
 @Stable
 internal class ViewerTooltipState {
@@ -73,8 +80,8 @@ internal class ViewerTooltipState {
 
     internal var host: LayoutCoordinates? = null
 
-    fun show(text: String, anchor: IntRect) {
-        current = ViewerTooltipTip(text, anchor)
+    fun show(text: String, anchor: IntRect, column: IntRect? = null) {
+        current = ViewerTooltipTip(text, anchor, column)
         releases = 0
     }
 
@@ -90,7 +97,7 @@ internal class ViewerTooltipState {
 internal val LocalViewerTooltip = staticCompositionLocalOf<ViewerTooltipState?> { null }
 
 @Composable
-internal fun ViewerTooltipHost(colors: ReeColors, fontFamily: FontFamily, content: @Composable () -> Unit) {
+internal fun ViewerTooltipHost(colors: ReeColors, fontFamily: FontFamily, side: Dp = EDGE, content: @Composable () -> Unit) {
     val tooltip = remember { ViewerTooltipState() }
     val focused = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(tooltip, focused) { if (!focused) tooltip.dismiss() }
@@ -107,7 +114,7 @@ internal fun ViewerTooltipHost(colors: ReeColors, fontFamily: FontFamily, conten
             .pointerInput(tooltip) { watchTouches(tooltip) }
     ) {
         CompositionLocalProvider(LocalViewerTooltip provides tooltip, content = content)
-        TooltipBubbles(tooltip, colors, fontFamily)
+        TooltipBubbles(tooltip, colors, fontFamily, side)
     }
 }
 
@@ -126,7 +133,7 @@ private suspend fun PointerInputScope.watchTouches(tooltip: ViewerTooltipState) 
 }
 
 @Composable
-private fun TooltipBubbles(tooltip: ViewerTooltipState, colors: ReeColors, fontFamily: FontFamily) {
+private fun TooltipBubbles(tooltip: ViewerTooltipState, colors: ReeColors, fontFamily: FontFamily, side: Dp) {
     var shown by remember { mutableStateOf(emptyList<ViewerTooltipTip>()) }
     val current = tooltip.current
     LaunchedEffect(current) { if (current != null && current !in shown) shown = shown + current }
@@ -142,13 +149,13 @@ private fun TooltipBubbles(tooltip: ViewerTooltipState, colors: ReeColors, fontF
                     alpha.animateTo(1f, tween(FADE_MS, easing = DECELERATE_QUAD))
                 }
             }
-            TooltipBubble(tip, { alpha.value }, colors, fontFamily)
+            TooltipBubble(tip, { alpha.value }, colors, fontFamily, side)
         }
     }
 }
 
 @Composable
-private fun TooltipBubble(tip: ViewerTooltipTip, alpha: () -> Float, colors: ReeColors, fontFamily: FontFamily) {
+private fun TooltipBubble(tip: ViewerTooltipTip, alpha: () -> Float, colors: ReeColors, fontFamily: FontFamily, side: Dp) {
     val density = LocalDensity.current
     val style = TextStyle(
         color = colors.menuTextColor.default,
@@ -173,8 +180,7 @@ private fun TooltipBubble(tip: ViewerTooltipTip, alpha: () -> Float, colors: Ree
         },
         modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha() }
     ) { measurables, constraints ->
-        val edge = EDGE.roundToPx()
-        val area = IntRect(edge, edge, constraints.maxWidth - edge, constraints.maxHeight - edge)
+        val area = ViewerTooltipPlacement.area(constraints.maxWidth, constraints.maxHeight, side.roundToPx(), EDGE.roundToPx(), tip.column)
         val bubble = measurables.single().measure(Constraints(maxWidth = area.width.coerceAtLeast(0)))
         val at = ViewerTooltipPlacement.place(tip.anchor, IntSize(bubble.width, bubble.height), area, GAP.roundToPx())
         layout(constraints.maxWidth, constraints.maxHeight) { bubble.place(at) }
@@ -230,13 +236,20 @@ private class ViewerTooltipNode(
             }
             if (released != null || !shown()) return@awaitEachGesture
             val tooltip = currentValueOf(LocalViewerTooltip) ?: return@awaitEachGesture
-            tooltip.show(text, anchor(tooltip))
+            tooltip.show(text, anchor(tooltip), column(tooltip))
             currentValueOf(LocalHapticFeedback).performHapticFeedback(HapticFeedbackType.LongPress)
             do {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 event.changes.forEach { it.consume() }
             } while (event.changes.any { it.pressed })
         }
+    }
+
+    private fun column(tooltip: ViewerTooltipState): IntRect? {
+        val panel = currentValueOf(LocalViewerTooltipColumn)?.coordinates?.takeIf { it.isAttached } ?: return null
+        val host = tooltip.host?.takeIf { it.isAttached } ?: return null
+        val box = host.localBoundingBoxOf(panel, clipBounds = false)
+        return IntRect(box.left.roundToInt(), box.top.roundToInt(), box.right.roundToInt(), box.bottom.roundToInt())
     }
 
     private fun anchor(tooltip: ViewerTooltipState): IntRect {
@@ -259,6 +272,7 @@ private val DECELERATE_QUAD = Easing { 1f - (1f - it) * (1f - it) }
 private const val HIDE_AFTER_RELEASE_MS = 1500L
 private const val FADE_MS = 500
 private val EDGE = 16.dp
+internal val SCREEN_SIDE = 6.dp
 private val GAP = 8.dp
 private val ELEVATION = 3.dp
 private val BUBBLE_SHAPE = RoundedCornerShape(8.dp)

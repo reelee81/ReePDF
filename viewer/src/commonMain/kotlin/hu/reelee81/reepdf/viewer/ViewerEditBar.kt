@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
@@ -78,7 +79,7 @@ internal fun ViewerEditBar(
         ViewerBarRow(Modifier.fillMaxSize()) {
             BarItem(ViewerEditBarLayout.BACK, width, null, Res.string.viewer_back, onClick = onBack) { BarIcon(ViewerIcons.arrowBack, iconColor) }
             val strip = ViewerEditBarLayout.scrolls(width)
-            ScrollStrip(strip, ViewerEditBarLayout.STRIP_START, ViewerEditBarLayout.stripEnd(width), ViewerEditBarLayout.length(ViewerEditBarLayout.ITEMS - 1), 0f, scroll) {
+            ScrollStrip(strip, ViewerEditBarLayout.STRIP_START, ViewerEditBarLayout.stripEnd(width), ViewerEditBarLayout.length(ViewerEditBarLayout.ITEMS - 1), 0f, scroll, iconColor) {
                 BarItem(ViewerEditBarLayout.SAVE, width, scroll, Res.string.viewer_save, onClick = onSave) { BarIcon(ViewerIcons.save, iconColor) }
                 val scrolling = editor.paused
                 BarItem(ViewerEditBarLayout.SCROLL, width, scroll, Res.string.edit_scroll, toggled = scrolling, onClick = editor::togglePause) {
@@ -151,7 +152,7 @@ internal fun ViewerToolRow(editor: ViewerEditor, colors: ReeColors, viewerColors
             .background(viewerColors.activeTool)
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
-        ScrollStrip(strip, ViewerEditBarLayout.EDGE, ViewerEditBarLayout.stripEnd(rowWidth), ViewerEditBarLayout.length(GROUP_TOOLS.size), ViewerEditBarLayout.ROW_PAD, scroll) {
+        ScrollStrip(strip, ViewerEditBarLayout.EDGE, ViewerEditBarLayout.stripEnd(rowWidth), ViewerEditBarLayout.length(GROUP_TOOLS.size), ViewerEditBarLayout.ROW_PAD, scroll, viewerColors.activeToolIcon) {
             val shown = if (settings.tool in GROUP_TOOLS) settings.tool else settings.drawingTool
             for (tool in GROUP_TOOLS) {
                 val chosen = tool == shown
@@ -187,9 +188,26 @@ internal fun ViewerToolRow(editor: ViewerEditor, colors: ReeColors, viewerColors
 }
 
 @Composable
-private fun ScrollStrip(scrolls: Boolean, start: Float, end: Float, length: Float, pad: Float, scroll: ScrollState, content: @Composable () -> Unit) {
+private fun ScrollStrip(
+    scrolls: Boolean,
+    start: Float,
+    end: Float,
+    length: Float,
+    pad: Float,
+    scroll: ScrollState,
+    color: Color,
+    content: @Composable () -> Unit
+) {
     if (scrolls) {
-        Box(Modifier.barSpan(start, (end - start).coerceAtLeast(0f)).horizontalScroll(scroll)) {
+        val indicator = rememberDialogScroll(scroll)
+        Box(
+            Modifier.barSpan(start, (end - start).coerceAtLeast(0f))
+                .drawWithContent {
+                    drawContent()
+                    indicator.drawBarThumb(this, color)
+                }
+                .horizontalScroll(scroll)
+        ) {
             ViewerBarRow(Modifier.width((length + pad * 2).dp).fillMaxHeight(), content = content)
         }
     } else {

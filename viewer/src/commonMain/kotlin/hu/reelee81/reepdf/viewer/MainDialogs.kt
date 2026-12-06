@@ -61,7 +61,6 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -78,14 +77,19 @@ import hu.reelee81.reepdf.viewer.resources.about_privacy
 import hu.reelee81.reepdf.viewer.resources.about_readme
 import hu.reelee81.reepdf.viewer.resources.about_source
 import hu.reelee81.reepdf.viewer.resources.about_third_party
+import hu.reelee81.reepdf.viewer.resources.add_signature_image
+import hu.reelee81.reepdf.viewer.resources.add_text
 import hu.reelee81.reepdf.viewer.resources.add_timestamp
 import hu.reelee81.reepdf.viewer.resources.allow_notifications
 import hu.reelee81.reepdf.viewer.resources.allow_notifications_text
+import hu.reelee81.reepdf.viewer.resources.allow_text
 import hu.reelee81.reepdf.viewer.resources.app_name
 import hu.reelee81.reepdf.viewer.resources.battery_optimization
 import hu.reelee81.reepdf.viewer.resources.battery_optimization_text
 import hu.reelee81.reepdf.viewer.resources.cancel_text
 import hu.reelee81.reepdf.viewer.resources.choose_text
+import hu.reelee81.reepdf.viewer.resources.close_text
+import hu.reelee81.reepdf.viewer.resources.delete_signature_image
 import hu.reelee81.reepdf.viewer.resources.dpi_144
 import hu.reelee81.reepdf.viewer.resources.dpi_300
 import hu.reelee81.reepdf.viewer.resources.enter_pdf_password
@@ -96,7 +100,6 @@ import hu.reelee81.reepdf.viewer.resources.import_warning_missing_content
 import hu.reelee81.reepdf.viewer.resources.import_warning_skipped_pages
 import hu.reelee81.reepdf.viewer.resources.import_warnings_title
 import hu.reelee81.reepdf.viewer.resources.max_coordinates_x_y_mm
-import hu.reelee81.reepdf.viewer.resources.new_text
 import hu.reelee81.reepdf.viewer.resources.ok_text
 import hu.reelee81.reepdf.viewer.resources.opt_day_dd
 import hu.reelee81.reepdf.viewer.resources.opt_hour_hh
@@ -116,13 +119,15 @@ import hu.reelee81.reepdf.viewer.resources.position_center
 import hu.reelee81.reepdf.viewer.resources.position_middle_left
 import hu.reelee81.reepdf.viewer.resources.position_middle_right
 import hu.reelee81.reepdf.viewer.resources.position_on_page
+import hu.reelee81.reepdf.viewer.resources.position_selected_pages
+import hu.reelee81.reepdf.viewer.resources.position_text
 import hu.reelee81.reepdf.viewer.resources.position_top_center
 import hu.reelee81.reepdf.viewer.resources.position_top_left
 import hu.reelee81.reepdf.viewer.resources.position_top_right
 import hu.reelee81.reepdf.viewer.resources.print_page_grayscale
 import hu.reelee81.reepdf.viewer.resources.progress_percent
-import hu.reelee81.reepdf.viewer.resources.remove_text
 import hu.reelee81.reepdf.viewer.resources.scan_effect
+import hu.reelee81.reepdf.viewer.resources.sign_text
 import hu.reelee81.reepdf.viewer.resources.signature_image_too_large
 import hu.reelee81.reepdf.viewer.resources.signature_position
 import hu.reelee81.reepdf.viewer.resources.toggle_password_visibility
@@ -171,15 +176,13 @@ fun MainDialogLayer(
 
 @Composable
 private fun OperationWindow(window: MainProgressWindow, operations: MainScreenOperations, style: MainDialogStyle) {
-    ProgressFrame(style) {
+    ProgressFrame(style, PROGRESS_BUTTON_PADDING) {
         ViewerProgressContent(
             caption = window.text,
-            buttonLabel = stringResource(Res.string.cancel_text),
+            button = ViewerDialogButton(ViewerIcons.popupCancel, stringResource(Res.string.cancel_text), operations::cancelPressed, window.cancelEnabled),
             colors = style.viewerColors,
             fontFamily = style.fontFamily,
-            onCancel = operations::cancelPressed,
-            percent = window.percent,
-            cancelEnabled = window.cancelEnabled
+            percent = window.percent
         )
     }
 }
@@ -187,7 +190,7 @@ private fun OperationWindow(window: MainProgressWindow, operations: MainScreenOp
 @Composable
 private fun UpdateWindow(window: MainProgressWindow, style: MainDialogStyle) {
     val colors = style.viewerColors
-    ProgressFrame(style) {
+    ProgressFrame(style, PROGRESS_PADDING) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(CIRCLE_SIZE), contentAlignment = Alignment.Center) {
                 ViewerProgressCircle(colors.progressIndicator, colors.progressTrack, window.percent, Modifier.matchParentSize().progressShown(window.percent))
@@ -208,14 +211,14 @@ private fun UpdateWindow(window: MainProgressWindow, style: MainDialogStyle) {
 }
 
 @Composable
-private fun ProgressFrame(style: MainDialogStyle, content: @Composable ColumnScope.() -> Unit) {
+private fun ProgressFrame(style: MainDialogStyle, padding: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
     ViewerDialog(
         colors = style.colors,
         viewerColors = style.viewerColors,
         overlayColor = style.palette.dialogOverlayBackgroundColor,
         mainPanelWidth = style.mainPanelWidth,
         onOutside = null,
-        padding = PROGRESS_PADDING,
+        padding = padding,
         horizontalAlignment = Alignment.CenterHorizontally,
         content = content
     )
@@ -225,11 +228,9 @@ private fun ProgressFrame(style: MainDialogStyle, content: @Composable ColumnSco
 private fun MainDialogWarmUp(fontFamily: FontFamily) {
     val measurer = rememberTextMeasurer()
     val question = stringResource(Res.string.exit_app_question)
-    val button = stringResource(Res.string.cancel_text)
     val text = dialogTextStyle(QUESTION_SIZE, Color.Unspecified, fontFamily)
-    LaunchedEffect(measurer, question, button, text) {
+    LaunchedEffect(measurer, question, text) {
         measurer.measure(question, text)
-        measurer.measure(button, text.copy(fontWeight = FontWeight.Medium))
     }
 }
 
@@ -265,7 +266,7 @@ private fun ColumnScope.MainText(text: String, size: Dp, style: MainDialogStyle,
 
 @Composable
 private fun MainButtons(style: MainDialogStyle, vararg buttons: ViewerDialogButton) {
-    ViewerDialogButtons(buttons.toList(), style.viewerColors, style.fontFamily)
+    ViewerDialogButtons(buttons.toList(), style.viewerColors)
 }
 
 @Composable
@@ -351,10 +352,10 @@ private fun SignatureChooser(
         val chosen = dialog.selected != null
         MainButtons(
             style,
-            ViewerDialogButton(stringResource(Res.string.new_text), signatures::pickNew),
-            ViewerDialogButton(stringResource(Res.string.remove_text), signatures::remove, chosen),
-            ViewerDialogButton(stringResource(Res.string.cancel_text), { dialogs.close(MainDialog.SIGNATURE_CHOOSER) }),
-            ViewerDialogButton(stringResource(Res.string.ok_text), signatures::accept, chosen)
+            ViewerDialogButton(ViewerIcons.popupAdd, stringResource(Res.string.add_signature_image), signatures::pickNew),
+            ViewerDialogButton(ViewerIcons.popupDelete, stringResource(Res.string.delete_signature_image), signatures::remove, chosen),
+            ViewerDialogButton(ViewerIcons.popupCancel, stringResource(Res.string.cancel_text), { dialogs.close(MainDialog.SIGNATURE_CHOOSER) }),
+            ViewerDialogButton(ViewerIcons.popupOk, stringResource(Res.string.sign_text), signatures::accept, chosen)
         )
     }
 }
@@ -416,8 +417,8 @@ private fun ExitQuestion(dialogs: MainScreenDialogs, style: MainDialogStyle) {
         MainText(stringResource(Res.string.exit_app_question), QUESTION_SIZE, style, QUESTION_PADDING, QUESTION_MARGIN)
         MainButtons(
             style,
-            ViewerDialogButton(stringResource(Res.string.cancel_text), { dialogs.close(MainDialog.EXIT_APP) }),
-            ViewerDialogButton(stringResource(Res.string.exit_text), dialogs::exit)
+            ViewerDialogButton(ViewerIcons.popupCancel, stringResource(Res.string.cancel_text), { dialogs.close(MainDialog.EXIT_APP) }),
+            ViewerDialogButton(ViewerIcons.popupOk, stringResource(Res.string.exit_text), dialogs::exit)
         )
     }
 }
@@ -428,7 +429,7 @@ private fun MaxCoordinates(dialog: MainScreenDialog.MaxCoordinates, dialogs: Mai
     val text = if (dialog.imageTooLarge) "${stringResource(Res.string.signature_image_too_large)}\n$coordinates" else coordinates
     MainDialogFrame(MainDialog.MAX_COORDINATES, dialogs, style) {
         MainText(text, COORDINATES_SIZE, style, COORDINATES_PADDING, QUESTION_MARGIN)
-        MainButtons(style, ViewerDialogButton(stringResource(Res.string.ok_text), { dialogs.close(MainDialog.MAX_COORDINATES) }))
+        MainButtons(style, ViewerDialogButton(ViewerIcons.popupOk, stringResource(Res.string.close_text), { dialogs.close(MainDialog.MAX_COORDINATES) }))
     }
 }
 
@@ -444,7 +445,7 @@ private fun ImportWarnings(dialog: MainScreenDialog.ImportWarnings, dialogs: Mai
     MainDialogFrame(MainDialog.IMPORT_WARNINGS, dialogs, style) {
         ViewerDialogTitle(stringResource(Res.string.import_warnings_title), style.viewerColors.dialogTitle, style.fontFamily)
         MainText(lines.joinToString("\n\n"), BODY_SIZE, style, BODY_PADDING, BODY_MARGIN)
-        MainButtons(style, ViewerDialogButton(stringResource(Res.string.ok_text), { dialogs.close(MainDialog.IMPORT_WARNINGS) }))
+        MainButtons(style, ViewerDialogButton(ViewerIcons.popupOk, stringResource(Res.string.close_text), { dialogs.close(MainDialog.IMPORT_WARNINGS) }))
     }
 }
 
@@ -455,8 +456,8 @@ private fun BatteryOptimization(dialogs: MainScreenDialogs, style: MainDialogSty
         MainText(stringResource(Res.string.battery_optimization_text), BODY_SIZE, style, BODY_PADDING, BODY_MARGIN)
         MainButtons(
             style,
-            ViewerDialogButton(stringResource(Res.string.cancel_text), { dialogs.close(MainDialog.BATTERY_OPTIMIZATION) }),
-            ViewerDialogButton(stringResource(Res.string.ok_text), dialogs::openBatterySettings)
+            ViewerDialogButton(ViewerIcons.popupCancel, stringResource(Res.string.cancel_text), { dialogs.close(MainDialog.BATTERY_OPTIMIZATION) }),
+            ViewerDialogButton(ViewerIcons.popupOk, stringResource(Res.string.allow_text), dialogs::openBatterySettings)
         )
     }
 }
@@ -468,8 +469,8 @@ private fun Notifications(dialogs: MainScreenDialogs, style: MainDialogStyle) {
         MainText(stringResource(Res.string.allow_notifications_text), BODY_SIZE, style, BODY_PADDING, BODY_MARGIN)
         MainButtons(
             style,
-            ViewerDialogButton(stringResource(Res.string.cancel_text), { dialogs.close(MainDialog.NOTIFICATIONS) }),
-            ViewerDialogButton(stringResource(Res.string.ok_text), dialogs::openNotificationSettings)
+            ViewerDialogButton(ViewerIcons.popupCancel, stringResource(Res.string.cancel_text), { dialogs.close(MainDialog.NOTIFICATIONS) }),
+            ViewerDialogButton(ViewerIcons.popupOk, stringResource(Res.string.allow_text), dialogs::openNotificationSettings)
         )
     }
 }
@@ -494,7 +495,7 @@ private fun About(dialogs: MainScreenDialogs, style: MainDialogStyle) {
             BasicText(stringResource(Res.string.about_contact), Modifier.fillMaxWidth(), style = text)
             ViewerDialogLink(CONTACT_EMAIL, link, style.fontFamily) { dialogs.writeEmail(CONTACT_EMAIL) }
         }
-        MainButtons(style, ViewerDialogButton(stringResource(Res.string.ok_text), { dialogs.close(MainDialog.ABOUT) }))
+        MainButtons(style, ViewerDialogButton(ViewerIcons.popupOk, stringResource(Res.string.close_text), { dialogs.close(MainDialog.ABOUT) }))
     }
 }
 
@@ -502,7 +503,8 @@ private fun About(dialogs: MainScreenDialogs, style: MainDialogStyle) {
 private fun Position(dialog: MainScreenDialog.Position, dialogs: MainScreenDialogs, style: MainDialogStyle) {
     val names = POSITION_CELLS.map { stringResource(it) }
     MainDialogFrame(MainDialog.POSITION, dialogs, style) {
-        ViewerDialogTitle(stringResource(Res.string.position_on_page), style.viewerColors.dialogTitle, style.fontFamily)
+        val title = if (dialog.fromMainWindow) Res.string.position_selected_pages else Res.string.position_on_page
+        ViewerDialogTitle(stringResource(title), style.viewerColors.dialogTitle, style.fontFamily)
         Box(
             Modifier.weight(1f, fill = false)
                 .padding(top = GRID_TOP)
@@ -536,8 +538,8 @@ private fun Position(dialog: MainScreenDialog.Position, dialogs: MainScreenDialo
         }
         MainButtons(
             style,
-            ViewerDialogButton(stringResource(Res.string.cancel_text), { dialogs.close(MainDialog.POSITION) }),
-            ViewerDialogButton(stringResource(Res.string.ok_text), dialogs::acceptPosition, dialog.accepted)
+            ViewerDialogButton(ViewerIcons.popupCancel, stringResource(Res.string.cancel_text), { dialogs.close(MainDialog.POSITION) }),
+            ViewerDialogButton(ViewerIcons.popupOk, stringResource(Res.string.position_text), dialogs::acceptPosition, dialog.accepted)
         )
     }
 }
@@ -578,8 +580,8 @@ private fun Timestamp(dialog: MainScreenDialog.Timestamp, dialogs: MainScreenDia
         }
         MainButtons(
             style,
-            ViewerDialogButton(stringResource(Res.string.cancel_text), { dialogs.close(MainDialog.TIMESTAMP) }),
-            ViewerDialogButton(stringResource(Res.string.ok_text), dialogs::acceptTimestamp)
+            ViewerDialogButton(ViewerIcons.popupCancel, stringResource(Res.string.cancel_text), { dialogs.close(MainDialog.TIMESTAMP) }),
+            ViewerDialogButton(ViewerIcons.popupOk, stringResource(Res.string.add_text), dialogs::acceptTimestamp, dialog.accepted)
         )
     }
 }
@@ -620,8 +622,8 @@ private fun Password(dialog: MainScreenDialog.Password, dialogs: MainScreenDialo
         PasswordField(dialog, dialogs, style, hint)
         MainButtons(
             style,
-            ViewerDialogButton(stringResource(Res.string.cancel_text), { dialogs.close(MainDialog.PASSWORD) }),
-            ViewerDialogButton(stringResource(Res.string.ok_text), dialogs::acceptPassword)
+            ViewerDialogButton(ViewerIcons.popupCancel, stringResource(Res.string.cancel_text), { dialogs.close(MainDialog.PASSWORD) }),
+            ViewerDialogButton(ViewerIcons.popupOk, stringResource(Res.string.ok_text), dialogs::acceptPassword)
         )
     }
 }
@@ -748,7 +750,7 @@ private val POSITION_CELLS = listOf(
 private const val GRID_LINES = 3
 private val CHOOSER_LIST_TOP = 16.dp
 private val CHOOSER_LIST_SIDE = 10.dp
-private val CHOOSER_ROW_PADDING = 12.dp
+private val CHOOSER_ROW_PADDING = 8.dp
 private val CHOOSER_ROW_END = 12.dp
 private val CHOOSER_ROW_GAP = 1.dp
 private val CHOOSER_LINE = 1.dp
@@ -767,7 +769,7 @@ private val TIME_ROWS = listOf(
 )
 private val TIME_LIST_TOP = 16.dp
 private val TIME_LIST_SIDE = 10.dp
-private val TIME_ROW_PADDING = 12.dp
+private val TIME_ROW_PADDING = 8.dp
 private val TIME_ROW_GAP = 1.dp
 private val TIME_CHECK_AREA = 48.dp
 private val TIME_CHECK_SIZE = 24.dp

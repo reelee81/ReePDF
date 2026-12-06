@@ -43,7 +43,7 @@ fun SignaturePlacerScreen(state: SignaturePlacerState, actions: SignaturePlacerA
     val edgeStep = with(density) { AUTO_SCROLL_STEP.toPx() }
     val motion = remember { ViewerMotion() }
     val clock = rememberCoroutineScope()
-    ViewerTooltipHost(colors, fontFamily) {
+    ViewerTooltipHost(colors, fontFamily, SCREEN_SIDE) {
         Box(Modifier.fillMaxSize().background(colors.pdfViewerSbBgColor.default)) {
             Column(Modifier.fillMaxSize()) {
                 val save = ViewerBarAction(ViewerIcons.save, stringResource(Res.string.viewer_save)) {

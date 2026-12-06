@@ -11,7 +11,9 @@ class ProbeReceiver : BroadcastReceiver() {
             ProbeTouch.start(intent, goAsync())
             return
         }
+        val front = ProbeScreens.front
         resultData = when {
+            command in ProbeSemantics.COMMANDS && front != null && front !is MainActivity -> ProbeSemantics.run(front, intent)
             command.startsWith("cropper") -> ProbeScreens.cropper?.let { ProbeCropper(it).run(intent) } ?: "cropper=0"
             command.startsWith("placer") -> ProbeScreens.placer?.let { ProbePlacer(it).run(intent) } ?: "placer=0"
             command == "viewer" || command.startsWith("vw") -> ProbeScreens.viewer?.let { ProbeViewer(it).run(intent) } ?: "viewer=0"

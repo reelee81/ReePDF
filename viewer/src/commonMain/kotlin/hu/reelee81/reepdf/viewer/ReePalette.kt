@@ -11,7 +11,7 @@ class ReePalette private constructor(night: Boolean) {
     val dialogOverlayBackgroundColor = Color(0x80000000)
     val love50 = Color(0xFFF59393)
     val cropFrameColor = Color(0xFF0062FF)
-    val cropShadeColor = Color(0x80000000)
+    val cropShadeColor = Color(0x40000000)
     val cropGridColor = Color(0x9903DAC5)
     val gummy150 = Color(0xFF7FB0FF)
     val gummy125 = Color(0xFF4089FF)

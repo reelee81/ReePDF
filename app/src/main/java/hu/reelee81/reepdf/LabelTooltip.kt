@@ -22,7 +22,7 @@ import java.util.Collections
 import java.util.WeakHashMap
 import kotlin.math.hypot
 
-class LabelTooltip {
+class LabelTooltip(private val column: () -> View?) {
     private val handler = Handler(Looper.getMainLooper())
     private val hide = Runnable { dismiss() }
     private val longPress = Runnable { pressed?.let(::longPressDisabled) }
@@ -77,20 +77,23 @@ class LabelTooltip {
         val insets = ViewCompat.getRootWindowInsets(anchor)?.getInsets(WindowInsetsCompat.Type.systemBars())
         val edge = resources.getDimensionPixelSize(R.dimen.dp_16)
         val gap = resources.getDimensionPixelSize(R.dimen.dp_8)
-        val left = edge + (insets?.left ?: 0)
-        val right = root.width - edge - (insets?.right ?: 0)
-        val top = edge + (insets?.top ?: 0)
+        val screen = IntRect(
+            edge + (insets?.left ?: 0),
+            edge + (insets?.top ?: 0),
+            root.width - edge - (insets?.right ?: 0),
+            root.height - edge - (insets?.bottom ?: 0)
+        )
+        val bounds = columnArea(screen)
         bubble.measure(
-            View.MeasureSpec.makeMeasureSpec((right - left).coerceAtLeast(0), View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(bounds.width.coerceAtLeast(0), View.MeasureSpec.AT_MOST),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
         val location = IntArray(2)
         anchor.getLocationInWindow(location)
-        val bottom = root.height - edge - (insets?.bottom ?: 0)
         val place = ViewerTooltipPlacement.place(
             IntRect(location[0] + area.left, location[1] + area.top, location[0] + area.right, location[1] + area.bottom),
             IntSize(bubble.measuredWidth, bubble.measuredHeight),
-            IntRect(left, top, right, bottom),
+            bounds,
             gap
         )
         popup = PopupWindow(bubble, bubble.measuredWidth, bubble.measuredHeight, false).apply {
@@ -100,6 +103,13 @@ class LabelTooltip {
             showAtLocation(anchor, Gravity.NO_GRAVITY, place.x, place.y)
         }
         return true
+    }
+
+    private fun columnArea(screen: IntRect): IntRect {
+        val view = column()?.takeIf { it.isLaidOut && it.width > 0 } ?: return screen
+        val location = IntArray(2)
+        view.getLocationInWindow(location)
+        return ViewerTooltipPlacement.inColumn(screen, location[0] + view.paddingLeft, location[0] + view.width - view.paddingRight)
     }
 
     private fun show(anchor: View): Boolean = show(anchor, anchor.contentDescription, Rect(0, 0, anchor.width, anchor.height))

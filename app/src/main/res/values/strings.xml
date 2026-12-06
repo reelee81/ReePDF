@@ -24,8 +24,8 @@
     <string name="theme_dark">Dark theme</string>
     <string name="theme_phone">Phone theme</string>
     <string name="add_timestamp">Add a timestamp</string>
-    <string name="landscape">Landscape</string>
-    <string name="print_page_scale">Scale</string>
+    <string name="landscape">Turn landscape orientation on/off</string>
+    <string name="print_page_scale">Scale content</string>
     <string name="print_page_scale_off">Off</string>
     <string name="print_page_scale_cell">Page scaled to the cell</string>
     <string name="print_page_scale_content">Content scaled to the cell</string>
@@ -109,7 +109,7 @@
     <string name="battery_optimization">Battery optimization</string>
     <string name="allow_notifications">Allow notifications</string>
     <string name="allow_notifications_turned_off">Allow notifications – turned off</string>
-    <string name="position_on_page">Position on page(s)</string>
+    <string name="position">Position</string>
     <string name="pdf_edits_save_failed">Saving PDF edits failed: %1$s</string>
     <string name="pdf_edits_erasing">Removing edits</string>
     <string name="about_app">About the app</string>
@@ -121,6 +121,9 @@
     <string name="go_to_list_end">Go to the end of the list</string>
     <string name="rotate_left">Rotate left</string>
     <string name="delete">Delete</string>
+    <string name="position_selected_pages">Position selected pages</string>
+    <string name="rotate_selected_pages_left">Rotate selected pages left</string>
+    <string name="delete_selected_pages">Delete selected pages</string>
     <string name="select">Select</string>
     <string name="selection_select_all">Select all</string>
     <string name="crop_title">Free crop</string>

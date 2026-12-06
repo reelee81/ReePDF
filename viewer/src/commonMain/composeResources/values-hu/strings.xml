@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="cancel_text">MÉGSE</string>
+    <string name="cancel_text">Mégse</string>
     <string name="pdf_wait_reading_pages">Oldal(ak) olvasása…</string>
     <string name="pdf_wait_reading_edited_pages">Szerkesztett oldal(ak) olvasása…</string>
     <string name="edit_pdf">Szerkesztés</string>
-    <string name="back_to_main_screen">VISSZA A FŐKÉPERNYŐRE</string>
+    <string name="back_to_main_screen">Vissza a főképernyőre</string>
     <string name="viewer_back">Vissza</string>
     <string name="fast_scroller_thumb">Görgetősáv</string>
     <string name="page_indicator_single">%2$d/%1$d</string>
@@ -27,8 +27,8 @@
     <string name="crop_all_pages">Alkalmazás minden oldalon</string>
     <string name="crop_reset">Visszaállítás</string>
     <string name="crop_question">Mented a módosított vágást?</string>
-    <string name="discard_text">ELDOBÁS</string>
-    <string name="save_text">MENTÉS</string>
+    <string name="no_text">Nem</string>
+    <string name="yes_text">Igen</string>
     <string name="ok_text">OK</string>
     <string name="no_pdf_edits_to_save">Nincs menthető PDF-módosítás</string>
     <string name="pdf_edits_saving">Szerkesztés(ek) mentése…</string>
@@ -104,7 +104,7 @@
     <string name="edit_signature_empty">Üres</string>
     <string name="edit_signature_1_delete_question">Törlöd az Aláírás 1-et?</string>
     <string name="edit_signature_2_delete_question">Törlöd az Aláírás 2-t?</string>
-    <string name="clear_text">TÖRLÉS</string>
+    <string name="clear_drawing">Rajz törlése</string>
     <string name="decimal_separator">,</string>
     <string name="signature_store_failed">Az aláírás tárolása sikertelen: %1$s</string>
     <string name="edit_scroll">Görgetés rajzolás nélkül</string>
@@ -119,16 +119,21 @@
     <string name="import_warning_missing_content">%1$s: egyes űrlapmezők vagy megjegyzések hiányoznak.</string>
     <string name="import_warning_earlier_revision">%1$s: csak egy korábban mentett változat nyílt meg, a későbbi módosítások hiányoznak.</string>
     <string name="exit_app_question">Biztos, hogy kilépsz az alkalmazásból?</string>
-    <string name="exit_text">KILÉPÉS</string>
+    <string name="exit_text">Kilépés</string>
+    <string name="close_text">Bezárás</string>
+    <string name="allow_text">Engedélyezés</string>
+    <string name="position_text">Pozicionálás</string>
+    <string name="add_text">Hozzáadás</string>
     <string name="battery_optimization_text">A hosszú PDF-műveletek (1000+ oldal) idejére érdemes kikapcsolni az akkumulátor-optimalizálást ennél az alkalmazásnál, különben a rendszer megállíthatja a feldolgozást, ha háttérbe teszed az appot, vagy lezárod a kijelzőt.\n\nA beállítás helye gyártónként eltér, de általában:\nBeállítások\n→ Alkalmazások\n→ Alkalmazások kezelése\n→ ReePDF\n→ „Energiafogyasztás” vagy „Akkumulátor”\n\nHa biztosra akarsz menni:\n• Egyes gyártók túl agresszívan kezelik az akkumulátorvédelmet (például lezárt kijelzőnél), ezért a folyamat így is szüneteltetett állapotba kerülhet.\n• A hosszú műveletek idejére maradj az app felületén: ilyenkor az app a feldolgozás végéig ébren tartja a kijelzőt.</string>
-    <string name="allow_notifications_text">Hosszú PDF-műveleteknél az app értesítésben mutatja a feldolgozás haladását, hang nélkül, és közben előtérszolgáltatásként fut, így a feldolgozás a háttérben is folytatódhat.\n\nAmíg az értesítések nincsenek engedélyezve, az előtérszolgáltatás nem használható, és ilyenkor a rendszer megállíthatja a feldolgozást, amíg az app a háttérben van.\n\nAz OK gomb megnyitja az app értesítési beállításait, ahol bekapcsolhatod őket.</string>
+    <string name="allow_notifications_text">Hosszú PDF-műveleteknél az app értesítésben mutatja a feldolgozás haladását, hang nélkül, és közben előtérszolgáltatásként fut, így a feldolgozás a háttérben is folytatódhat.\n\nAmíg az értesítések nincsenek engedélyezve, az előtérszolgáltatás nem használható, és ilyenkor a rendszer megállíthatja a feldolgozást, amíg az app a háttérben van.\n\nA pipa gomb megnyitja az app értesítési beállításait, ahol bekapcsolhatod őket.</string>
     <string name="about_readme">Leírás:</string>
     <string name="about_privacy">Adatvédelem:</string>
     <string name="about_license">Licenc:</string>
     <string name="about_third_party">Harmadik féltől származó licencek:</string>
     <string name="about_source">Az AGPL előírása szerint az app forráskódja:</string>
     <string name="about_contact">Kapcsolat:</string>
-    <string name="position_on_page">Pozicionálás az oldal(ak)on</string>
+    <string name="position_on_page">Pozicionálás az oldalon</string>
+    <string name="position_selected_pages">Kijelöltek pozicionálása</string>
     <string name="position_top_left">Fent balra</string>
     <string name="position_top_center">Fent középen</string>
     <string name="position_top_right">Fent jobbra</string>
@@ -158,8 +163,9 @@
     <string name="dpi_300">300 dpi (2480 x 3507)</string>
     <string name="scan_effect">Szkennelt hatás</string>
     <string name="print_page_grayscale">Szürkeárnyalatos háttér</string>
-    <string name="new_text">ÚJ</string>
-    <string name="remove_text">TÖRLÉS</string>
+    <string name="add_signature_image">Aláíráskép hozzáadása</string>
+    <string name="delete_signature_image">Aláíráskép törlése</string>
+    <string name="sign_text">Aláírás</string>
     <plurals name="import_warning_skipped_pages">
         <item quantity="one">%1$s: %2$d oldal nem javítható, kimaradt.</item>
         <item quantity="other">%1$s: %2$d oldal nem javítható, kimaradt.</item>

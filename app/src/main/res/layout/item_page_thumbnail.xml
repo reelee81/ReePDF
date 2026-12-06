@@ -81,7 +81,7 @@
             android:layout_width="@dimen/dp_28"
             android:layout_height="@dimen/dp_28"
             android:background="@null"
-            android:contentDescription="@string/position_on_page"
+            android:contentDescription="@string/position"
             app:srcCompat="@drawable/ic_position_00_24"
             app:tintMode="src_in"
             app:tint="@color/ic_delete_rotate_position_page_crop_color" />

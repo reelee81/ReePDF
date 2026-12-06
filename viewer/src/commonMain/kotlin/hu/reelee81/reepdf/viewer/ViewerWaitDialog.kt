@@ -29,13 +29,12 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun ViewerWaitDialog(
     caption: String,
-    buttonLabel: String,
+    button: ViewerDialogButton,
     colors: ReeColors,
     viewerColors: ViewerColors,
     overlayColor: Color,
     fontFamily: FontFamily,
     mainPanelWidth: Dp,
-    onCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     ViewerDialog(
@@ -45,22 +44,20 @@ internal fun ViewerWaitDialog(
         mainPanelWidth = mainPanelWidth,
         onOutside = null,
         modifier = modifier,
-        padding = PROGRESS_PADDING,
+        padding = PROGRESS_BUTTON_PADDING,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        ViewerProgressContent(caption, buttonLabel, viewerColors, fontFamily, onCancel)
+        ViewerProgressContent(caption, button, viewerColors, fontFamily)
     }
 }
 
 @Composable
 internal fun ColumnScope.ViewerProgressContent(
     caption: String,
-    buttonLabel: String,
+    button: ViewerDialogButton,
     colors: ViewerColors,
     fontFamily: FontFamily,
-    onCancel: () -> Unit,
-    percent: Int? = null,
-    cancelEnabled: Boolean = true
+    percent: Int? = null
 ) {
     ViewerDialogText(caption, CAPTION_SIZE, colors.progressText, fontFamily)
     if (percent == null) {
@@ -75,7 +72,7 @@ internal fun ColumnScope.ViewerProgressContent(
             if (percent >= 0) PercentLabel(percent, colors, fontFamily)
         }
     }
-    ViewerTextButton(buttonLabel, colors, fontFamily, onCancel, Modifier.padding(top = GAP), cancelEnabled)
+    ViewerIconButton(button, colors, Modifier.padding(top = BUTTON_GAP))
 }
 
 @Composable
@@ -93,9 +90,12 @@ private fun PercentLabel(percent: Int, colors: ViewerColors, fontFamily: FontFam
     )
 }
 
-internal val PROGRESS_PADDING = PaddingValues(16.dp)
+private val PROGRESS_EDGE = 16.dp
+internal val PROGRESS_PADDING = PaddingValues(PROGRESS_EDGE)
+internal val PROGRESS_BUTTON_PADDING = PaddingValues(start = PROGRESS_EDGE, top = PROGRESS_EDGE, end = PROGRESS_EDGE)
 internal val CAPTION_SIZE = 14.dp
 private val GAP = 16.dp
+private val BUTTON_GAP = 14.dp
 private val TRACK_THICKNESS = 4.dp
 private val PERCENT_GAP = 12.dp
 private const val FULL_PERCENT = 100

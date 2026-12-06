@@ -282,13 +282,27 @@ class MainScreenDialogsTest {
     }
 
     @Test
-    fun okWithoutACheckedRowOnlyCloses() {
+    fun okIsRefusedWhileNoRowIsChecked() {
         dialogs.openTimestamp()
+        dialogs.acceptTimestamp()
         dialogs.toggleTimestamp(4)
         dialogs.toggleTimestamp(4)
         dialogs.acceptTimestamp()
-        assertShown(emptyList())
-        assertCalls("layer true", "layer false")
+        assertShown(listOf(MainDialog.TIMESTAMP))
+        assertTimestampChecked()
+        assertCalls("layer true")
+    }
+
+    @Test
+    fun okIsEnabledOnlyWhileARowIsChecked() {
+        dialogs.openTimestamp()
+        dialogs.toggleTimestamp(3)
+        assertTimestampChecked(3)
+        dialogs.toggleTimestamp(6)
+        dialogs.toggleTimestamp(3)
+        assertTimestampChecked(6)
+        dialogs.toggleTimestamp(6)
+        assertTimestampChecked()
     }
 
     @Test
@@ -321,7 +335,8 @@ class MainScreenDialogsTest {
         dialogs.toggleTimestamp(7)
         assertTimestampChecked()
         dialogs.acceptTimestamp()
-        assertCalls("layer true", "layer false")
+        assertShown(listOf(MainDialog.TIMESTAMP))
+        assertCalls("layer true")
     }
 
     @Test
@@ -338,7 +353,7 @@ class MainScreenDialogsTest {
 
     private fun assertTimestampChecked(vararg rows: Int) {
         val timestamp = dialogs.shown.last() as MainScreenDialog.Timestamp
-        assertEquals(List(7) { it in rows }, timestamp.checked)
+        assertEquals(List(7) { it in rows } to rows.isNotEmpty(), timestamp.checked to timestamp.accepted)
     }
 
     private fun assertPosition(slots: List<Int>, fromMainWindow: Boolean, mark: Int, accepted: Boolean) {

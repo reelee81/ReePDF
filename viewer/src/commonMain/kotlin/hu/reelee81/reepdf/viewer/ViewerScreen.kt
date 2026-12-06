@@ -34,7 +34,6 @@ import hu.reelee81.reepdf.viewer.resources.edit_question
 import hu.reelee81.reepdf.viewer.resources.edit_signature_1_delete_question
 import hu.reelee81.reepdf.viewer.resources.edit_signature_2_delete_question
 import hu.reelee81.reepdf.viewer.resources.no_pdf_edits_to_save
-import hu.reelee81.reepdf.viewer.resources.ok_text
 import hu.reelee81.reepdf.viewer.resources.pdf_edits_erase_failed
 import hu.reelee81.reepdf.viewer.resources.pdf_edits_restore_incomplete
 import hu.reelee81.reepdf.viewer.resources.pdf_edits_save_failed
@@ -45,6 +44,7 @@ import hu.reelee81.reepdf.viewer.resources.pdf_wait_reading_pages
 import hu.reelee81.reepdf.viewer.resources.selection_too_large
 import hu.reelee81.reepdf.viewer.resources.signature_store_failed
 import hu.reelee81.reepdf.viewer.resources.viewer_search
+import hu.reelee81.reepdf.viewer.resources.yes_text
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -60,7 +60,7 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
     val tooLarge = stringResource(Res.string.selection_too_large)
     var copying by remember { mutableStateOf(false) }
     val editBarScroll = remember(state.editor.isActive) { ScrollState(0) }
-    ViewerTooltipHost(colors, fontFamily) {
+    ViewerTooltipHost(colors, fontFamily, SCREEN_SIDE) {
         Box(Modifier.fillMaxSize().background(colors.pdfViewerSbBgColor.default)) {
             Column(Modifier.fillMaxSize().then(if (waiting) Modifier.clearAndSetSemantics {} else Modifier)) {
                 if (state.editor.isActive) {
@@ -168,8 +168,7 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                         state.editor.question = null
                         state.editor.eraseAll()
                     },
-                    firstButton = Res.string.cancel_text,
-                    secondButton = Res.string.ok_text
+                    secondButton = Res.string.yes_text
                 )
                 null -> Unit
             }
@@ -187,8 +186,7 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                     onDismiss = state.editor.signatures::dismissDelete,
                     onDiscard = state.editor.signatures::dismissDelete,
                     onSave = state.editor.signatures::confirmDelete,
-                    firstButton = Res.string.cancel_text,
-                    secondButton = Res.string.ok_text
+                    secondButton = Res.string.yes_text
                 )
             }
             if (waiting) {
@@ -205,13 +203,16 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                                 else -> Res.string.pdf_wait_reading_pages
                             }
                         ),
-                        buttonLabel = stringResource(if (leaves) Res.string.back_to_main_screen else Res.string.cancel_text),
+                        button = ViewerDialogButton(
+                            if (leaves) ViewerIcons.popupBack else ViewerIcons.popupCancel,
+                            stringResource(if (leaves) Res.string.back_to_main_screen else Res.string.cancel_text),
+                            if (saving) state::cancelSave else actions::onCancelWait
+                        ),
                         colors = colors,
                         viewerColors = viewerColors,
                         overlayColor = palette.dialogOverlayBackgroundColor,
                         fontFamily = fontFamily,
-                        mainPanelWidth = mainPanelWidth,
-                        onCancel = if (saving) state::cancelSave else actions::onCancelWait
+                        mainPanelWidth = mainPanelWidth
                     )
                 }
             }

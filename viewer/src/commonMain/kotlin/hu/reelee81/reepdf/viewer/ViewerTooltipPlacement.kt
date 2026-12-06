@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 object ViewerTooltipPlacement {
@@ -13,6 +14,17 @@ object ViewerTooltipPlacement {
         val above = anchor.top - gap - bubble.height
         val y = if (above >= area.top) above else anchor.bottom + gap
         return IntOffset(x, y)
+    }
+
+    fun area(width: Int, height: Int, side: Int, edge: Int, column: IntRect?): IntRect {
+        val screen = IntRect(side, edge, width - side, height - edge)
+        return column?.let { inColumn(screen, it.left, it.right) } ?: screen
+    }
+
+    fun inColumn(screen: IntRect, left: Int, right: Int): IntRect {
+        val columnLeft = max(screen.left, left)
+        val columnRight = min(screen.right, right)
+        return if (columnRight > columnLeft) IntRect(columnLeft, screen.top, columnRight, screen.bottom) else screen
     }
 
     internal fun anchor(origin: Offset, size: IntSize, center: Float?, band: Float?): IntRect {
