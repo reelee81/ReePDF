@@ -60,6 +60,7 @@ import androidx.appcompat.widget.ActionMenuView
 import androidx.appcompat.widget.AppCompatCheckBox
 import androidx.appcompat.widget.AppCompatImageButton
 import androidx.appcompat.widget.TooltipCompat
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -112,6 +113,7 @@ import hu.reelee81.reepdf.core.MainProgressText
 import hu.reelee81.reepdf.core.MainScreenSaved
 import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.MainValues
+import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.OutputFileName
 import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PageArraysFile
@@ -150,6 +152,7 @@ import hu.reelee81.reepdf.viewer.MainDialogShell
 import hu.reelee81.reepdf.viewer.MainImageSize
 import hu.reelee81.reepdf.viewer.MainImportWarning
 import hu.reelee81.reepdf.viewer.MainListCells
+import hu.reelee81.reepdf.viewer.MainListShell
 import hu.reelee81.reepdf.viewer.MainListSpot
 import hu.reelee81.reepdf.viewer.MainOperationShell
 import hu.reelee81.reepdf.viewer.MainPlacerRequest
@@ -289,7 +292,6 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var isFoldableDevice: Boolean = false
     @Volatile private var deferOrientationUnlockUntilThumbnailsReady: Boolean = false
     @Volatile private var deferredOrientationUnlockRequested: Boolean = false
-    @Volatile private var reloadThumbnailsGeneration: Long = 0L
 
     private val progressTracker = ProgressTracker(SystemClock::uptimeMillis)
     private val progressTicker = object : Runnable {
@@ -415,11 +417,6 @@ class MainActivity : AppCompatActivity() {
 
         override fun text(text: MainProgressText): String = getString(progressText(text))
 
-        override fun listSpot(): MainListSpot {
-            val (first, offset) = thumbnailListSpot()
-            return MainListSpot(first.takeIf { it != RecyclerView.NO_POSITION }, offset)
-        }
-
         override fun launchChange(start: MainStart): Long? = startLayoutChange(start)
 
         override fun changeOf(result: PdfOperationResult?): MainApplied? =
@@ -458,32 +455,32 @@ class MainActivity : AppCompatActivity() {
 
         override fun unlockOrientation() = unlockScreenOrientation()
 
-        override fun pausePrefetch() {
-            if (::adapter.isInitialized) runCatching { adapter.pausePrefetchAndCancel() }
+        override fun holdUnlock(): Boolean {
+            val holds = orientationLockPrevRequested != null
+            if (holds) {
+                deferOrientationUnlockUntilThumbnailsReady = true
+                deferredOrientationUnlockRequested = false
+            }
+            return holds
         }
 
-        override fun resumePrefetch() {
-            if (::adapter.isInitialized) runCatching { adapter.resumePrefetch() }
+        override fun endUnlockHold() {
+            deferOrientationUnlockUntilThumbnailsReady = false
         }
 
-        override fun reload(reload: MainReload, heading: MainListSpot, onStarted: (() -> Unit)?) = reloadThumbnailsFromNup(
-            heading = heading,
-            onStarted = onStarted,
-            pageSizes = reload.pageSizes,
-            thumbnailsFrom = reload.thumbnailsFrom
-        )
-
-        override fun dropReloads() {
-            reloadThumbnailsGeneration++
+        override fun unlockIfAsked() {
+            if (!deferredOrientationUnlockRequested) return
+            deferredOrientationUnlockRequested = false
+            unlockScreenOrientation()
         }
 
-        override fun clearThumbnails() = this@MainActivity.clearThumbnails()
+        override suspend fun readCells(reload: MainReload, per: Int, layout: NupConfig): MainListCells =
+            readListCells(per, layout, reload.pageSizes)
 
-        override fun removed(slots: List<Int>) {
-            for (i in slots) adapter.notifyItemRemoved(i)
+        override fun dropCancelCopies() {
+            val app = applicationContext
+            PdfOperations.cleaner.delete({ app.cacheDir }, listOf(SOURCE_TEMP_COPY_NAME, NUP_TEMP_COPY_NAME, PageArraysFile.COPY_NAME))
         }
-
-        override fun resetThumbnails(reason: String) = resetThumbDocKey(reason)
 
         override fun refreshChecks() = showFieldChecks()
 
@@ -506,12 +503,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun deliver(kind: PdfOperationKind?, result: PdfOperationResult?) = deliverOutput(kind, result)
-
-        override fun handoverFinished() {
-            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && ::adapter.isInitialized) {
-                adapter.stopRendering()
-            }
-        }
 
         override fun maybeRecreate() = maybeRunDeferredUiModeRecreate()
     }
@@ -673,9 +664,89 @@ class MainActivity : AppCompatActivity() {
         override fun sign(request: MainSignRequest) = signSelectedPagesOnSourceTemp(request)
     }
 
+    private val screenList: MainListShell = object : MainListShell {
+        override val now: Long
+            get() = System.currentTimeMillis()
+
+        override fun spot(): MainListSpot {
+            val (first, offset) = thumbnailListSpot()
+            return MainListSpot(first.takeIf { it != RecyclerView.NO_POSITION }, offset)
+        }
+
+        override fun visible(): IntRange? {
+            val lm = binding.rvThumbnails.layoutManager as? LinearLayoutManager ?: return null
+            val first = lm.findFirstVisibleItemPosition()
+            val last = lm.findLastVisibleItemPosition()
+            if (first == RecyclerView.NO_POSITION || last == RecyclerView.NO_POSITION || last < first) return null
+            return first..last
+        }
+
+        override fun removedAll(count: Int) = adapter.notifyItemRangeRemoved(0, count)
+
+        override fun inserted(count: Int) = adapter.notifyItemRangeInserted(0, count)
+
+        override fun removed(slots: List<Int>) {
+            for (i in slots) adapter.notifyItemRemoved(i)
+        }
+
+        override fun changed(slots: IntRange) = adapter.notifyItemRangeChanged(slots.first, slots.last - slots.first + 1, "force")
+
+        override fun scrollTo(first: Int, offset: Int) {
+            (binding.rvThumbnails.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(first, offset)
+        }
+
+        override fun later(block: () -> Unit) {
+            binding.rvThumbnails.post(block)
+        }
+
+        override fun after(delayMs: Long, block: () -> Unit): () -> Unit {
+            val list = binding.rvThumbnails
+            val action = Runnable(block)
+            list.postDelayed(action, delayMs)
+            return { list.removeCallbacks(action) }
+        }
+
+        override fun watchLayout(laidOut: () -> Boolean): (() -> Unit)? {
+            val list = binding.rvThumbnails
+            val listener = object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    if (laidOut()) stopWatching(list, this)
+                    return true
+                }
+            }
+            try {
+                list.viewTreeObserver.addOnPreDrawListener(listener)
+            } catch (_: Exception) {
+                return null
+            }
+            return { stopWatching(list, listener) }
+        }
+
+        override fun redraw() = binding.rvThumbnails.invalidate()
+
+        override fun arrived(key: String, image: ImageBitmap) {
+            if (::adapter.isInitialized) adapter.arrived(key, image)
+        }
+
+        override fun thumbnailsReset() {
+            if (::adapter.isInitialized) adapter.forgetWaiters()
+        }
+
+        private fun stopWatching(list: View, listener: ViewTreeObserver.OnPreDrawListener) {
+            try {
+                if (list.viewTreeObserver.isAlive) list.viewTreeObserver.removeOnPreDrawListener(listener)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private val thumbnailRenderer = AndroidThumbnails({ nupTempFile().absolutePath }, { resources.displayMetrics.density }) { key, image ->
+        screen.thumbnails.finished(key, image)
+    }
+
     internal val screen: MainScreenState = MainScreenState(
         lifecycleScope, screenSettings, screenProfiles, screenShell, screenRunner, screenWork, screenStartup, PdfOperations.stateBackup, screenDialogs,
-        screenSignatures, BuildConfig.VERSION_NAME
+        screenSignatures, screenList, thumbnailRenderer, BuildConfig.VERSION_NAME
     )
 
     internal var dialogLayer: View? = null
@@ -1004,7 +1075,7 @@ class MainActivity : AppCompatActivity() {
         rvThumbnails.layoutManager = GridLayoutManager(this, 2)
         adapter = ThumbnailAdapter(
             screen.list,
-            nupTempFile().absolutePath,
+            screen.thumbnails,
             deleteListener = { pos -> screen.operations.delete(pos) },
             rotateLeftListener = { pos -> screen.operations.rotate(pos) },
             positionListener = { pos -> screen.dialogs.openPosition(listOf(pos), fromMainWindow = false) },
@@ -1020,30 +1091,10 @@ class MainActivity : AppCompatActivity() {
         )
         rvThumbnails.adapter = adapter
 
-        rvThumbnails.post {
-            val lm = rvThumbnails.layoutManager as? GridLayoutManager ?: return@post
-
-            val first = lm.findFirstVisibleItemPosition().takeIf { it != RecyclerView.NO_POSITION } ?: 0
-            val last  = lm.findLastVisibleItemPosition().takeIf  { it != RecyclerView.NO_POSITION } ?: 0
-
-            val start = (first - 4).coerceAtLeast(0)
-            val end   = (last + 4).coerceAtMost(adapter.itemCount - 1)
-            val r = start..end
-
-            adapter.prefetchAroundVisible(this@MainActivity, r)
-        }
+        rvThumbnails.post { screen.thumbnails.requestFirst() }
 
         rvThumbnails.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                val lm = rv.layoutManager as? GridLayoutManager ?: return
-                val first = lm.findFirstVisibleItemPosition()
-                val last = lm.findLastVisibleItemPosition()
-                if (first != RecyclerView.NO_POSITION && last != RecyclerView.NO_POSITION) {
-                    val start = (first - 4).coerceAtLeast(0)
-                    val end   = (last + 4).coerceAtMost(adapter.itemCount - 1)
-                    adapter.prefetchAroundVisible(this@MainActivity, start..end)
-                }
-            }
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) = screen.thumbnails.requestShown()
         })
 
         binding.rvThumbnails.setHasFixedSize(true)
@@ -1096,15 +1147,9 @@ class MainActivity : AppCompatActivity() {
                 userDragActive = (actionState == ItemTouchHelper.ACTION_STATE_DRAG)
 
                 if (userDragActive) {
-                    val job = lifecycleScope.launch {
-                        backupSelectionState()
-                    }
-                    activeJobs.add(job)
-                    job.invokeOnCompletion { activeJobs.remove(job) }
+                    screen.operations.dragStarted()
 
                     try { fastScroller?.setTemporarilyDisabled(true) } catch (_: Exception) {}
-
-                    screen.list.dragStarted()
                 }
 
                 try {
@@ -2065,7 +2110,6 @@ class MainActivity : AppCompatActivity() {
         }.onFailure {
         }
 
-        (findViewById<RecyclerView>(R.id.rv_thumbnails).adapter as? ThumbnailAdapter)?.close()
         screen.destroyed(finishing = isFinishing && !isChangingConfigurations, newest = session == sessions.get())
         super.onDestroy()
     }
@@ -2190,26 +2234,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun resetThumbDocKey(reason: String) {
-        (findViewById<RecyclerView>(R.id.rv_thumbnails).adapter as? ThumbnailAdapter)
-            ?.resetForNewDocument("$reason|${System.nanoTime()}")
-    }
-
     private fun hideUpdatePanel() {
         PdfProcessingForegroundService.stop(this)
         binding.root.removeCallbacks(progressTicker)
-    }
-
-    private suspend fun backupSelectionState() {
-        val selected: List<Int>
-        val spot: Pair<Int, Int>
-
-        withContext(Dispatchers.Main.immediate) {
-            selected = screen.list.selectedSlots()
-            spot = thumbnailListSpot()
-        }
-
-        PdfOperations.stateBackup.saveSelection(selected, spot.first.takeIf { it != RecyclerView.NO_POSITION }, spot.second)
     }
 
     private fun progressStage(remaining: Long): PdfProgress = progressTracker.stage(remaining)
@@ -2377,7 +2404,6 @@ class MainActivity : AppCompatActivity() {
         screen.operations.start(PdfOperationKind.IMPORT, MainStarter.INCOMING) { start ->
             val operation = PdfImportOperation(
                 files = operationFiles(),
-                saveSelection = start::saveSelection,
                 input = PdfImportOperation.Input(
                     sources = sources,
                     oldPerGroup = start.per,
@@ -2634,345 +2660,49 @@ class MainActivity : AppCompatActivity() {
 
     private fun writerProps(): WriterProperties = PdfIo.writerProperties()
 
-    private fun clearThumbnails() {
-        val oldCount = screen.list.count
-        screen.list.clear()
-        if (oldCount > 0) adapter.notifyItemRangeRemoved(0, oldCount)
-    }
-
-    private fun reloadThumbnailsFromNup(
-        heading: MainListSpot,
-        onStarted: (() -> Unit)?,
-        pageSizes: PageSizes?,
-        thumbnailsFrom: Int?
-    ) {
-        val myGen = ++reloadThumbnailsGeneration
-        screen.operations.reloadStarted(thumbnailsFrom)
-
-        val shouldDeferUnlock = (orientationLockPrevRequested != null)
-        if (shouldDeferUnlock) {
-            deferOrientationUnlockUntilThumbnailsReady = true
-            deferredOrientationUnlockRequested = false
-        }
-
-        clearThumbnails()
-        screen.list.reloadStarted()
-        val per = screen.list.per
-        val cfg = screen.list.mapping
-
-        var releasedUiOnce = false
-        var preDrawListener: ViewTreeObserver.OnPreDrawListener? = null
-        var timeoutRunnable: Runnable? = null
-        var watchdogRunnable: Runnable? = null
-        var waitRange: IntRange? = null
-        val pendingKeys = LinkedHashSet<String>()
-        var thumbnailsWaited = 0
-        var thumbnailsStart = thumbnailsFrom
-
-        fun countFinishedThumbnails() {
-            val from = thumbnailsStart ?: return
-            if (thumbnailsWaited == 0 || myGen != reloadThumbnailsGeneration) return
-            screen.operations.thumbnailsCounted(ProgressMath.thumbnailPercent(from, thumbnailsWaited, thumbnailsWaited - pendingKeys.size))
-        }
-
-        fun cleanupWaitersIfOwner() {
+    private suspend fun readListCells(per: Int, cfg: NupConfig, pageSizes: PageSizes?): MainListCells =
+        withContext(Dispatchers.IO) {
             try {
-                preDrawListener?.let { l ->
-                    if (binding.rvThumbnails.viewTreeObserver.isAlive) {
-                        binding.rvThumbnails.viewTreeObserver.removeOnPreDrawListener(l)
+                val nup = nupTempFile()
+                if (!nup.exists() || !PdfSourceParts.exists(sourceDir())) return@withContext MainListCells.EMPTY
+
+                val source = readableSource()
+                val totalSrcPages = source.total
+                if (totalSrcPages <= 0) return@withContext MainListCells.EMPTY
+
+                val nupPages = MainPages.groupCount(totalSrcPages, per)
+                val (fallbackW, fallbackH) = PdfPageSizes.fallback(cfg)
+
+                val skipReadingAnyPdfSize = !PdfPageSizes.isNeeded(cfg)
+
+                if (skipReadingAnyPdfSize) {
+                    MainListCells(nupPages, null, null, fallbackW, fallbackH)
+                } else {
+                    val sizes = pageSizes?.takeIf { it.widths.size == totalSrcPages }
+                        ?: PdfPageSizes.read(
+                            source,
+                            totalSrcPages,
+                            PageBatch.PAGES,
+                            fallbackW,
+                            fallbackH,
+                            progressStage(totalSrcPages.toLong())
+                        )
+
+                    val widths = FloatArray(nupPages)
+                    val heights = FloatArray(nupPages)
+                    for (g in 0 until nupPages) {
+                        val (wPtsForLabel, hPtsForLabel) = MainPages.cellSize(g, per, totalSrcPages, sizes, fallbackW, fallbackH)
+                        widths[g] = wPtsForLabel
+                        heights[g] = hPtsForLabel
                     }
+                    MainListCells(nupPages, widths, heights, fallbackW, fallbackH)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
-            }
-            preDrawListener = null
-
-            timeoutRunnable?.let { r ->
-                binding.rvThumbnails.removeCallbacks(r)
-            }
-            timeoutRunnable = null
-
-            watchdogRunnable?.let { r ->
-                binding.rvThumbnails.removeCallbacks(r)
-            }
-            watchdogRunnable = null
-
-            if (myGen == reloadThumbnailsGeneration) {
-                runCatching { adapter.setOnThumbnailFinishedListener(null) }
-            }
-
-            pendingKeys.clear()
-        }
-
-        fun releaseDeferredUnlockAndInvokeOnStarted() {
-            if (releasedUiOnce) return
-
-            if (myGen != reloadThumbnailsGeneration) {
-                releasedUiOnce = true
-                cleanupWaitersIfOwner()
-                return
-            }
-
-            releasedUiOnce = true
-            cleanupWaitersIfOwner()
-            screen.operations.reloadReleased(thumbnailsFrom)
-
-            if (shouldDeferUnlock) {
-                deferOrientationUnlockUntilThumbnailsReady = false
-            }
-
-            onStarted?.invoke()
-
-            screen.operations.disableCancel()
-
-            runCatching {
-                PdfOperations.stateBackup.clear()
-            }
-
-            binding.root.post {
-                if (screen.operations.operationShown) return@post
-                if (screen.operations.cancelRestoring) return@post
-
-                val app = applicationContext
-                PdfOperations.cleaner.delete({ app.cacheDir }, listOf(SOURCE_TEMP_COPY_NAME, NUP_TEMP_COPY_NAME, PageArraysFile.COPY_NAME))
-            }
-
-            if (shouldDeferUnlock && deferredOrientationUnlockRequested) {
-                deferredOrientationUnlockRequested = false
-                unlockScreenOrientation()
-            }
-
-            binding.rvThumbnails.post {
-                if (isFinishing || isDestroyed) return@post
-                maybeRunDeferredUiModeRecreate()
+                MainListCells.EMPTY
             }
         }
-
-        val job = lifecycleScope.launch {
-            val cells = withContext(Dispatchers.IO) {
-                try {
-                    val nup = nupTempFile()
-                    if (!nup.exists() || !PdfSourceParts.exists(sourceDir())) return@withContext MainListCells.EMPTY
-
-                    val source = readableSource()
-                    val totalSrcPages = source.total
-                    if (totalSrcPages <= 0) return@withContext MainListCells.EMPTY
-
-                    val nupPages = MainPages.groupCount(totalSrcPages, per)
-                    val (fallbackW, fallbackH) = PdfPageSizes.fallback(cfg)
-
-                    val skipReadingAnyPdfSize = !PdfPageSizes.isNeeded(cfg)
-
-                    if (skipReadingAnyPdfSize) {
-                        MainListCells(nupPages, null, null, fallbackW, fallbackH)
-                    } else {
-                        val sizes = pageSizes?.takeIf { it.widths.size == totalSrcPages }
-                            ?: PdfPageSizes.read(
-                                source,
-                                totalSrcPages,
-                                PageBatch.PAGES,
-                                fallbackW,
-                                fallbackH,
-                                progressStage(totalSrcPages.toLong())
-                            )
-
-                        val widths = FloatArray(nupPages)
-                        val heights = FloatArray(nupPages)
-                        for (g in 0 until nupPages) {
-                            val (wPtsForLabel, hPtsForLabel) = MainPages.cellSize(g, per, totalSrcPages, sizes, fallbackW, fallbackH)
-                            widths[g] = wPtsForLabel
-                            heights[g] = hPtsForLabel
-                        }
-                        MainListCells(nupPages, widths, heights, fallbackW, fallbackH)
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    MainListCells.EMPTY
-                }
-            }
-
-            if (!screen.list.loadedWithArrays(cells) { myGen == reloadThumbnailsGeneration }) {
-                releaseDeferredUnlockAndInvokeOnStarted()
-                return@launch
-            }
-
-            if (cells.groups == 0) {
-                screen.list.reached(heading)
-                updateButtonsState()
-
-                releaseDeferredUnlockAndInvokeOnStarted()
-                return@launch
-            }
-
-            adapter.notifyItemRangeInserted(0, cells.groups)
-
-            binding.rvThumbnails.post {
-                val lm2 = binding.rvThumbnails.layoutManager as? LinearLayoutManager
-
-                heading.first?.let { lm2?.scrollToPositionWithOffset(it, heading.offset) }
-
-                heading.selected?.let { set ->
-                    for (i in screen.list.restoreSelection(set)) adapter.notifyItemChanged(i, "force")
-                    updateButtonsState()
-                }
-                screen.list.reached(heading)
-
-                timeoutRunnable = Runnable {
-                    if (isFinishing || isDestroyed) return@Runnable
-
-                    if (!releasedUiOnce && myGen == reloadThumbnailsGeneration) {
-                        releaseDeferredUnlockAndInvokeOnStarted()
-                    }
-                }
-                binding.rvThumbnails.postDelayed(timeoutRunnable!!, 10 * 60 * 1000L)
-
-                val stallReleaseMs = 15_000L
-                val watchdogIntervalMs = 500L
-                var lastPendingCount = Int.MAX_VALUE
-                var lastProgressAt = System.currentTimeMillis()
-                watchdogRunnable = object : Runnable {
-                    override fun run() {
-                        if (isFinishing || isDestroyed || releasedUiOnce) return
-                        if (myGen != reloadThumbnailsGeneration) {
-                            releaseDeferredUnlockAndInvokeOnStarted()
-                            return
-                        }
-                        val now = System.currentTimeMillis()
-                        val range = waitRange
-                        if (range == null) {
-                            binding.rvThumbnails.invalidate()
-                        } else {
-                            val it = pendingKeys.iterator()
-                            while (it.hasNext()) {
-                                if (adapter.isThumbnailCachedByKey(it.next())) it.remove()
-                            }
-                            countFinishedThumbnails()
-                            if (pendingKeys.isEmpty()) {
-                                releaseDeferredUnlockAndInvokeOnStarted()
-                                return
-                            }
-                            if (pendingKeys.size < lastPendingCount) {
-                                lastPendingCount = pendingKeys.size
-                                lastProgressAt = now
-                            }
-                            adapter.prefetchAroundVisible(this@MainActivity, range)
-                        }
-                        if (now - lastProgressAt >= stallReleaseMs) {
-                            releaseDeferredUnlockAndInvokeOnStarted()
-                            return
-                        }
-                        binding.rvThumbnails.postDelayed(this, watchdogIntervalMs)
-                    }
-                }
-                binding.rvThumbnails.postDelayed(watchdogRunnable!!, watchdogIntervalMs)
-
-                preDrawListener = object : ViewTreeObserver.OnPreDrawListener {
-                    override fun onPreDraw(): Boolean {
-                        if (releasedUiOnce) return true
-                        if (myGen != reloadThumbnailsGeneration) {
-                            releaseDeferredUnlockAndInvokeOnStarted()
-                            return true
-                        }
-
-                        val f = lm2?.findFirstVisibleItemPosition() ?: RecyclerView.NO_POSITION
-                        val l = lm2?.findLastVisibleItemPosition() ?: RecyclerView.NO_POSITION
-                        if (f == RecyclerView.NO_POSITION || l == RecyclerView.NO_POSITION || l < f) {
-                            return true
-                        }
-
-                        try {
-                            if (binding.rvThumbnails.viewTreeObserver.isAlive) {
-                                binding.rvThumbnails.viewTreeObserver.removeOnPreDrawListener(this)
-                            }
-                        } catch (_: Exception) {
-                        }
-                        preDrawListener = null
-
-                        adapter.notifyItemRangeChanged(f, l - f + 1, "force")
-
-                        val start = (f - 4).coerceAtLeast(0)
-                        val end = (l + 4).coerceAtMost(adapter.itemCount - 1)
-                        if (start > end) {
-                            releaseDeferredUnlockAndInvokeOnStarted()
-                            return true
-                        }
-
-                        val rangeToWait = start..end
-                        waitRange = rangeToWait
-                        adapter.prefetchAroundVisible(this@MainActivity, rangeToWait)
-
-                        pendingKeys.clear()
-                        for (i in rangeToWait) {
-                            adapter.getCacheKeyForPosition(i)?.let { pendingKeys.add(it) }
-                        }
-
-                        run {
-                            val it = pendingKeys.iterator()
-                            while (it.hasNext()) {
-                                val k = it.next()
-                                if (adapter.isThumbnailCachedByKey(k)) it.remove()
-                            }
-                        }
-
-                        if (pendingKeys.isEmpty()) {
-                            releaseDeferredUnlockAndInvokeOnStarted()
-                            return true
-                        }
-                        thumbnailsWaited = pendingKeys.size
-                        thumbnailsStart = thumbnailsFrom?.let { ProgressMath.thumbnailPhaseStart(it, screen.operations.percentShown) }
-                        countFinishedThumbnails()
-
-                        adapter.setOnThumbnailFinishedListener { key ->
-                            if (releasedUiOnce) return@setOnThumbnailFinishedListener
-                            if (myGen != reloadThumbnailsGeneration) return@setOnThumbnailFinishedListener
-
-                            if (pendingKeys.remove(key)) {
-                                countFinishedThumbnails()
-                                if (pendingKeys.isEmpty()) {
-                                    binding.rvThumbnails.post {
-                                        releaseDeferredUnlockAndInvokeOnStarted()
-                                    }
-                                }
-                            }
-                        }
-
-                        run {
-                            val it = pendingKeys.iterator()
-                            while (it.hasNext()) {
-                                val k = it.next()
-                                if (adapter.isThumbnailCachedByKey(k)) it.remove()
-                            }
-                        }
-                        countFinishedThumbnails()
-                        if (pendingKeys.isEmpty()) {
-                            releaseDeferredUnlockAndInvokeOnStarted()
-                        }
-
-                        return true
-                    }
-                }
-
-                try {
-                    binding.rvThumbnails.viewTreeObserver.addOnPreDrawListener(preDrawListener)
-                } catch (_: Exception) {
-                    releaseDeferredUnlockAndInvokeOnStarted()
-                }
-            }
-
-            updateButtonsState()
-        }
-
-        activeJobs.add(job)
-        job.invokeOnCompletion { cause ->
-            activeJobs.remove(job)
-
-            if (cause != null) {
-                binding.rvThumbnails.post {
-                    releaseDeferredUnlockAndInvokeOnStarted()
-                }
-            }
-        }
-    }
 
     private val positionIcons = intArrayOf(
         R.drawable.ic_position_00_24,
@@ -3028,7 +2758,6 @@ class MainActivity : AppCompatActivity() {
 
         val operation = PdfLayoutChangeOperation(
             files = operationFiles(),
-            saveSelection = start::saveSelection,
             input = PdfLayoutChangeOperation.Input(
                 change = change,
                 perGroup = start.per,
@@ -3198,10 +2927,7 @@ class MainActivity : AppCompatActivity() {
         serviceScreen.show()
         PdfOperations.runner(this).screenStarted()
 
-        if (::adapter.isInitialized) {
-            adapter.resumeRendering()
-            prefetchVisibleThumbnails()
-        }
+        screen.started()
 
         lastConfigSnapshotForDiff = Configuration(resources.configuration)
 
@@ -3309,21 +3035,11 @@ class MainActivity : AppCompatActivity() {
         PdfOperations.runner(this).screenStopped()
         serviceScreen.hide()
 
-        if (!screen.operations.handedOver && ::adapter.isInitialized) adapter.stopRendering()
+        screen.stopped()
 
         if (orientationLockPrevRequested != null && !isChangingConfigurations) requestedOrientation = orientationLockFixed
 
         super.onStop()
-    }
-
-    private fun prefetchVisibleThumbnails() {
-        val lm = binding.rvThumbnails.layoutManager as? GridLayoutManager ?: return
-        val first = lm.findFirstVisibleItemPosition()
-        val last = lm.findLastVisibleItemPosition()
-        if (first == RecyclerView.NO_POSITION || last == RecyclerView.NO_POSITION) return
-        val start = (first - 4).coerceAtLeast(0)
-        val end = (last + 4).coerceAtMost(adapter.itemCount - 1)
-        adapter.prefetchAroundVisible(this, start..end)
     }
 
     private fun cleanupCacheExceptTemps() {
@@ -3337,7 +3053,6 @@ class MainActivity : AppCompatActivity() {
         screen.operations.start(PdfOperationKind.VIEWER_EDIT, MainStarter.RESULT) { start ->
             val operation = PdfViewerEditOperation(
                 files = operationFiles(),
-                saveSelection = start::saveSelection,
                 input = PdfViewerEditOperation.Input(
                     config = start.layout,
                     builtConfig = start.built,
@@ -3377,7 +3092,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openNupPdf(initialPageIndex: Int) {
         screen.operations.start(PdfOperationKind.OPEN, MainStarter.USER) { start ->
-            val operation = outputOperation(start, password = null, packed = false, direct = true)
+            val operation = outputOperation(password = null, packed = false, direct = true)
             runOperation(
                 start,
                 onCancelled = operation::discard,
@@ -3405,14 +3120,13 @@ class MainActivity : AppCompatActivity() {
 
     private class OpenResult(val file: File, val pageIndex: Int, val name: String) : PdfOperationResult
 
-    private fun outputOperation(start: MainStart, password: ByteArray?, packed: Boolean, direct: Boolean = false): PdfOutputOperation =
+    private fun outputOperation(password: ByteArray?, packed: Boolean, direct: Boolean = false): PdfOutputOperation =
         PdfOutputOperation(
             files = PdfOutputOperation.Files(
                 cacheRoot,
                 nupTempFile(),
                 setOf(NUP_TEMP_NAME, SOURCE_TEMP_NAME, SOURCE_TEMP_COPY_NAME, NUP_TEMP_COPY_NAME)
             ),
-            saveSelection = start::saveSelection,
             input = PdfOutputOperation.Input(
                 baseName = buildOutputFileName().ifBlank { OutputFileName.defaultDate() },
                 password = password,
@@ -3431,7 +3145,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startOutput(kind: PdfOperationKind, password: ByteArray?) {
         screen.operations.start(kind, MainStarter.USER) { start ->
-            val operation = outputOperation(start, password, packed = kind == PdfOperationKind.SAVE_EXPORT || kind == PdfOperationKind.SEND)
+            val operation = outputOperation(password, packed = kind == PdfOperationKind.SAVE_EXPORT || kind == PdfOperationKind.SEND)
             runOperation(start, onCancelled = operation::discard, work = operation::execute)
         }
     }
@@ -3522,7 +3236,6 @@ class MainActivity : AppCompatActivity() {
             runOperation(start, onCancelled = discardTarget) {
                 withContext(Dispatchers.IO) {
                     try {
-                        start.saveSelection()
                         if (source == null || !source.exists()) throw IllegalStateException(notFound)
 
                         resolver.openOutputStream(uri)?.use { out ->
@@ -3621,7 +3334,6 @@ class MainActivity : AppCompatActivity() {
         screen.operations.sign(request.starter) { start ->
             val operation = PdfSignOperation(
                 files = operationFiles(),
-                saveSelection = start::saveSelection,
                 input = PdfSignOperation.Input(
                     signature = SignedPageRenderer.Signature(
                         file = File(request.path),

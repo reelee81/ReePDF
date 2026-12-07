@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
 import hu.reelee81.reepdf.core.CropperStart
 import hu.reelee81.reepdf.core.MainListButtons
 import hu.reelee81.reepdf.core.MainPages
@@ -33,6 +34,23 @@ class MainListCells(
 }
 
 data class MainListCell(val group: Int, val label: String, val width: Float, val height: Float, val mark: Int, val cropped: Boolean)
+
+interface MainListShell {
+    val now: Long
+    fun spot(): MainListSpot
+    fun visible(): IntRange?
+    fun removedAll(count: Int)
+    fun inserted(count: Int)
+    fun removed(slots: List<Int>)
+    fun changed(slots: IntRange)
+    fun scrollTo(first: Int, offset: Int)
+    fun later(block: () -> Unit)
+    fun after(delayMs: Long, block: () -> Unit): () -> Unit
+    fun watchLayout(laidOut: () -> Boolean): (() -> Unit)?
+    fun redraw()
+    fun arrived(key: String, image: ImageBitmap)
+    fun thumbnailsReset()
+}
 
 class MainScreenList internal constructor(private val shell: MainScreenShell, private val shown: () -> NupConfig) {
     private var slots by mutableStateOf<IntArray?>(null)

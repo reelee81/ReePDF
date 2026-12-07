@@ -294,7 +294,6 @@ class PdfMarkSaveTest {
                     dir, File(dir, "source_temp"), nup(),
                     WorkFileBackup(dir, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf")
                 ),
-                saveSelection = {},
                 input = PdfViewerEditOperation.Input(
                     config = config, builtConfig = config, crops = emptyMap(),
                     rotation = IntArray(3), position = IntArray(3) { 5 }, defaultPosition = 5,

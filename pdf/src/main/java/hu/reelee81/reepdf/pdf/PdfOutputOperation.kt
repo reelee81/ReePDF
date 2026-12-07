@@ -18,7 +18,6 @@ import kotlinx.coroutines.withContext
 
 class PdfOutputOperation(
     private val files: Files,
-    private val saveSelection: () -> Unit,
     private val input: Input,
     private val progress: PdfLayoutChangeOperation.Progress
 ) {
@@ -51,8 +50,6 @@ class PdfOutputOperation(
             report = report,
             onCancel = tracker::cancel
         ) {
-            saveSelection()
-
             if (!files.nup.exists()) throw IllegalStateException(input.messages.layoutMissing)
 
             if (input.direct) return@run Result(files.nup, namedTarget().name)

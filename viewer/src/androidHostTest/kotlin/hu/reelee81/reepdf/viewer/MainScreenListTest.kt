@@ -314,6 +314,8 @@ class MainScreenListTest {
             MainOperationBackup(),
             FakeDialogShell(calls),
             FakeSignatureShell(calls),
+            FakeListShell(calls),
+            FakeRenderer(calls),
             "3.35"
         )
         assertFalse(state.isBusy)

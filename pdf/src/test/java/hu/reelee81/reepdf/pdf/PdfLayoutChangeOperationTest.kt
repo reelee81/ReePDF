@@ -29,7 +29,6 @@ class PdfLayoutChangeOperationTest {
     val temp = TemporaryFolder()
 
     private lateinit var dir: File
-    private val events = mutableListOf<String>()
     private val crop = PdfCropRect(0.1f, 0.1f, 0.9f, 0.9f)
     private val config = NupConfig(1, 2, 0, isLandscape = true, drawFrame = false, scaleIndividually = false, fitIndividually = false)
 
@@ -49,7 +48,6 @@ class PdfLayoutChangeOperationTest {
         assertEquals(crop, result.crops[2])
         assertEquals(config, result.config)
         assertEquals(listOf(1), result.selected)
-        assertEquals(listOf("selection saved"), events)
         assertEquals(3, pageCount(nup()))
         TestPdfs.assertWorkFile(nup())
         assertFalse(File(dir, "nup_temp.pdf.part").exists())
@@ -114,7 +112,6 @@ class PdfLayoutChangeOperationTest {
         assertArrayEquals(intArrayOf(9, 1, 5, 5, 5), result.position)
         assertEquals(crops, result.crops)
         assertEquals(3, pageCount(nup()))
-        assertEquals(listOf("selection saved"), events)
     }
 
     @Test
@@ -149,11 +146,10 @@ class PdfLayoutChangeOperationTest {
     }
 
     @Test
-    fun withoutSourcePagesOnlyTheSelectionIsSaved() {
+    fun withoutSourcePagesNothingIsWrittenOrBackedUp() {
         val result = runBlocking { operation().execute {} }
 
         assertNull(result)
-        assertEquals(listOf("selection saved"), events)
         assertFalse(nup().exists())
         assertFalse(File(dir, "source_temp_copy").exists())
         assertFalse(File(dir, "nup_temp_copy.pdf").exists())
@@ -230,7 +226,6 @@ class PdfLayoutChangeOperationTest {
         assertArrayEquals(intArrayOf(9, 5, 5, 5, 5), result.position)
         assertEquals(5, pageCount(nup()))
         assertNotNull(result.pageSizes)
-        assertEquals(listOf("selection saved"), events)
     }
 
     @Test
@@ -283,7 +278,6 @@ class PdfLayoutChangeOperationTest {
         assertEquals("old layout", nup().readText())
         assertFalse(File(dir, "source_temp_copy").exists())
         assertFalse(File(dir, "nup_temp_copy.pdf").exists())
-        assertEquals(listOf("selection saved"), events)
     }
 
     @Test
@@ -309,7 +303,6 @@ class PdfLayoutChangeOperationTest {
         assertFalse(result.cleared)
         assertEquals(2, pageCount(nup()))
         assertEquals(5, pageCount(File(dir, "source_temp_copy/0001.pdf")))
-        assertEquals(listOf("selection saved"), events)
     }
 
     @Test
@@ -342,7 +335,6 @@ class PdfLayoutChangeOperationTest {
         assertEquals("old layout", nup().readText())
         assertFalse(File(dir, "source_temp_copy").exists())
         assertFalse(File(dir, "nup_temp_copy.pdf").exists())
-        assertEquals(listOf("selection saved"), events)
     }
 
     @Test
@@ -569,7 +561,6 @@ class PdfLayoutChangeOperationTest {
             nup(),
             WorkFileBackup(dir, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf", PageArraysFile(dir))
         ),
-        saveSelection = { events += "selection saved" },
         input = PdfLayoutChangeOperation.Input(
             change = change,
             perGroup = 2,

@@ -29,7 +29,6 @@ class PdfViewerEditOperationTest {
     val temp = TemporaryFolder()
 
     private lateinit var dir: File
-    private val events = mutableListOf<String>()
     private val crop = PdfCropRect(0.1f, 0.1f, 0.9f, 0.9f)
     private val config = NupConfig(1, 2, 0, isLandscape = true, drawFrame = false, scaleIndividually = false, fitIndividually = false)
     private val built = NupConfig(1, 1, 0, isLandscape = false, drawFrame = false, scaleIndividually = false, fitIndividually = false)
@@ -64,7 +63,6 @@ class PdfViewerEditOperationTest {
         assertEquals(3, pageCount(File(dir, "nup_temp_copy.pdf")))
         assertFalse(File(dir, "nup_temp.pdf.edited").exists())
         assertFalse(edited.exists())
-        assertEquals(listOf("selection saved"), events)
     }
 
     @Test
@@ -260,7 +258,6 @@ class PdfViewerEditOperationTest {
             nup(),
             WorkFileBackup(dir, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf", PageArraysFile(dir))
         ),
-        saveSelection = { events += "selection saved" },
         input = PdfViewerEditOperation.Input(
             config = config,
             builtConfig = builtConfig,

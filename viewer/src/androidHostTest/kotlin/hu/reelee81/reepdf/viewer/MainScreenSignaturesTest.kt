@@ -38,7 +38,7 @@ class MainScreenSignaturesTest {
     private val files = FakeSignatureShell(calls)
     private val state = MainScreenState(
         scope, FakeSettings(store), FakeProfiles(), shell, runner, FakeWork(runner, calls), FakeStartup(calls), MainOperationBackup(),
-        FakeDialogShell(calls), files, "3.35"
+        FakeDialogShell(calls), files, FakeListShell(calls), FakeRenderer(calls), "3.35"
     )
     private val signatures = state.signatures
     private val dialogs = state.dialogs

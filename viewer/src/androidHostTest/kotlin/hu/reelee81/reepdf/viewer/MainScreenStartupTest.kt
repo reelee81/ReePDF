@@ -45,7 +45,12 @@ class MainScreenStartupTest {
     private val shell = FakeShell(calls)
     private val store = FakeStore()
     private val backup = MainOperationBackup()
-    private val state = MainScreenState(scope, FakeSettings(store), FakeProfiles(), shell, runner, work, startupShell, backup, FakeDialogShell(calls), signatureShell, "3.35")
+    private val listShell = FakeListShell(calls)
+    private val renderer = FakeRenderer(calls)
+    private val state = MainScreenState(
+        scope, FakeSettings(store), FakeProfiles(), shell, runner, work, startupShell, backup, FakeDialogShell(calls), signatureShell, listShell,
+        renderer, "3.35"
+    )
     private val startup = state.startup
     private val operations = state.operations
     private val list = state.list
@@ -70,7 +75,8 @@ class MainScreenStartupTest {
         assertReload(work.reloads.single(), first = null, offset = 0, restorePrevious = true, selected = null, thumbnailsFrom = 0)
         assertFalse(operations.blocked)
         work.releaseReload()
-        assertCalls("reload", "observe", "hideUpdate", "layer false", "unlock")
+        settle()
+        assertCalls("reload", "observe", "showButtons", "hideUpdate", "layer false", "unlock")
         assertTrue(startup.done)
     }
 
@@ -89,7 +95,7 @@ class MainScreenStartupTest {
         startupShell.arraysArrive(ARRAYS)
         settle()
         assertSame(ARRAYS, list.arrays)
-        assertEquals(listOf("observe", "hideUpdate", "layer false", "unlock"), calls.takeLast(4))
+        assertEquals(listOf("observe", "showButtons", "hideUpdate", "layer false", "unlock"), calls.takeLast(5))
         assertFalse(operations.blocked)
         assertTrue(startup.done)
     }
@@ -160,10 +166,11 @@ class MainScreenStartupTest {
         assertRecord(EMPTY_LIST, first = 12, offset = -240, selected = setOf(1, 3))
         startupShell.arraysArrive(ARRAYS)
         settle()
-        list.loaded(MainListCells(8, null, null, 595f, 842f))
+        work.releaseReload(MainListCells(8, null, null, 595f, 842f))
+        settle()
+        assertEquals(8, list.count)
         assertRecord(EMPTY_LIST, first = 12, offset = -240, selected = setOf(1, 3))
-        list.restoreSelection(setOf(1, 3))
-        list.reached(work.headings.single())
+        listShell.runLater()
         list.select(5, checked = true)
         assertRecord(MainScreenSaved.Spot(6, -2, 291), first = 6, offset = -2, selected = setOf(1, 3, 5))
     }
@@ -218,16 +225,32 @@ class MainScreenStartupTest {
         startupShell.arraysArrive(ARRAYS)
         settle()
         assertResults()
-        list.loaded(MainListCells(2, null, null, 595f, 842f))
-        list.select(1, checked = true)
-        work.releaseReload()
+        work.releaseReload(MainListCells(2, null, null, 595f, 842f))
         settle()
+        listShell.runLater()
+        for (slot in 0..1) renderer.draw(state.thumbnails.key(slot))
+        listShell.shown = 0..1
+        assertResults()
+        listShell.frame()
+        settle()
+        assertEquals(listOf(1), work.started.single().selected)
         assertResults("size $SIGNATURE", "sign $SIGNATURE RESULT", "launch SIGN")
         endOperation()
         assertResults("size $SIGNATURE", "sign $SIGNATURE RESULT", "launch SIGN", "launch CROP")
         assertEquals(MainChange.Crop(2, PdfCrops.fromDisplay(0f, 0f, 1f, 0.5f, 0), true), work.started.last().change)
         endOperation()
         assertResults("size $SIGNATURE", "sign $SIGNATURE RESULT", "launch SIGN", "launch CROP", "viewer $EDITED")
+    }
+
+    @Test
+    fun aCropResultStartedWhenTheRestoredListShowsKeepsItsCancelItsSelectionAndItsLock() {
+        assertStartedClean(crop = CROPPED, viewer = null, PdfOperationKind.CROP)
+    }
+
+    @Test
+    fun aViewerResultStartedWhenTheRestoredListShowsKeepsItsCancelItsSelectionAndItsLock() {
+        startupShell.viewerStarts = { operations.start(PdfOperationKind.VIEWER_EDIT, MainStarter.RESULT, work::launch) }
+        assertStartedClean(crop = null, viewer = EDITED, PdfOperationKind.VIEWER_EDIT)
     }
 
     @Test
@@ -331,7 +354,8 @@ class MainScreenStartupTest {
         startup.checkWorkspace()
         settle()
         assertCalls(
-            "readWorkspace", "clearWorkspace", "resetThumbnails workspaceFilesCleared", "clearThumbnails", "showButtons", "tell WorkspaceCleared"
+            "readWorkspace", "clearWorkspace", "render closeDocuments", "list thumbnailsReset", "render clear", "list removedAll 4", "showButtons",
+            "tell WorkspaceCleared"
         )
         assertNull(list.built)
         assertEquals(0, list.positions.size)
@@ -376,7 +400,10 @@ class MainScreenStartupTest {
         assertCalls("readWorkspace")
         work.backgroundWork = false
         elapse(500)
-        assertCalls("readWorkspace", "readWorkspace", "clearWorkspace", "resetThumbnails workspaceFilesCleared", "clearThumbnails", "showButtons", "tell WorkspaceCleared")
+        assertCalls(
+            "readWorkspace", "readWorkspace", "clearWorkspace", "render closeDocuments", "list thumbnailsReset", "render clear", "list removedAll 4",
+            "showButtons", "tell WorkspaceCleared"
+        )
     }
 
     @Test
@@ -384,7 +411,7 @@ class MainScreenStartupTest {
         runner.start(PdfOperationKind.SIGN, "Signing")
         calls.clear()
         state.destroyed(finishing = true, newest = true)
-        assertCalls("cancel 1", "abandonWorkspace")
+        assertCalls("render shutdown", "cancel 1", "abandonWorkspace")
         var ready: Boolean? = null
         scope.launch { ready = startupShell.ready?.invoke() }
         settle()
@@ -398,9 +425,10 @@ class MainScreenStartupTest {
     fun onlyTheNewestSweptAwayScreenClears() {
         state.destroyed(finishing = true, newest = false)
         state.destroyed(finishing = false, newest = true)
-        assertCalls()
+        assertCalls("render shutdown", "render shutdown")
+        calls.clear()
         state.destroyed(finishing = true, newest = true)
-        assertCalls("abandonWorkspace")
+        assertCalls("render shutdown", "abandonWorkspace")
         var ready: Boolean? = null
         scope.launch { ready = startupShell.ready?.invoke() }
         settle()
@@ -543,6 +571,30 @@ class MainScreenStartupTest {
         work.releaseReload()
         settle()
         calls.clear()
+    }
+
+    private fun assertStartedClean(crop: MainCropResult?, viewer: String?, kind: PdfOperationKind) {
+        work.holdsUnlock = true
+        startup.restore(record(placer = null, crop = crop, viewer = viewer, fields = null))
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        work.releaseReload(MainListCells(2, null, null, 595f, 842f))
+        settle()
+        listShell.runLater()
+        for (slot in 0..1) renderer.draw(state.thumbnails.key(slot))
+        listShell.shown = 0..1
+        calls.clear()
+        listShell.frame()
+        val start = work.started.single()
+        assertEquals(kind, start.kind)
+        assertEquals(listOf(1), start.selected)
+        assertEquals(true, operations.operationWindow?.cancelEnabled)
+        val saved = backup.read(defaultPosition = 0)
+        assertEquals(setOf(1), saved.selected)
+        assertEquals(listOf(3, -12), listOf(saved.first, saved.offset))
+        val launched = calls.indexOf("launch $kind")
+        assertTrue(calls.indexOf("unlockIfAsked") in 0 until launched)
+        assertFalse(calls.drop(launched).any { it == "unlock" || it == "unlockIfAsked" })
     }
 
     private fun endOperation() {

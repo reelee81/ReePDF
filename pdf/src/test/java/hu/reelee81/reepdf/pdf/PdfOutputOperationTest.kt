@@ -29,7 +29,6 @@ class PdfOutputOperationTest {
     val temp = TemporaryFolder()
 
     private lateinit var dir: File
-    private val events = mutableListOf<String>()
     private val password = "titok".toByteArray(Charsets.UTF_8)
 
     @Before
@@ -53,7 +52,6 @@ class PdfOutputOperationTest {
             setOf("nup_temp.pdf", "nup_temp_copy.pdf", "source_temp", "notes.txt", "Profile_2_ 1.pdf"),
             dir.list()!!.toSet()
         )
-        assertEquals(listOf("selection saved"), events)
     }
 
     @Test
@@ -71,7 +69,6 @@ class PdfOutputOperationTest {
         assertEquals(pageMarkers(nup(), null), pageMarkers(result.file, null))
         assertArrayEquals(before, nup().readBytes())
         assertFalse(File(dir, "output_pack.work").exists())
-        assertEquals(listOf("selection saved"), events)
     }
 
     @Test
@@ -80,7 +77,6 @@ class PdfOutputOperationTest {
 
         assertTrue(failure is IllegalStateException)
         assertEquals("layout missing", failure!!.message)
-        assertEquals(listOf("selection saved"), events)
     }
 
     @Test
@@ -177,7 +173,7 @@ class PdfOutputOperationTest {
         writeLayout(4)
         val before = nup().readBytes()
         var job: Job? = null
-        val operation = operation(packed = true, saveSelection = { job?.cancel() })
+        val operation = operation(packed = true, clock = { job?.cancel(); 0L })
 
         runBlocking {
             val started = launch(Dispatchers.Default, start = CoroutineStart.LAZY) { operation.execute {} }
@@ -245,7 +241,6 @@ class PdfOutputOperationTest {
         assertEquals("Profile_2_ 1.pdf", result.name)
         assertArrayEquals(before, nup().readBytes())
         assertEquals(setOf("nup_temp.pdf"), dir.list()!!.toSet())
-        assertEquals(listOf("selection saved"), events)
     }
 
     @Test
@@ -312,10 +307,9 @@ class PdfOutputOperationTest {
         batchSize: Int = 2,
         budget: Long = Long.MAX_VALUE,
         direct: Boolean = false,
-        saveSelection: () -> Unit = { events += "selection saved" }
+        clock: () -> Long = { 0L }
     ) = PdfOutputOperation(
         files = PdfOutputOperation.Files(dir, nup(), setOf("nup_temp.pdf", "source_temp", "source_temp_copy", "nup_temp_copy.pdf")),
-        saveSelection = saveSelection,
         input = PdfOutputOperation.Input(
             baseName = baseName,
             password = password,
@@ -325,6 +319,6 @@ class PdfOutputOperationTest {
             budget = budget,
             direct = direct
         ),
-        progress = PdfLayoutChangeOperation.Progress({ 0L }, tickMs = 500L, idleMs = 1_000L)
+        progress = PdfLayoutChangeOperation.Progress(clock, tickMs = 500L, idleMs = 1_000L)
     )
 }

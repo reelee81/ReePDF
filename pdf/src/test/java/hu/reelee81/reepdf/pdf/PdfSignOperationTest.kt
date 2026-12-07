@@ -27,7 +27,6 @@ class PdfSignOperationTest {
     val temp = TemporaryFolder()
 
     private lateinit var dir: File
-    private val events = mutableListOf<String>()
     private val crop = PdfCropRect(0.1f, 0.1f, 0.9f, 0.9f)
     private val config = NupConfig(1, 2, 0, isLandscape = true, drawFrame = false, scaleIndividually = false, fitIndividually = false)
 
@@ -61,7 +60,6 @@ class PdfSignOperationTest {
         TestPdfs.assertWorkFile(nup())
         assertEquals(listOf(0, 2), renderer.rendered)
         assertTrue(renderer.closed)
-        assertEquals(listOf("selection saved"), events)
         assertEquals(5, pageCount(File(dir, "source_temp_copy/0001.pdf")))
         assertTrue(dir.listFiles().orEmpty().none { it.name.startsWith("signed_") })
     }
@@ -323,7 +321,6 @@ class PdfSignOperationTest {
             nup(),
             WorkFileBackup(dir, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf", PageArraysFile(dir))
         ),
-        saveSelection = { events += "selection saved" },
         input = PdfSignOperation.Input(
             signature = SignedPageRenderer.Signature(
                 file = File(dir, "sign_test.png"),

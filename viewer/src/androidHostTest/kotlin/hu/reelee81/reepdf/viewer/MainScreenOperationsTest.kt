@@ -38,7 +38,11 @@ class MainScreenOperationsTest {
     private val shell = FakeShell(calls)
     private val backup = MainOperationBackup()
     private val profiles = FakeProfiles()
-    private val state = MainScreenState(scope, FakeSettings(), profiles, shell, runner, work, FakeStartup(calls), backup, FakeDialogShell(calls), FakeSignatureShell(calls), "3.35")
+    private val listShell = FakeListShell(calls)
+    private val state = MainScreenState(
+        scope, FakeSettings(), profiles, shell, runner, work, FakeStartup(calls), backup, FakeDialogShell(calls), FakeSignatureShell(calls), listShell,
+        FakeRenderer(calls), "3.35"
+    )
     private val operations = state.operations
     private val list = state.list
     private val fields = state.fields
@@ -60,7 +64,7 @@ class MainScreenOperationsTest {
     fun aTapShowsTheWindowLocksAndStartsWithTheShownLayoutTheArraysAndTheSelection() {
         list.select(1, checked = true)
         operations.rotate(2)
-        assertCalls("acceptProgress", "resetProgress", "layer true", "showOperation", "lock", "pausePrefetch", "launch ROTATION", "start 1")
+        assertCalls("acceptProgress", "resetProgress", "layer true", "showOperation", "lock", "render cancelAll", "launch ROTATION", "start 1")
         val start = work.started.single()
         assertEquals(PdfOperationKind.ROTATION, start.kind)
         assertEquals("ROTATION", start.message)
@@ -72,7 +76,6 @@ class MainScreenOperationsTest {
         assertEquals(listOf(1), start.selected)
         assertTrue(operations.operationShown)
         assertTrue(operations.blocked)
-        start.saveSelection()
         val saved = backup.read(defaultPosition = 0)
         assertEquals(setOf(1), saved.selected)
         assertEquals(3, saved.first)
@@ -139,10 +142,39 @@ class MainScreenOperationsTest {
     @Test
     fun onlyTheReorderDoesNotSaveTheSelection() {
         list.select(2, checked = true)
-        started { operations.reorder(listOf(1, 0, 3, 2)) }.saveSelection()
+        started { operations.reorder(listOf(1, 0, 3, 2)) }
         assertEquals(emptySet<Int>(), backup.read(defaultPosition = 0).selected)
-        started { operations.rotate(0) }.saveSelection()
+        started { operations.rotate(0) }
         assertEquals(setOf(2), backup.read(defaultPosition = 0).selected)
+    }
+
+    @Test
+    fun aCancelBeforeTheWorkSavedAnythingRestoresTheSelectionAndTheSpot() {
+        list.select(1, checked = true)
+        list.select(3, checked = true)
+        listShell.spot = MainListSpot(2, -30)
+        operations.rotate(0)
+        operations.cancelPressed()
+        operations.onState(runner.state.value)
+        runner.cancelled()
+        operations.onState(runner.state.value)
+        assertReload(MainReload(2, -30, restorePrevious = true, selected = setOf(1, 3), thumbnailsFrom = 0))
+    }
+
+    @Test
+    fun aDragStartSavesTheSelectionAndTheSpotThatItsReorderKeeps() {
+        list.select(2, checked = true)
+        listShell.spot = MainListSpot(5, -7)
+        operations.dragStarted()
+        assertTrue(list.dragging)
+        listShell.spot = MainListSpot(0, 0)
+        list.dragMoved(0, 1)
+        assertTrue(list.dragEnded())
+        operations.reorder(requireNotNull(list.takeReorder()))
+        val saved = backup.read(defaultPosition = 0)
+        assertEquals(setOf(2), saved.selected)
+        assertEquals(5, saved.first)
+        assertEquals(-7, saved.offset)
     }
 
     @Test
@@ -265,11 +297,15 @@ class MainScreenOperationsTest {
         work.refusesLaunch = true
         assertFalse(operations.rebuild(null, MainStarter.FIELDS))
         assertCalls(
-            "acceptProgress", "resetProgress", "layer true", "showOperation", "lock", "pausePrefetch", "launch LAYOUT",
-            "resumePrefetch", "hideWindows", "layer false", "unlock"
+            "acceptProgress", "resetProgress", "layer true", "showOperation", "lock", "render cancelAll", "launch LAYOUT",
+            "hideWindows", "layer false", "unlock"
         )
         assertFalse(operations.rebuilding)
         assertFalse(operations.blocked)
+        calls.clear()
+        listShell.shown = 0..0
+        state.thumbnails.requestShown()
+        assertTrue("render request ${state.thumbnails.key(0)} 0" in calls)
     }
 
     @Test
@@ -279,7 +315,10 @@ class MainScreenOperationsTest {
         calls.clear()
         val arrays = PageArrays(intArrayOf(0, 3, 0, 0), IntArray(4) { 5 }, emptyMap())
         finish(MainApplied(arrays, 6, fields.layout(), listOf(1), cleared = false, pageSizes = null))
-        assertCalls("resumePrefetch", "handOver 1", "continueProgress", "resetThumbnails layoutChange:ROTATION", "reload", "showButtons", "unlock")
+        assertCalls(
+            "handOver 1", "continueProgress", "render closeDocuments", "list thumbnailsReset", "render clear", "list removedAll 4", "reload",
+            "showButtons", "unlock"
+        )
         assertSame(arrays, list.arrays)
         assertEquals(6, list.defaultPosition)
         assertReload(MainReload(null, 0, restorePrevious = true, selected = setOf(1), thumbnailsFrom = ProgressMath.THUMBNAIL_PHASE_START))
@@ -287,7 +326,7 @@ class MainScreenOperationsTest {
         assertTrue(operations.handedOver)
         calls.clear()
         work.releaseReload()
-        assertCalls("hideWindows", "layer false", "unlock", "acknowledge 1", "handoverFinished")
+        assertCalls("showButtons", "hideWindows", "layer false", "unlock", "acknowledge 1", "render closeDocuments")
         assertFalse(operations.blocked)
         assertFalse(operations.handedOver)
         assertEquals(PdfOperationState.Idle, runner.state.value)
@@ -298,11 +337,11 @@ class MainScreenOperationsTest {
         list.select(1, checked = true)
         operations.rotate(1)
         finish(MainApplied(list.arrays, 5, fields.layout(), listOf(1), cleared = false, pageSizes = null))
-        list.clear()
+        assertEquals(0, list.count)
         assertRecord(MainScreenSaved.Spot(MainScreenSaved.NO_POSITION, 0, 40), listOf(3, -12, 40), setOf(1))
-        list.loaded(MainListCells(4, null, null, 595f, 842f))
-        list.restoreSelection(setOf(1))
-        list.reached(work.headings.single())
+        work.releaseReload(MainListCells(4, null, null, 595f, 842f))
+        assertRecord(MainScreenSaved.Spot(MainScreenSaved.NO_POSITION, 0, 40), listOf(3, -12, 40), setOf(1))
+        listShell.runLater()
         list.select(2, checked = true)
         assertRecord(MainScreenSaved.Spot(8, -1, 40), listOf(8, -1, 40), setOf(1, 2))
     }
@@ -314,7 +353,7 @@ class MainScreenOperationsTest {
         operations.deleteSelected()
         calls.clear()
         finish(MainApplied(PageArrays(IntArray(2), IntArray(2) { 5 }, emptyMap()), 5, fields.layout(), listOf(0), cleared = false, pageSizes = null))
-        assertTrue("removed [2, 0]" in calls)
+        assertTrue("list removed [2, 0]" in calls)
         assertReload(MainReload(null, 0, restorePrevious = true, selected = null, thumbnailsFrom = ProgressMath.THUMBNAIL_PHASE_START))
     }
 
@@ -338,11 +377,11 @@ class MainScreenOperationsTest {
         operations.emptyPage()
         calls.clear()
         finish(null)
-        assertCalls("resumePrefetch", "acknowledge 1", "tell SelectAPage", "hideWindows", "layer false", "unlock")
+        assertCalls("acknowledge 1", "tell SelectAPage", "hideWindows", "layer false", "unlock")
         operations.rotate(0)
         calls.clear()
         finish(null)
-        assertCalls("resumePrefetch", "acknowledge 2", "hideWindows", "layer false", "unlock")
+        assertCalls("acknowledge 2", "hideWindows", "layer false", "unlock")
         assertTrue(work.reloads.isEmpty())
     }
 
@@ -351,7 +390,7 @@ class MainScreenOperationsTest {
         operations.delete(0)
         calls.clear()
         finish(MainApplied(PageArrays(IntArray(0), IntArray(0), emptyMap()), 5, null, emptyList(), cleared = true, pageSizes = null))
-        assertCalls("resumePrefetch", "acknowledge 1", "clearWorkspace", "clearThumbnails", "showButtons", "hideWindows", "layer false", "unlock")
+        assertCalls("acknowledge 1", "clearWorkspace", "list removedAll 4", "showButtons", "hideWindows", "layer false", "unlock")
         assertEquals(0, list.positions.size)
         assertTrue(work.reloads.isEmpty())
     }
@@ -361,7 +400,7 @@ class MainScreenOperationsTest {
         operations.rotate(0)
         calls.clear()
         fail()
-        assertCalls("resumePrefetch", "acknowledge 1", "tell OperationFailed(failure=ROTATION, reason=broken)", "hideWindows", "layer false", "unlock")
+        assertCalls("acknowledge 1", "tell OperationFailed(failure=ROTATION, reason=broken)", "hideWindows", "layer false", "unlock")
         assertFalse(operations.cancelRestoring)
     }
 
@@ -371,14 +410,14 @@ class MainScreenOperationsTest {
         calls.clear()
         fail()
         assertCalls(
-            "resumePrefetch", "acknowledge 1", "tell OperationFailed(failure=DELETE_GROUP, reason=broken)",
+            "acknowledge 1", "tell OperationFailed(failure=DELETE_GROUP, reason=broken)",
             "hideWindows", "layer false", "notify Updating ${MainOperations.PROGRESS_NONE}", "resetProgress", "layer true",
-            "cancelProgress", "dropReloads", "readArrays", "resetThumbnails cancelLongRunningWorkAndCleanup", "acceptProgress", "reload"
+            "cancelProgress", "readArrays", "render closeDocuments", "list thumbnailsReset", "render clear", "acceptProgress", "list removedAll 4", "reload"
         )
         assertTrue(operations.cancelRestoring)
         calls.clear()
         work.releaseReload()
-        assertCalls("unlock", "hideUpdate", "layer false")
+        assertCalls("showButtons", "unlock", "hideUpdate", "layer false")
         assertFalse(operations.cancelRestoring)
         assertFalse(operations.blocked)
     }
@@ -388,7 +427,6 @@ class MainScreenOperationsTest {
         list.select(2, checked = true)
         fields.onText(MainField.ROWS, "2")
         operations.rebuild(null, MainStarter.FIELDS)
-        work.started.single().saveSelection()
         work.arraysRead = MainArraysRead(PageArrays(intArrayOf(1, 0, 0, 0), IntArray(4) { 5 }, emptyMap()), workspaceLeft = true)
         calls.clear()
         operations.cancelPressed()
@@ -398,8 +436,8 @@ class MainScreenOperationsTest {
         runner.cancelled()
         operations.onState(runner.state.value)
         assertCalls(
-            "resumePrefetch", "handOver 1", "cancelProgress", "dropReloads", "readArrays",
-            "resetThumbnails cancelLongRunningWorkAndCleanup", "acceptProgress", "reload"
+            "handOver 1", "cancelProgress", "readArrays", "render closeDocuments", "list thumbnailsReset", "render clear", "acceptProgress",
+            "list removedAll 4", "reload"
         )
         assertEquals("1", fields.rows)
         assertEquals(fields.layout(), list.built)
@@ -407,7 +445,7 @@ class MainScreenOperationsTest {
         assertReload(MainReload(3, -12, restorePrevious = true, selected = setOf(2), thumbnailsFrom = 0))
         calls.clear()
         work.releaseReload()
-        assertCalls("unlock", "hideUpdate", "layer false", "acknowledge 1", "handoverFinished")
+        assertCalls("showButtons", "unlock", "hideUpdate", "layer false", "acknowledge 1", "render closeDocuments")
         assertFalse(operations.cancelRestoring)
     }
 
@@ -429,11 +467,11 @@ class MainScreenOperationsTest {
         calls.clear()
         operations.freshStart()
         operations.onState(runner.state.value)
-        assertCalls("cancel 1", "notify Updating ${MainOperations.PROGRESS_NONE}", "resetProgress", "layer true", "lock", "pausePrefetch")
+        assertCalls("cancel 1", "notify Updating ${MainOperations.PROGRESS_NONE}", "resetProgress", "layer true", "lock", "render cancelAll")
         calls.clear()
         runner.cancelled()
         operations.onState(runner.state.value)
-        assertCalls("resumePrefetch", "acknowledge 1", "clearWorkspace", "hideUpdate", "layer false", "unlock", "showButtons")
+        assertCalls("acknowledge 1", "clearWorkspace", "hideUpdate", "layer false", "unlock", "showButtons")
         assertFalse(operations.blocked)
     }
 
@@ -456,10 +494,10 @@ class MainScreenOperationsTest {
         calls.clear()
         operations.onState(runner.state.value)
         operations.onState(runner.state.value)
-        assertCalls("acceptProgress", "resetProgress", "layer true", "showOperation", "lock", "pausePrefetch")
+        assertCalls("acceptProgress", "resetProgress", "layer true", "showOperation", "lock", "render cancelAll")
         calls.clear()
         finish(null)
-        assertCalls("resumePrefetch", "acknowledge 1", "hideWindows", "layer false", "unlock", "reload")
+        assertCalls("acknowledge 1", "hideWindows", "layer false", "unlock", "list removedAll 4", "reload")
         assertReload(MainReload(7, -3, restorePrevious = false, selected = setOf(2)))
     }
 
@@ -469,7 +507,7 @@ class MainScreenOperationsTest {
         runner.cancel(1)
         calls.clear()
         operations.onState(runner.state.value)
-        assertCalls("notify Updating ${MainOperations.PROGRESS_NONE}", "resetProgress", "layer true", "lock", "pausePrefetch")
+        assertCalls("notify Updating ${MainOperations.PROGRESS_NONE}", "resetProgress", "layer true", "lock", "render cancelAll")
         assertTrue(operations.updateShown)
         assertFalse(operations.operationShown)
     }
@@ -479,7 +517,7 @@ class MainScreenOperationsTest {
         operations.start(PdfOperationKind.PRINT, MainStarter.USER, work::launch)
         calls.clear()
         finish(null)
-        assertCalls("resumePrefetch", "acknowledge 1", "hideWindows", "layer false", "unlock", "deliver PRINT")
+        assertCalls("acknowledge 1", "hideWindows", "layer false", "unlock", "deliver PRINT")
     }
 
     @Test
@@ -488,7 +526,7 @@ class MainScreenOperationsTest {
         operations.start(PdfOperationKind.SAVE_WRITE, MainStarter.RESULT, work::launch)
         calls.clear()
         finish(null)
-        assertCalls("resumePrefetch", "cleanupAfterSave", "acknowledge 1", "hideWindows", "layer false", "unlock", "tell PdfSaved", "maybeRecreate")
+        assertCalls("cleanupAfterSave", "acknowledge 1", "hideWindows", "layer false", "unlock", "tell PdfSaved", "maybeRecreate")
         assertNull(operations.pendingSavePath)
         assertNull(operations.pendingSaveName)
         operations.saveTargetAsked("/cache/out.pdf", "out.pdf")
@@ -496,7 +534,7 @@ class MainScreenOperationsTest {
         calls.clear()
         fail()
         assertCalls(
-            "resumePrefetch", "cleanupAfterSave", "acknowledge 2", "tell OperationFailed(failure=GENERATE, reason=broken)",
+            "cleanupAfterSave", "acknowledge 2", "tell OperationFailed(failure=GENERATE, reason=broken)",
             "hideWindows", "layer false", "unlock", "maybeRecreate"
         )
     }

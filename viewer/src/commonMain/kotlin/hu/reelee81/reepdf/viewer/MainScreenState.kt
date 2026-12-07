@@ -59,6 +59,8 @@ class MainScreenState(
     backup: MainOperationBackup,
     private val dialogShell: MainDialogShell,
     signatureShell: MainSignatureShell,
+    listShell: MainListShell,
+    renderer: MainThumbnailRenderer,
     version: String
 ) {
     var isAlive by mutableStateOf(false)
@@ -67,9 +69,16 @@ class MainScreenState(
     var isEnded = false
         private set
 
+    var isStarted = false
+        private set
+
     val list: MainScreenList = MainScreenList(shell) { fields.layout() }
 
-    val operations: MainScreenOperations = MainScreenOperations(scope, runner, work, shell, backup, this)
+    val thumbnails: MainThumbnails = MainThumbnails(list, renderer, listShell)
+
+    internal val loader: MainListLoader = MainListLoader(scope, this, work, shell, listShell, backup) { startupShell.ending }
+
+    val operations: MainScreenOperations = MainScreenOperations(scope, runner, work, shell, listShell, backup, this)
 
     val fields: MainScreenFields = MainScreenFields(scope, settings, profiles, shell, operations, list) { isAlive }
 
@@ -84,6 +93,12 @@ class MainScreenState(
 
     internal fun showLayer() = dialogShell.showLayer(dialogs.shown.isNotEmpty() || operations.progressShown)
 
+    fun started() {
+        isStarted = true
+        thumbnails.start()
+        thumbnails.requestShown()
+    }
+
     fun resumed() {
         isAlive = true
         startup.resumed()
@@ -93,7 +108,13 @@ class MainScreenState(
         if (!operations.blocked && !operations.progressShown) fields.storeCurrent()
     }
 
+    fun stopped() {
+        isStarted = false
+        if (!operations.handedOver) thumbnails.stop()
+    }
+
     fun destroyed(finishing: Boolean, newest: Boolean) {
+        thumbnails.close()
         isAlive = false
         isEnded = true
         fields.storeCurrent()

@@ -31,7 +31,6 @@ import kotlinx.coroutines.yield
 
 class PdfSignOperation(
     private val files: PdfLayoutChangeOperation.Files,
-    private val saveSelection: () -> Unit,
     private val input: Input,
     private val progress: PdfLayoutChangeOperation.Progress,
     private val renderer: SignedPageRenderer,
@@ -65,8 +64,6 @@ class PdfSignOperation(
                 report = report,
                 onCancel = tracker::cancel
             ) {
-                saveSelection()
-
                 files.backup.backup { job?.ensureActive() }
                 backedUp = true
 

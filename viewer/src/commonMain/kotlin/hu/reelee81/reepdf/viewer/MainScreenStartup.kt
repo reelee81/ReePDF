@@ -252,8 +252,8 @@ class MainScreenStartup internal constructor(
         val list = screen.list
         work.clearWorkspace()
         list.workspaceCleared()
-        work.resetThumbnails("workspaceFilesCleared")
-        work.clearThumbnails()
+        screen.thumbnails.reset("workspaceFilesCleared")
+        screen.loader.clear()
         screenShell.showButtons()
         screenShell.tell(MainScreenMessage.WorkspaceCleared)
     }

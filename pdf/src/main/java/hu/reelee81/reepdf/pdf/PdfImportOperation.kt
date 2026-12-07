@@ -21,7 +21,6 @@ import kotlinx.coroutines.withContext
 
 class PdfImportOperation(
     private val files: PdfLayoutChangeOperation.Files,
-    private val saveSelection: () -> Unit,
     private val input: Input,
     private val progress: PdfLayoutChangeOperation.Progress,
     private val imageToPdf: (File) -> File,
@@ -90,8 +89,6 @@ class PdfImportOperation(
                 report = report,
                 onCancel = tracker::cancel
             ) {
-                saveSelection()
-
                 val oldTotal = sourcePageCount()
                 val selectedPages: Set<Int> = if (input.selected.isNotEmpty() && oldTotal > 0) {
                     PageGroups.sourcePagesOfGroups(input.selected, input.oldPerGroup, oldTotal)

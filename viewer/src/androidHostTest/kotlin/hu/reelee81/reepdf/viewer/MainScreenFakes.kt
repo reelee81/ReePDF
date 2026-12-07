@@ -1,7 +1,12 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageBitmapConfig
+import androidx.compose.ui.graphics.colorspace.ColorSpace
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainProgressText
+import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PdfOperationKind
 import hu.reelee81.reepdf.core.PdfOperationRequest
@@ -62,13 +67,14 @@ internal class FakeRunner(private val calls: MutableList<String>) : MainScreenRu
 }
 
 internal class FakeWork(private val runner: FakeRunner, private val calls: MutableList<String>) : MainOperationShell {
-    private val pendingReloads = ArrayDeque<(() -> Unit)?>()
+    private val pendingCells = ArrayDeque<CompletableDeferred<MainListCells>>()
 
     val started = mutableListOf<MainStart>()
     val reloads = mutableListOf<MainReload>()
-    val headings = mutableListOf<MainListSpot>()
+    val reads = mutableListOf<Pair<Int, NupConfig>>()
     var arraysRead = MainArraysRead(null, workspaceLeft = true)
     var refusesLaunch = false
+    var holdsUnlock = false
     var windows: MainScreenOperations? = null
 
     override var hasSourceParts = true
@@ -78,8 +84,6 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
 
     override fun text(text: MainProgressText): String = text.name
 
-    override fun listSpot(): MainListSpot = MainListSpot(3, -12)
-
     override fun launchChange(start: MainStart): Long? = launch(start)
 
     fun launch(start: MainStart): Long? {
@@ -88,8 +92,8 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
         return if (refusesLaunch) null else runner.start(start.kind, start.message)
     }
 
-    fun releaseReload() {
-        pendingReloads.removeFirst()?.invoke()
+    fun releaseReload(cells: MainListCells = MainListCells.EMPTY) {
+        pendingCells.removeFirst().complete(cells)
     }
 
     private fun shown(): String = windows?.let { " ${it.operationWindow?.text}/${it.updateWindow?.text}/${it.blocked}" }.orEmpty()
@@ -136,35 +140,27 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
         calls += "unlock"
     }
 
-    override fun pausePrefetch() {
-        calls += "pausePrefetch"
+    override fun holdUnlock(): Boolean = holdsUnlock
+
+    override fun endUnlockHold() {
+        calls += "endUnlockHold"
     }
 
-    override fun resumePrefetch() {
-        calls += "resumePrefetch"
+    override fun unlockIfAsked() {
+        calls += "unlockIfAsked"
     }
 
-    override fun reload(reload: MainReload, heading: MainListSpot, onStarted: (() -> Unit)?) {
+    override suspend fun readCells(reload: MainReload, per: Int, layout: NupConfig): MainListCells {
         calls += "reload"
         reloads += reload
-        headings += heading
-        pendingReloads.addLast(onStarted)
+        reads += per to layout
+        val cells = CompletableDeferred<MainListCells>()
+        pendingCells.addLast(cells)
+        return cells.await()
     }
 
-    override fun dropReloads() {
-        calls += "dropReloads"
-    }
-
-    override fun clearThumbnails() {
-        calls += "clearThumbnails"
-    }
-
-    override fun removed(slots: List<Int>) {
-        calls += "removed $slots"
-    }
-
-    override fun resetThumbnails(reason: String) {
-        calls += "resetThumbnails $reason"
+    override fun dropCancelCopies() {
+        calls += "dropCancelCopies"
     }
 
     override fun refreshChecks() {
@@ -192,12 +188,171 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
         calls += "deliver $kind"
     }
 
-    override fun handoverFinished() {
-        calls += "handoverFinished"
-    }
-
     override fun maybeRecreate() {
         calls += "maybeRecreate"
+    }
+}
+
+internal class FakeListShell(private val calls: MutableList<String>) : MainListShell {
+    private class Timer(val due: Long, val order: Int, val block: () -> Unit)
+
+    private val timers = mutableListOf<Timer>()
+    private var order = 0
+    private var watcher: (() -> Boolean)? = null
+
+    var spot = MainListSpot(3, -12)
+    var shown: IntRange? = null
+    var watchable = true
+
+    override var now = 0L
+        private set
+
+    val watching: Boolean
+        get() = watcher != null
+
+    val waiting: Int
+        get() = timers.size
+
+    override fun spot(): MainListSpot = spot
+
+    override fun visible(): IntRange? = shown
+
+    override fun removedAll(count: Int) {
+        calls += "list removedAll $count"
+    }
+
+    override fun inserted(count: Int) {
+        calls += "list inserted $count"
+    }
+
+    override fun removed(slots: List<Int>) {
+        calls += "list removed $slots"
+    }
+
+    override fun changed(slots: IntRange) {
+        calls += "list changed $slots"
+    }
+
+    override fun scrollTo(first: Int, offset: Int) {
+        calls += "list scrollTo $first $offset"
+    }
+
+    override fun later(block: () -> Unit) {
+        timers += Timer(now, order++, block)
+    }
+
+    override fun after(delayMs: Long, block: () -> Unit): () -> Unit {
+        val timer = Timer(now + delayMs, order++, block)
+        timers += timer
+        return { timers.remove(timer) }
+    }
+
+    override fun watchLayout(laidOut: () -> Boolean): (() -> Unit)? {
+        if (!watchable) return null
+        watcher = laidOut
+        return { if (watcher === laidOut) watcher = null }
+    }
+
+    override fun redraw() {
+        calls += "list redraw"
+    }
+
+    override fun arrived(key: String, image: ImageBitmap) {
+        calls += "list arrived $key"
+    }
+
+    override fun thumbnailsReset() {
+        calls += "list thumbnailsReset"
+    }
+
+    fun frame() {
+        val laidOut = watcher ?: return
+        if (laidOut() && watcher === laidOut) watcher = null
+    }
+
+    fun runLater() = advance(0)
+
+    fun advance(ms: Long) {
+        val end = now + ms
+        while (true) {
+            val next = timers.filter { it.due <= end }.minWithOrNull(compareBy({ it.due }, { it.order })) ?: break
+            timers.remove(next)
+            now = next.due
+            next.block()
+        }
+        now = end
+    }
+}
+
+internal class FakeThumbnail : ImageBitmap {
+    override val width: Int = 1
+    override val height: Int = 1
+    override val colorSpace: ColorSpace = ColorSpaces.Srgb
+    override val hasAlpha: Boolean = true
+    override val config: ImageBitmapConfig = ImageBitmapConfig.Argb8888
+
+    override fun readPixels(
+        buffer: IntArray,
+        startX: Int,
+        startY: Int,
+        width: Int,
+        height: Int,
+        bufferOffset: Int,
+        stride: Int
+    ) = Unit
+
+    override fun prepareToDraw() = Unit
+}
+
+internal class FakeRenderer(private val calls: MutableList<String>) : MainThumbnailRenderer {
+    val images = HashMap<String, ImageBitmap>()
+    val pending = LinkedHashSet<String>()
+    val failed = HashSet<String>()
+    var pendingAsked: (String) -> Unit = {}
+
+    override fun request(key: String, page: Int) {
+        calls += "render request $key $page"
+        pending += key
+    }
+
+    override fun isPending(key: String): Boolean = (key in pending).also { pendingAsked(key) }
+
+    override fun hasFailed(key: String): Boolean = key in failed
+
+    override fun image(key: String): ImageBitmap? = images[key]
+
+    override fun retainOnly(keys: Set<String>) {
+        calls += "render retainOnly ${keys.sorted()}"
+        pending.retainAll(keys)
+    }
+
+    override fun focus(keys: List<String>) {
+        calls += "render focus $keys"
+    }
+
+    override fun cancelAll() {
+        calls += "render cancelAll"
+        pending.clear()
+    }
+
+    override fun closeDocuments() {
+        calls += "render closeDocuments"
+        pending.clear()
+        failed.clear()
+    }
+
+    override fun clear() {
+        calls += "render clear"
+        images.clear()
+    }
+
+    override fun shutdown() {
+        calls += "render shutdown"
+    }
+
+    fun draw(key: String): ImageBitmap {
+        pending -= key
+        return FakeThumbnail().also { images[key] = it }
     }
 }
 
@@ -241,6 +396,7 @@ internal class FakeStartup(private val calls: MutableList<String>) : MainStartup
     var workspace = MainWorkspaceRead(nup = true, parts = true, current = true)
     var workspaceRead: CompletableDeferred<Unit>? = null
     var ready: (suspend () -> Boolean)? = null
+    var viewerStarts: () -> Unit = {}
 
     override var ending = false
     override val languages = listOf(FileNameTemplates("Label_1_", "Label_2_"), FileNameTemplates("Sheet_1_", "Sheet_2_"))
@@ -270,6 +426,7 @@ internal class FakeStartup(private val calls: MutableList<String>) : MainStartup
 
     override fun editedInViewer(uri: String) {
         calls += "viewer $uri"
+        viewerStarts()
     }
 
     override fun abandonWorkspace(ready: suspend () -> Boolean) {

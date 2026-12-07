@@ -29,7 +29,6 @@ class PdfImportOperationTest {
     val temp = TemporaryFolder()
 
     private lateinit var dir: File
-    private val events = mutableListOf<String>()
     private val crop = PdfCropRect(0.1f, 0.1f, 0.9f, 0.9f)
     private val config = NupConfig(1, 2, 0, isLandscape = true, drawFrame = false, scaleIndividually = false, fitIndividually = false)
     private val singleUp = NupConfig(1, 1, 0, isLandscape = false, drawFrame = false, scaleIndividually = false, fitIndividually = false)
@@ -68,7 +67,6 @@ class PdfImportOperationTest {
         assertFalse(File(dir, "nup_temp.pdf.part").exists())
         assertNull(result.pageSizes)
         assertTrue(result.importWarnings.isEmpty())
-        assertEquals(listOf("selection saved"), events)
     }
 
     @Test
@@ -385,7 +383,6 @@ class PdfImportOperationTest {
             nup(),
             WorkFileBackup(dir, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf", PageArraysFile(dir))
         ),
-        saveSelection = { events += "selection saved" },
         input = PdfImportOperation.Input(
             sources = sources,
             oldPerGroup = oldPerGroup,

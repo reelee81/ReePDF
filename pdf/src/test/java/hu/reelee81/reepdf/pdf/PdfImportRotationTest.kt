@@ -551,7 +551,6 @@ class PdfImportRotationTest {
             nup(work),
             WorkFileBackup(work, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf")
         ),
-        saveSelection = {},
         input = PdfImportOperation.Input(
             sources = sources,
             oldPerGroup = 2,

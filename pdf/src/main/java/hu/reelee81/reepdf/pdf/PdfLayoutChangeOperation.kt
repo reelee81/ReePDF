@@ -28,7 +28,6 @@ import kotlinx.coroutines.withContext
 
 class PdfLayoutChangeOperation(
     private val files: Files,
-    private val saveSelection: () -> Unit,
     private val input: Input,
     private val progress: Progress,
     private val warn: (message: String, error: Throwable) -> Unit = { _, _ -> }
@@ -100,8 +99,6 @@ class PdfLayoutChangeOperation(
             report = report,
             onCancel = tracker::cancel
         ) {
-            saveSelection()
-
             val source = openSource()
             val total = source.total
             if (total <= 0 && input.change !is Change.Rebuild) return@run null

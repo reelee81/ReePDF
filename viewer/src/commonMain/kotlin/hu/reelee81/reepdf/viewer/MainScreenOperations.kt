@@ -90,15 +90,8 @@ class MainStart internal constructor(
     val arrays: PageArrays,
     val defaultPosition: Int,
     val selected: List<Int>,
-    val groups: List<Int>,
-    private val savesSelection: Boolean,
-    private val spot: MainListSpot,
-    private val backup: MainOperationBackup
-) {
-    fun saveSelection() {
-        if (savesSelection) backup.saveSelection(selected, spot.first, spot.offset)
-    }
-}
+    val groups: List<Int>
+)
 
 sealed interface MainTick {
     data object Stop : MainTick
@@ -120,7 +113,6 @@ interface MainOperationShell {
     val workingText: String
     val updatingText: String
     fun text(text: MainProgressText): String
-    fun listSpot(): MainListSpot
     fun launchChange(start: MainStart): Long?
     fun changeOf(result: PdfOperationResult?): MainApplied?
     fun showOperationWindow()
@@ -133,20 +125,17 @@ interface MainOperationShell {
     fun continueProgress(result: PdfOperationResult?)
     fun lockOrientation()
     fun unlockOrientation()
-    fun pausePrefetch()
-    fun resumePrefetch()
-    fun reload(reload: MainReload, heading: MainListSpot, onStarted: (() -> Unit)?)
-    fun dropReloads()
-    fun clearThumbnails()
-    fun removed(slots: List<Int>)
-    fun resetThumbnails(reason: String)
+    fun holdUnlock(): Boolean
+    fun endUnlockHold()
+    fun unlockIfAsked()
+    suspend fun readCells(reload: MainReload, per: Int, layout: NupConfig): MainListCells
+    fun dropCancelCopies()
     fun refreshChecks()
     fun clearWorkspace()
     fun cleanupAfterSave()
     suspend fun readArrays(): MainArraysRead
     fun showImportWarnings(result: PdfOperationResult?)
     fun deliver(kind: PdfOperationKind?, result: PdfOperationResult?)
-    fun handoverFinished()
     fun maybeRecreate()
 }
 
@@ -155,6 +144,7 @@ class MainScreenOperations internal constructor(
     private val runner: MainScreenRunner,
     private val work: MainOperationShell,
     private val shell: MainScreenShell,
+    private val listShell: MainListShell,
     private val backup: MainOperationBackup,
     private val screen: MainScreenState
 ) {
@@ -207,8 +197,15 @@ class MainScreenOperations internal constructor(
     val hasIncoming: Boolean
         get() = incoming.isNotEmpty()
 
-    fun busy(): MainBusy =
-        MainBusy(operationShown, updateShown, blocked, screen.dialogs.isOpen(MainDialog.PASSWORD), work.backgroundWork, screen.isBusy, runner.state.value)
+    fun busy(): MainBusy = MainBusy(
+        operationShown,
+        updateShown,
+        blocked,
+        screen.dialogs.isOpen(MainDialog.PASSWORD),
+        work.backgroundWork || screen.loader.reading,
+        screen.isBusy,
+        runner.state.value
+    )
 
     suspend fun awaitFree() {
         while (true) {
@@ -302,6 +299,11 @@ class MainScreenOperations internal constructor(
             return
         }
         change(PdfOperationKind.EMPTY_PAGE, MainChange.AddEmptyPage)
+    }
+
+    fun dragStarted() {
+        saveSelection(screen.list.selectedSlots(), listShell.spot())
+        screen.list.dragStarted()
     }
 
     fun reorder(order: List<Int>) {
@@ -410,7 +412,7 @@ class MainScreenOperations internal constructor(
     }
 
     internal fun reload(reload: MainReload, onStarted: (() -> Unit)?) {
-        work.reload(reload, screen.list.headTo(reload, work.listSpot()), onStarted)
+        screen.loader.reload(reload, screen.list.headTo(reload, listShell.spot()), onStarted)
     }
 
     private fun selectedGroups(): List<Int> {
@@ -450,20 +452,19 @@ class MainScreenOperations internal constructor(
             arrays = list.arrays,
             defaultPosition = defaultPosition,
             selected = if (kind == PdfOperationKind.SIGN) slots.sorted() else slots,
-            groups = if (kind == PdfOperationKind.SIGN) list.groups(slots).sorted() else emptyList(),
-            savesSelection = savesSelection,
-            spot = work.listSpot(),
-            backup = backup
+            groups = if (kind == PdfOperationKind.SIGN) list.groups(slots).sorted() else emptyList()
         )
+        val spot = listShell.spot()
         if (kind == PdfOperationKind.SIGN) cancelRestoring = false
         showOperation(start.message)
         work.lockOrientation()
-        work.pausePrefetch()
+        screen.thumbnails.pause()
+        if (savesSelection) saveSelection(start.selected, spot)
         val id = launch(start)
         if (id == null) {
             rebuilding = false
             overlayOwned = false
-            work.resumePrefetch()
+            screen.thumbnails.resume()
             hideWindows()
             work.unlockOrientation()
             return false
@@ -472,11 +473,15 @@ class MainScreenOperations internal constructor(
         return true
     }
 
+    private fun saveSelection(selected: List<Int>, spot: MainListSpot) {
+        backup.saveSelection(selected, spot.first, spot.offset)
+    }
+
     private fun attach(message: String, updateUi: Boolean) {
         overlayOwned = true
         if (updateUi) showUpdate(null) else showOperation(message)
         work.lockOrientation()
-        work.pausePrefetch()
+        screen.thumbnails.pause()
     }
 
     private fun end(step: PdfOperationScreen.Step.Ended, kind: PdfOperationKind?) {
@@ -485,7 +490,7 @@ class MainScreenOperations internal constructor(
         shownId = null
         overlayOwned = false
         rebuilding = false
-        work.resumePrefetch()
+        screen.thumbnails.resume()
         if (kind == PdfOperationKind.SAVE_WRITE) {
             saveTargetDropped()
             work.cleanupAfterSave()
@@ -525,7 +530,7 @@ class MainScreenOperations internal constructor(
         val id = handoverId ?: return
         handoverId = null
         runner.acknowledge(id)
-        work.handoverFinished()
+        if (!screen.isStarted) screen.thumbnails.stop()
     }
 
     private fun finishChange(change: MainApplied?, result: PdfOperationResult?, restore: MainListSpot?, kind: PdfOperationKind?) {
@@ -541,7 +546,7 @@ class MainScreenOperations internal constructor(
         if (change.cleared) {
             work.clearWorkspace()
             list.arraysCleared()
-            work.clearThumbnails()
+            screen.loader.clear()
             shell.showButtons()
             hideWindows()
             work.unlockOrientation()
@@ -550,9 +555,9 @@ class MainScreenOperations internal constructor(
 
         list.applied(change.arrays, change.defaultPosition, change.config)
         work.continueProgress(result)
-        work.resetThumbnails("layoutChange:$kind")
+        screen.thumbnails.reset("layoutChange:$kind")
         if (kind == PdfOperationKind.SIGN) work.refreshChecks()
-        if (kind == PdfOperationKind.DELETE_SELECTED) work.removed(list.removeSelected())
+        if (kind == PdfOperationKind.DELETE_SELECTED) listShell.removed(list.removeSelected())
 
         val warns = kind == PdfOperationKind.IMPORT
         reload(
@@ -608,7 +613,7 @@ class MainScreenOperations internal constructor(
         }
         cancelRestoring = true
         work.cancelProgress()
-        work.dropReloads()
+        screen.loader.drop()
         rebuilding = false
         scope.launch { restoreAfterCancel(layout = kind == PdfOperationKind.LAYOUT) }
     }
@@ -626,7 +631,7 @@ class MainScreenOperations internal constructor(
             !read.workspaceLeft -> list.arraysCleared()
         }
 
-        work.resetThumbnails("cancelLongRunningWorkAndCleanup")
+        screen.thumbnails.reset("cancelLongRunningWorkAndCleanup")
 
         if (layout) {
             runCatching {

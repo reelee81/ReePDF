@@ -456,7 +456,6 @@ class R8SmokeActivity : Activity() {
         }
         val operation = PdfImportOperation(
             files = files(),
-            saveSelection = {},
             input = PdfImportOperation.Input(
                 sources = listOf(source),
                 oldPerGroup = per(),
@@ -486,7 +485,6 @@ class R8SmokeActivity : Activity() {
         val probe = PdfImportOperation.probe(copy, null)
         val operation = PdfImportOperation(
             files = files(),
-            saveSelection = {},
             input = PdfImportOperation.Input(
                 sources = listOf(PdfImportOperation.Source(copy, null, probe.failure)),
                 oldPerGroup = per(),
@@ -525,7 +523,6 @@ class R8SmokeActivity : Activity() {
     private fun change(change: PdfLayoutChangeOperation.Change, newConfig: NupConfig = config) {
         val operation = PdfLayoutChangeOperation(
             files = files(),
-            saveSelection = {},
             input = PdfLayoutChangeOperation.Input(
                 change = change,
                 perGroup = per(),
@@ -545,7 +542,6 @@ class R8SmokeActivity : Activity() {
     private fun sign(signature: File, highDpi: Boolean, scanEffect: Boolean, grayscale: Boolean) {
         val operation = PdfSignOperation(
             files = files(),
-            saveSelection = {},
             input = PdfSignOperation.Input(
                 signature = SignedPageRenderer.Signature(
                     file = signature,
@@ -577,7 +573,6 @@ class R8SmokeActivity : Activity() {
     private fun output(password: ByteArray?): File {
         val operation = PdfOutputOperation(
             files = PdfOutputOperation.Files(dir, nup, setOf("nup_temp.pdf", "source_temp", "source_temp_copy", "nup_temp_copy.pdf")),
-            saveSelection = {},
             input = PdfOutputOperation.Input(
                 baseName = "R8 smoke",
                 password = password,
@@ -770,7 +765,6 @@ class R8SmokeActivity : Activity() {
     private suspend fun project(edited: File) {
         val operation = PdfViewerEditOperation(
             files = files(),
-            saveSelection = {},
             input = PdfViewerEditOperation.Input(
                 config = config,
                 builtConfig = config,

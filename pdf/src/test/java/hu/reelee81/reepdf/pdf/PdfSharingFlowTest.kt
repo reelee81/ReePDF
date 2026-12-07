@@ -279,7 +279,6 @@ class PdfSharingFlowTest {
                     dir, File(dir, "source_temp"), nup(),
                     WorkFileBackup(dir, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf")
                 ),
-                saveSelection = {},
                 input = PdfViewerEditOperation.Input(
                     config = single, builtConfig = single, crops = emptyMap(),
                     rotation = IntArray(2), position = IntArray(2) { 5 }, defaultPosition = 5,
@@ -325,7 +324,6 @@ class PdfSharingFlowTest {
 
     private fun export(password: ByteArray? = this.password) = PdfOutputOperation(
         files = PdfOutputOperation.Files(dir, nup(), setOf("nup_temp.pdf", "source_temp", "source_temp_copy", "nup_temp_copy.pdf")),
-        saveSelection = {},
         input = PdfOutputOperation.Input(
             baseName = "Labels",
             password = password,

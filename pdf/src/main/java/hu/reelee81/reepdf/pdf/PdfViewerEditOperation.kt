@@ -16,7 +16,6 @@ import kotlinx.coroutines.withContext
 
 class PdfViewerEditOperation(
     private val files: PdfLayoutChangeOperation.Files,
-    private val saveSelection: () -> Unit,
     private val input: Input,
     private val progress: PdfLayoutChangeOperation.Progress,
     private val copyEdited: (File) -> Unit,
@@ -50,7 +49,6 @@ class PdfViewerEditOperation(
             ) {
                 files.backup.backup { job?.ensureActive() }
                 backedUp = true
-                saveSelection()
 
                 try {
                     if (work.exists()) work.delete()
