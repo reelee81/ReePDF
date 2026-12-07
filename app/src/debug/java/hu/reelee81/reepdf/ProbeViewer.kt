@@ -1,12 +1,14 @@
 package hu.reelee81.reepdf
 
 import android.content.Intent
+import androidx.compose.ui.geometry.Rect
 import androidx.lifecycle.ViewModelProvider
 import hu.reelee81.reepdf.viewer.ViewerEditQuestion
 import hu.reelee81.reepdf.viewer.ViewerEditTool
 import hu.reelee81.reepdf.viewer.ViewerState
 import hu.reelee81.reepdf.viewer.ViewerTextPoint
 import hu.reelee81.reepdf.viewer.ViewerWait
+import java.util.Locale
 
 class ProbeViewer(private val screen: PdfViewer) {
     private val model: PdfViewerModel
@@ -19,7 +21,7 @@ class ProbeViewer(private val screen: PdfViewer) {
         return when (command) {
             "viewer" -> state(state)
             "vwEdit" -> edit(state)
-            "vwStroke" -> stroke(state)
+            "vwStroke" -> stroke(state, first)
             "vwBack" -> {
                 back()
                 "ok=1"
@@ -40,6 +42,7 @@ class ProbeViewer(private val screen: PdfViewer) {
             "vwStep" -> ProbeViewerHold.step(state)
             "vwOrient" -> ProbeWindow.orient(screen, first)
             "vwSearch" -> search(state)
+            "vwPageBox" -> pageBox(state, first)
             else -> "error=command"
         }
     }
@@ -86,7 +89,45 @@ class ProbeViewer(private val screen: PdfViewer) {
             "held=${flag(ProbeViewerHold.held)}",
             "dialogs=$dialogs",
             "panels=none"
-        ) + ProbeWindow.keys(screen)).joinToString("|")
+        ) + place(state) + tools(state) + ProbeWindow.keys(screen)).joinToString("|")
+    }
+
+    private fun place(state: ViewerState): List<String> {
+        val view = state.viewport
+        val surface = ProbeSurface.box(screen, view, state.bottomGap)
+        val page = state.currentPage
+        return listOf(
+            "surface=${ProbeSurface.text(view, surface)}",
+            "curPage=$page",
+            "pageBox=${ProbeSurface.onScreen(surface, pageRect(state, page))}",
+            "zoom=${state.resumeState().spot?.zoom?.let { "%.3f".format(Locale.ROOT, it) } ?: "-"}"
+        )
+    }
+
+    private fun tools(state: ViewerState): List<String> {
+        val settings = state.editor.settings
+        val pad = state.editor.signatures.pad
+        return listOf(
+            "color=#%06X".format(Locale.ROOT, settings.color(settings.swatchTool) and 0xFFFFFF),
+            "mark=${settings.formSymbol.name}",
+            "underline=${settings.underlineStyle.name}",
+            "padStrokes=${pad?.strokes?.size ?: "-"}",
+            "padWidth=${pad?.width ?: "-"}"
+        )
+    }
+
+    private fun pageRect(state: ViewerState, page: Int): Rect? {
+        val pages = state.layout ?: return null
+        if (page !in 0 until pages.pageCount) return null
+        return state.screenRect(page, Rect(0f, 0f, pages.width(page).toFloat(), pages.height(page).toFloat()))
+    }
+
+    private fun pageBox(state: ViewerState, page: String?): String {
+        val index = page?.toIntOrNull() ?: return "error=page"
+        val view = state.viewport ?: return "error=ready"
+        val surface = ProbeSurface.box(screen, view, state.bottomGap) ?: return "error=surface"
+        val shown = pageRect(state, index) ?: return "error=page"
+        return "ok=1|box=${ProbeSurface.onScreen(surface, shown)}"
     }
 
     private fun edit(state: ViewerState): String {
@@ -95,14 +136,26 @@ class ProbeViewer(private val screen: PdfViewer) {
         return if (state.editor.isActive) "ok=1" else "error=refused"
     }
 
-    private fun stroke(state: ViewerState): String {
+    private fun stroke(state: ViewerState, where: String?): String {
         val editor = state.editor
         if (!editor.isActive) return "error=editing"
+        val points = when (where) {
+            null -> STROKE
+            CENTER -> centered(state) ?: return "error=ready"
+            else -> return "error=where"
+        }
         editor.selectTool(ViewerEditTool.PEN)
-        editor.beginStroke(0, STROKE.first(), STROKE_STEP, STROKE_STEP)
-        STROKE.drop(1).forEach(editor::extendStroke)
+        editor.beginStroke(0, points.first(), STROKE_STEP, STROKE_STEP)
+        points.drop(1).forEach(editor::extendStroke)
         editor.endStroke()
         return "ok=1|changes=${flag(editor.state.hasChanges)}"
+    }
+
+    private fun centered(state: ViewerState): List<ViewerTextPoint>? {
+        val pages = state.layout ?: return null
+        val dx = (pages.width(0) / 2).toFloat() - (STROKE.minOf { it.x } + STROKE.maxOf { it.x }) / 2
+        val dy = (pages.height(0) / 2).toFloat() - (STROKE.minOf { it.y } + STROKE.maxOf { it.y }) / 2
+        return STROKE.map { ViewerTextPoint(it.x + dx, it.y + dy) }
     }
 
     private fun back() {
@@ -170,6 +223,7 @@ class ProbeViewer(private val screen: PdfViewer) {
     private companion object {
         const val COMMAND = "k"
         const val FIRST = "a"
+        const val CENTER = "center"
         const val STROKE_STEP = 1f
         const val PAD_STEP = 0.002f
         val STROKE = listOf(

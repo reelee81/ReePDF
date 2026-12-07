@@ -5,6 +5,7 @@ import android.content.Intent
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
@@ -12,11 +13,12 @@ import androidx.compose.ui.semantics.getOrNull
 import kotlin.math.roundToInt
 
 object ProbeSemantics {
-    val COMMANDS = setOf("dlgBox", "dlgDesc")
+    val COMMANDS = setOf("dlgBox", "dlgDesc", "dlgProgress")
 
     fun run(screen: Activity, intent: Intent): String = find(screenNodes(screen.window.decorView), intent)
 
     fun find(nodes: List<SemanticsNode>, intent: Intent): String {
+        if (intent.getStringExtra(COMMAND) == "dlgProgress") return progress(nodes, intent)
         val text = intent.getStringExtra(FIRST)
         if (text.isNullOrEmpty()) return "error=text"
         val read: (SemanticsNode) -> String? = if (intent.getStringExtra(COMMAND) == "dlgDesc") ::description else ::text
@@ -34,6 +36,16 @@ object ProbeSemantics {
         return "$left,$top,${left + node.size.width},${top + node.size.height}"
     }
 
+    private fun progress(nodes: List<SemanticsNode>, intent: Intent): String {
+        val label = intent.getStringExtra(FIRST)
+        if (label.isNullOrEmpty()) return "error=text"
+        val value = intent.getStringExtra(SECOND)?.toFloatOrNull() ?: return "error=value"
+        val node = nodes.lastOrNull { description(it) == label && SemanticsActions.SetProgress in it.config } ?: return "error=missing"
+        val before = node.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current
+        val done = node.config[SemanticsActions.SetProgress].action?.invoke(value) == true
+        return "ok=1|done=${ProbeWindow.flag(done)}|before=${before ?: "-"}|box=${box(node)}"
+    }
+
     private fun description(node: SemanticsNode): String? = node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("")
 
     private fun screenNodes(view: View): List<SemanticsNode> = when (view) {
@@ -44,4 +56,5 @@ object ProbeSemantics {
 
     private const val COMMAND = "k"
     private const val FIRST = "a"
+    private const val SECOND = "b"
 }

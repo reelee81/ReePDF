@@ -34,7 +34,16 @@ class ProbeCropper(private val screen: PageCropper) {
             "panels=none",
             "page=${state.pageOnScreen()?.let { "${it.left},${it.top},${it.right},${it.bottom}" } ?: "-"}",
             "view=${state.surface.viewport?.let { "${it.width},${it.height}" } ?: "-"}"
-        ) + ProbeWindow.keys(screen)).joinToString("|")
+        ) + place(state) + ProbeWindow.keys(screen)).joinToString("|")
+    }
+
+    private fun place(state: PageCropperState): List<String> {
+        val view = state.surface.viewport
+        val surface = ProbeSurface.box(screen, view, bottomGap = false)
+        return listOf(
+            "surface=${ProbeSurface.text(view, surface)}",
+            "frameBox=${ProbeSurface.onScreen(surface, state.frameOnScreen())}"
+        )
     }
 
     private fun set(frame: String?, all: String?): String {

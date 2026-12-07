@@ -3,6 +3,7 @@ package hu.reelee81.reepdf
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.Rect
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
@@ -29,6 +30,10 @@ object ProbeWindow {
     }
 
     fun flag(value: Boolean): String = if (value) "1" else "0"
+
+    fun rect(box: Rect): String = "${box.left},${box.top},${box.right},${box.bottom}"
+
+    fun clean(text: CharSequence?): String = text?.toString().orEmpty().replace(Regex("[|\"\\n\\r]"), "_")
 
     private val ORIENTATIONS = mapOf(
         "portrait" to ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,

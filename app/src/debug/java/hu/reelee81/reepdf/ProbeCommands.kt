@@ -13,6 +13,7 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
+import androidx.appcompat.widget.Toolbar
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.widget.ImageViewCompat
@@ -43,6 +44,11 @@ class ProbeCommands(private val screen: MainActivity) {
             "tap" -> tap(first)
             "cell" -> cell(first)
             "cellTap" -> cellTap(first, intent.getStringExtra(SECOND))
+            "cellBox" -> cellBox(first, intent.getStringExtra(SECOND))
+            "listBox" -> ProbeViews.describe(screen.findViewById(R.id.rv_thumbnails))
+            "viewBox" -> viewBox(first)
+            "tooltip" -> ProbeViews.tooltip()
+            "menuClose" -> menuClose()
             "icon" -> iconInfo(first)
             "saveXml" -> file(first, screen::writeSettingsXml)
             "loadXml" -> file(first, screen::readSettingsXml)
@@ -105,6 +111,7 @@ class ProbeCommands(private val screen: MainActivity) {
             "focus=${focus ?: "none"}",
             "cursor=$cursor",
             "hold=${flag(ProbeHold.held)}",
+            "menuShown=${flag(screen.findViewById<Toolbar>(R.id.toolbar)?.isOverflowMenuShowing == true)}",
             "instance=${System.identityHashCode(screen)}"
         ) + errors + buttons + list + operations + restored() + ProbeDialogs(screen).state()).joinToString("|")
     }
@@ -171,6 +178,28 @@ class ProbeCommands(private val screen: MainActivity) {
         if (!view.isShown || !view.isEnabled) return "error=disabled"
         view.performClick()
         return "ok=1"
+    }
+
+    private fun cellBox(index: String?, part: String?): String {
+        val id = CELL_PARTS[part] ?: return "error=part"
+        val view = when (val lookup = cellView(index)) {
+            is CellLookup.Found -> lookup.view.findViewById<View>(id)
+            is CellLookup.Missing -> return lookup.reply
+        }
+        return ProbeViews.describe(view)
+    }
+
+    private fun viewBox(name: String?): String {
+        if (name.isNullOrEmpty()) return "error=name"
+        val view = ProbeViews.named(screen.window.decorView, name) ?: return "error=missing"
+        return ProbeViews.describe(view)
+    }
+
+    private fun menuClose(): String {
+        val toolbar = screen.findViewById<Toolbar>(R.id.toolbar) ?: return "error=toolbar"
+        val shown = toolbar.isOverflowMenuShowing
+        toolbar.hideOverflowMenu()
+        return "ok=1|was=${flag(shown)}"
     }
 
     private sealed interface CellLookup {
@@ -389,6 +418,8 @@ class ProbeCommands(private val screen: MainActivity) {
             "crop" to R.id.btn_crop,
             "position" to R.id.btn_position
         )
+
+        val CELL_PARTS = CELL_TAPS + ("image" to R.id.iv_thumbnail)
 
         val POSITION_ICONS = intArrayOf(
             R.drawable.ic_position_00_24,

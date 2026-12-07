@@ -12,16 +12,34 @@ import android.view.ViewConfiguration
 
 object ProbeTouch {
     private val handler = Handler(Looper.getMainLooper())
-    private var busy = false
+    private var since: Long? = null
+    private var last: String? = null
 
     fun start(intent: Intent, reply: BroadcastReceiver.PendingResult) {
         val gesture = gesture(intent.getStringExtra(FIRST), intent.getStringExtra(SECOND)) ?: return answer(reply, "error=args")
-        if (gesture.moveMs + gesture.holdMs > MAX_MS) return answer(reply, "error=long")
+        val nowait = when (intent.getStringExtra(THIRD)) {
+            null -> false
+            NOWAIT -> true
+            else -> return answer(reply, "error=mode")
+        }
+        if (gesture.totalMs > if (nowait) MAX_NOWAIT_MS else MAX_MS) return answer(reply, "error=long")
         val screen = ProbeScreens.front ?: return answer(reply, "error=screen")
-        if (busy) return answer(reply, "error=busy")
-        if (!inside(screen, gesture.fromX, gesture.fromY) || !inside(screen, gesture.toX, gesture.toY)) return answer(reply, "error=outside")
-        busy = true
-        Run(screen, gesture, reply).start()
+        if (since != null) return answer(reply, "error=busy")
+        if (gesture.points().any { (x, y) -> !inside(screen, x, y) }) return answer(reply, "error=outside")
+        val run = Run(screen, gesture, reply.takeUnless { nowait })
+        last = null
+        if (nowait) answer(reply, "ok=1|started=1")
+        run.start()
+    }
+
+    fun state(): String {
+        val started = since
+        val result = last
+        return when {
+            started != null -> "touch=running|ms=${SystemClock.uptimeMillis() - started}"
+            result != null -> "touch=done|$result"
+            else -> "touch=none"
+        }
     }
 
     private fun answer(reply: BroadcastReceiver.PendingResult, result: String) {
@@ -29,19 +47,33 @@ object ProbeTouch {
         reply.finish()
     }
 
+    private class Finger(val fromX: Float, val fromY: Float, val toX: Float, val toY: Float, val back: Float = 0f) {
+        fun at(share: Float): Pair<Float, Float> {
+            val along = when {
+                back == 0f -> share
+                share <= 0.5f -> share * 2f
+                else -> 1f - (share * 2f - 1f) * back
+            }
+            return (fromX + (toX - fromX) * along) to (fromY + (toY - fromY) * along)
+        }
+    }
+
     private class Gesture(
-        val fromX: Float,
-        val fromY: Float,
-        val toX: Float,
-        val toY: Float,
+        val fingers: List<Finger>,
+        val startHoldMs: Long,
         val moveMs: Long,
-        val holdMs: Long
-    )
+        val endHoldMs: Long
+    ) {
+        val totalMs: Long
+            get() = startHoldMs + moveMs + endHoldMs
+
+        fun points(): List<Pair<Float, Float>> = fingers.flatMap { listOf(it.at(0f), it.at(0.5f), it.at(1f)) }
+    }
 
     private class Run(
         private val screen: Activity,
         private val gesture: Gesture,
-        private val reply: BroadcastReceiver.PendingResult
+        private val reply: BroadcastReceiver.PendingResult?
     ) : Runnable {
         private var downTime = 0L
         private var frame = 0
@@ -49,38 +81,39 @@ object ProbeTouch {
 
         fun start() {
             downTime = SystemClock.uptimeMillis()
-            handled = send(MotionEvent.ACTION_DOWN, downTime, gesture.fromX, gesture.fromY) ?: return
+            since = downTime
+            handled = send(MotionEvent.ACTION_DOWN, downTime, 1, 0f) ?: return
+            if (gesture.fingers.size > 1) send(secondFinger(MotionEvent.ACTION_POINTER_DOWN), downTime, 2, 0f) ?: return
             schedule()
         }
 
         override fun run() {
             val now = SystemClock.uptimeMillis()
             val elapsed = now - downTime
-            if (gesture.moveMs > 0) {
-                val share = (elapsed.toFloat() / gesture.moveMs).coerceAtMost(1f)
-                val x = gesture.fromX + (gesture.toX - gesture.fromX) * share
-                val y = gesture.fromY + (gesture.toY - gesture.fromY) * share
-                send(MotionEvent.ACTION_MOVE, now, x, y) ?: return
+            if (gesture.moveMs > 0 && elapsed >= gesture.startHoldMs) {
+                val share = ((elapsed - gesture.startHoldMs).toFloat() / gesture.moveMs).coerceAtMost(1f)
+                send(MotionEvent.ACTION_MOVE, now, gesture.fingers.size, share) ?: return
             }
-            if (elapsed < gesture.moveMs + gesture.holdMs) {
+            if (elapsed < gesture.totalMs) {
                 schedule()
                 return
             }
-            send(MotionEvent.ACTION_UP, now, gesture.toX, gesture.toY) ?: return
+            if (gesture.fingers.size > 1) send(secondFinger(MotionEvent.ACTION_POINTER_UP), now, 2, 1f) ?: return
+            send(MotionEvent.ACTION_UP, now, 1, 1f) ?: return
             done("ok=1|down=${ProbeWindow.flag(handled)}|ms=$elapsed")
         }
 
         private fun schedule() {
             frame++
-            handler.postAtTime(this, minOf(downTime + frame * FRAME_MS, downTime + gesture.moveMs + gesture.holdMs))
+            handler.postAtTime(this, minOf(downTime + frame * FRAME_MS, downTime + gesture.totalMs))
         }
 
-        private fun send(action: Int, time: Long, x: Float, y: Float): Boolean? {
+        private fun send(action: Int, time: Long, count: Int, share: Float): Boolean? {
             if (screen.isFinishing || screen.isDestroyed) {
                 done("error=gone")
                 return null
             }
-            val event = event(downTime, time, action, x, y)
+            val event = event(downTime, time, action, gesture.fingers.take(count).map { it.at(share) })
             val at = IntArray(2)
             screen.window.decorView.getLocationOnScreen(at)
             event.offsetLocation(-at[0].toFloat(), -at[1].toFloat())
@@ -92,27 +125,46 @@ object ProbeTouch {
         }
 
         private fun done(result: String) {
-            busy = false
-            answer(reply, result)
+            since = null
+            last = result
+            reply?.let { answer(it, result) }
         }
     }
 
     private fun gesture(kind: String?, spec: String?): Gesture? {
         val numbers = spec?.split(',')?.map { it.trim().toFloatOrNull() ?: return null } ?: return null
         return when (kind) {
-            "tap" -> numbers.takeIf { it.size == 2 }?.let { (x, y) -> Gesture(x, y, x, y, 0, TAP_MS) }
+            "tap" -> numbers.takeIf { it.size == 2 }?.let { (x, y) -> Gesture(listOf(Finger(x, y, x, y)), 0, 0, TAP_MS) }
             "long" -> numbers.takeIf { it.size in 2..3 }?.let { values ->
-                val hold = values.getOrNull(2)?.toLong() ?: (ViewConfiguration.getLongPressTimeout() + LONG_EXTRA_MS)
-                if (hold <= 0) null else Gesture(values[0], values[1], values[0], values[1], 0, hold)
+                val hold = values.getOrNull(2)?.toLong() ?: longPressMs()
+                if (hold <= 0) null else Gesture(listOf(Finger(values[0], values[1], values[0], values[1])), 0, 0, hold)
             }
             "drag" -> numbers.takeIf { it.size in 5..6 }?.let { values ->
                 val move = values[4].toLong()
                 val hold = values.getOrNull(5)?.toLong() ?: 0
-                if (move <= 0 || hold < 0) null else Gesture(values[0], values[1], values[2], values[3], move, hold)
+                if (move <= 0 || hold < 0) null else Gesture(listOf(Finger(values[0], values[1], values[2], values[3])), 0, move, hold)
+            }
+            "long-drag" -> numbers.takeIf { it.size in 5..8 }?.let { values ->
+                val move = values[4].toLong()
+                val press = values.getOrNull(5)?.toLong() ?: longPressMs()
+                val hold = values.getOrNull(6)?.toLong() ?: 0
+                val back = values.getOrNull(7) ?: 0f
+                if (move <= 0 || press <= 0 || hold < 0 || back < 0f || back > MAX_BACK) null
+                else Gesture(listOf(Finger(values[0], values[1], values[2], values[3], back)), press, move, hold)
+            }
+            "pinch" -> numbers.takeIf { it.size in 9..10 }?.let { values ->
+                val move = values[8].toLong()
+                val hold = values.getOrNull(9)?.toLong() ?: 0
+                if (move <= 0 || hold < 0) null
+                else Gesture(listOf(Finger(values[0], values[1], values[4], values[5]), Finger(values[2], values[3], values[6], values[7])), 0, move, hold)
             }
             else -> null
         }
     }
+
+    private fun longPressMs(): Long = ViewConfiguration.getLongPressTimeout() + LONG_EXTRA_MS
+
+    private fun secondFinger(action: Int): Int = action or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
 
     private fun inside(screen: Activity, x: Float, y: Float): Boolean {
         val decor = screen.window.decorView
@@ -121,27 +173,35 @@ object ProbeTouch {
         return x >= at[0] && y >= at[1] && x < at[0] + decor.width && y < at[1] + decor.height
     }
 
-    private fun event(down: Long, time: Long, action: Int, x: Float, y: Float): MotionEvent {
-        val properties = MotionEvent.PointerProperties().apply {
-            id = 0
-            toolType = MotionEvent.TOOL_TYPE_FINGER
+    private fun event(down: Long, time: Long, action: Int, points: List<Pair<Float, Float>>): MotionEvent {
+        val properties = Array(points.size) { index ->
+            MotionEvent.PointerProperties().apply {
+                id = index
+                toolType = MotionEvent.TOOL_TYPE_FINGER
+            }
         }
-        val coordinates = MotionEvent.PointerCoords().apply {
-            this.x = x
-            this.y = y
-            pressure = 1f
-            size = 1f
+        val coordinates = Array(points.size) { index ->
+            MotionEvent.PointerCoords().apply {
+                x = points[index].first
+                y = points[index].second
+                pressure = 1f
+                size = 1f
+            }
         }
         return MotionEvent.obtain(
-            down, time, action, 1, arrayOf(properties), arrayOf(coordinates),
+            down, time, action, points.size, properties, coordinates,
             0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0
         )
     }
 
     private const val FIRST = "a"
     private const val SECOND = "b"
+    private const val THIRD = "c"
+    private const val NOWAIT = "nowait"
     private const val FRAME_MS = 16L
     private const val TAP_MS = 80L
     private const val LONG_EXTRA_MS = 300L
     private const val MAX_MS = 3000L
+    private const val MAX_NOWAIT_MS = 30000L
+    private const val MAX_BACK = 2f
 }

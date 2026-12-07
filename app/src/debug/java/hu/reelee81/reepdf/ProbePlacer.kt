@@ -31,7 +31,16 @@ class ProbePlacer(private val screen: SignaturePlacer) {
             "asking=${flag(state.asking)}",
             "dialogs=${if (state.asking) "question" else "none"}",
             "panels=none"
-        ) + ProbeWindow.keys(screen)).joinToString("|")
+        ) + place(state) + ProbeWindow.keys(screen)).joinToString("|")
+    }
+
+    private fun place(state: SignaturePlacerState): List<String> {
+        val view = state.surface.viewport
+        val surface = ProbeSurface.box(screen, view, bottomGap = false)
+        return listOf(
+            "surface=${ProbeSurface.text(view, surface)}",
+            "signBox=${ProbeSurface.onScreen(surface, state.signatureOnScreen())}"
+        )
     }
 
     private fun finish(save: Boolean): String {

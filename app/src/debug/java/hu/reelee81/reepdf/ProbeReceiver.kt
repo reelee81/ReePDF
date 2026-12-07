@@ -11,6 +11,10 @@ class ProbeReceiver : BroadcastReceiver() {
             ProbeTouch.start(intent, goAsync())
             return
         }
+        if (command == "touchState") {
+            resultData = ProbeTouch.state()
+            return
+        }
         val front = ProbeScreens.front
         resultData = when {
             command in ProbeSemantics.COMMANDS && front != null && front !is MainActivity -> ProbeSemantics.run(front, intent)
