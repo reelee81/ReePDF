@@ -74,8 +74,10 @@ class MainScreenStartup internal constructor(
                     MainReload(plan.firstVisible, plan.firstOffset, restorePrevious = !plan.recreated, selected = plan.selected, thumbnailsFrom = 0)
                 ) {
                     afterArrays {
-                        operations.hideUpdate()
-                        work.unlockOrientation()
+                        if (plan.recreated) {
+                            operations.hideUpdate()
+                            work.unlockOrientation()
+                        }
                         finish()
                     }
                 }
@@ -193,12 +195,12 @@ class MainScreenStartup internal constructor(
     private fun applyResults() {
         if (signing?.isActive == true) return
         val operations = screen.operations
-        while (MainScreenRestore.resultApplies(done, operations.isFree)) {
+        while (MainScreenRestore.resultApplies(done, operations.canStart(MainStarter.RESULT))) {
             if (!applyNext()) return
         }
         if (!done || resultsWaiting?.isActive == true || (placer == null && crop == null && viewer == null)) return
         resultsWaiting = scope.launch {
-            operations.awaitFree()
+            operations.awaitStart(MainStarter.RESULT)
             resultsWaiting = null
             applyResults()
         }
@@ -207,13 +209,15 @@ class MainScreenStartup internal constructor(
     private fun applyNext(): Boolean {
         val placer = placer
         if (placer != null) {
-            this.placer = null
             if (!placer.saved) {
+                this.placer = null
                 screen.signatures.placerCancelled(placer.signaturePath)
                 return true
             }
             signing = scope.launch {
-                screen.signatures.placerSaved(placer)
+                screen.signatures.placerSaved(placer) {
+                    if (this@MainScreenStartup.placer === placer) this@MainScreenStartup.placer = null
+                }
                 signing = null
                 applyResults()
             }

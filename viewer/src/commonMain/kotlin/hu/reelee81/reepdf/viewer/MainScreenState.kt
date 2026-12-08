@@ -11,6 +11,8 @@ import hu.reelee81.reepdf.core.MainValues
 import hu.reelee81.reepdf.core.SettingsProfile
 import hu.reelee81.reepdf.core.SettingsStore
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 
 interface MainScreenSettings {
     fun <T> locked(block: (SettingsStore) -> T): T
@@ -72,7 +74,12 @@ class MainScreenState(
     var isStarted = false
         private set
 
-    val list: MainScreenList = MainScreenList(shell) { fields.layout() }
+    var isStopped = false
+        private set
+
+    private val awake = MutableStateFlow(true)
+
+    val list: MainScreenList = MainScreenList(shell, ::isHeld) { fields.layout() }
 
     val thumbnails: MainThumbnails = MainThumbnails(list, renderer, listShell)
 
@@ -84,19 +91,25 @@ class MainScreenState(
 
     val startup: MainScreenStartup = MainScreenStartup(scope, runner, startupShell, work, shell, this)
 
-    val dialogs: MainScreenDialogs = MainScreenDialogs(version, dialogShell, list::currentPosition, operations::position, ::showLayer)
+    val dialogs: MainScreenDialogs = MainScreenDialogs(version, dialogShell, list::currentPosition, operations::position, ::showLayer, ::isHeld) { operations.isFree }
 
     val signatures: MainScreenSignatures = MainScreenSignatures(scope, settings, shell, signatureShell, this)
 
-    val isBusy: Boolean
-        get() = fields.isProfileBusy || list.dragging
+    val isHeld: Boolean
+        get() = list.dragging
 
     internal fun showLayer() = dialogShell.showLayer(dialogs.shown.isNotEmpty() || operations.progressShown)
 
     fun started() {
         isStarted = true
+        isStopped = false
         thumbnails.start()
         thumbnails.requestShown()
+        awake.value = true
+    }
+
+    suspend fun awaitStarted() {
+        awake.first { it }
     }
 
     fun resumed() {
@@ -110,10 +123,13 @@ class MainScreenState(
 
     fun stopped() {
         isStarted = false
+        isStopped = true
+        awake.value = false
         if (!operations.handedOver) thumbnails.stop()
     }
 
     fun destroyed(finishing: Boolean, newest: Boolean) {
+        loader.destroyed()
         thumbnails.close()
         isAlive = false
         isEnded = true

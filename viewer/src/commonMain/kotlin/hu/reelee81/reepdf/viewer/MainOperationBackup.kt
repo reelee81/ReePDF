@@ -26,6 +26,23 @@ class MainOperationBackup {
 
     @Volatile private var layout = NO_LAYOUT
 
+    @Volatile var owner = 0L
+        private set
+
+    fun take(selected: Collection<Int>, first: Int?, offset: Int, config: NupConfig, defaultPosition: Int) {
+        owner++
+        saveSelection(selected, first, offset)
+        saveLayout(config, defaultPosition)
+    }
+
+    fun release(owner: Long): Boolean {
+        if (owner != this.owner) return false
+        clear()
+        return true
+    }
+
+    fun owns(owner: Long): Boolean = owner == this.owner
+
     fun saveSelection(selected: Collection<Int>, first: Int?, offset: Int) {
         selection = Selection(selected.toSet(), first, offset)
     }

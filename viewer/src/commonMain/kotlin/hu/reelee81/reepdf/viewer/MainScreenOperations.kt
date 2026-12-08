@@ -39,12 +39,12 @@ interface MainScreenRunner {
     fun abandon(id: Long)
 }
 
-enum class MainStarter(val waitsForScreen: Boolean) {
+enum class MainStarter(val waitsForScreen: Boolean, val releasesHold: Boolean = false) {
     USER(true),
     INCOMING(true),
     FIELDS(false),
     PROFILE(false),
-    DRAG(false),
+    DRAG(false, releasesHold = true),
     RESULT(false)
 }
 
@@ -156,6 +156,7 @@ class MainScreenOperations internal constructor(
     private var notifiedAt = 0L
     private var thumbnailPercent: Int? = null
     private var pageSizesShare: Int? = null
+    private var dragSelection: MainListSpot? = null
     private val incoming = ArrayDeque<Any>()
 
     var operationWindow: MainProgressWindow? by mutableStateOf(null)
@@ -171,8 +172,6 @@ class MainScreenOperations internal constructor(
     var percentShown = false
         private set
     var rebuilding = false
-        private set
-    var cancelRestoring = false
         private set
     var pendingSavePath: String? = null
         private set
@@ -197,24 +196,45 @@ class MainScreenOperations internal constructor(
     val hasIncoming: Boolean
         get() = incoming.isNotEmpty()
 
+    val defersRecreation: Boolean
+        get() = blocked || screen.isHeld
+
     fun busy(): MainBusy = MainBusy(
         operationShown,
         updateShown,
         blocked,
         screen.dialogs.isOpen(MainDialog.PASSWORD),
         work.backgroundWork || screen.loader.reading,
-        screen.isBusy,
+        screen.fields.isProfileBusy,
+        screen.isHeld,
         runner.state.value
     )
 
-    suspend fun awaitFree() {
+    fun canStart(starter: MainStarter): Boolean =
+        !screen.isEnded && !screen.isStopped && busy().startsOperation(starter.waitsForScreen, starter.releasesHold)
+
+    suspend fun awaitStart(starter: MainStarter) {
         while (true) {
             runner.state.first { it is PdfOperationState.Idle }
+            screen.awaitStarted()
             yield()
-            if (isFree) return
+            if (canStart(starter)) return
             delay(RETRY_MS.milliseconds)
         }
     }
+
+    fun startWhenFree(starter: MainStarter, start: () -> Unit) {
+        if (canStart(starter)) {
+            start()
+            return
+        }
+        scope.launch {
+            awaitStart(starter)
+            start()
+        }
+    }
+
+    fun mayLift(): Boolean = canStart(MainStarter.DRAG) && !screen.isHeld && !screen.list.reloading && screen.dialogs.shown.isEmpty()
 
     fun freshStart() {
         when (val start = PdfOperationScreen.onFreshStart(runner.state.value)) {
@@ -302,17 +322,27 @@ class MainScreenOperations internal constructor(
     }
 
     fun dragStarted() {
-        saveSelection(screen.list.selectedSlots(), listShell.spot())
+        val spot = listShell.spot()
+        dragSelection = MainListSpot(spot.first, spot.offset, screen.list.selectedSlots().toSet())
         screen.list.dragStarted()
     }
 
-    fun reorder(order: List<Int>) {
-        if (order.isEmpty()) return
-        change(PdfOperationKind.REORDER, MainChange.Reorder(order), savesSelection = false, starter = MainStarter.DRAG)
+    fun dropped(changed: Boolean) {
+        if (changed) {
+            val list = screen.list
+            val order = list.takeReorder()
+            if (order != null && reorder(order)) list.dragFinished() else list.dragRefused()
+        }
+        dragSelection = null
+        shell.showButtons()
+        work.maybeRecreate()
     }
 
+    fun reorder(order: List<Int>): Boolean =
+        order.isNotEmpty() && change(PdfOperationKind.REORDER, MainChange.Reorder(order), saved = dragSelection, starter = MainStarter.DRAG)
+
     fun rebuild(profilePosition: Int?, starter: MainStarter): Boolean {
-        if (screen.isEnded || rebuilding || !busy().startsOperation(starter.waitsForScreen)) return false
+        if (rebuilding || !canStart(starter)) return false
         rebuilding = true
         val list = screen.list
         return change(
@@ -332,7 +362,7 @@ class MainScreenOperations internal constructor(
     }
 
     fun start(kind: PdfOperationKind, starter: MainStarter, launch: (MainStart) -> Long?): Boolean =
-        start(kind, starter, null, screen.list.defaultPosition, savesSelection = true, launch)
+        start(kind, starter, null, screen.list.defaultPosition, saved = null, launch)
 
     fun onState(state: PdfOperationState) {
         when (val step = PdfOperationScreen.step(state, shownId, overlayOwned, discarding, handoverId)) {
@@ -424,11 +454,11 @@ class MainScreenOperations internal constructor(
         kind: PdfOperationKind,
         change: MainChange,
         defaultPosition: Int = screen.list.defaultPosition,
-        savesSelection: Boolean = true,
+        saved: MainListSpot? = null,
         starter: MainStarter = MainStarter.USER
     ): Boolean {
         return (change is MainChange.Rebuild || work.hasSourceParts) &&
-            start(kind, starter, change, defaultPosition, savesSelection, work::launchChange)
+            start(kind, starter, change, defaultPosition, saved, work::launchChange)
     }
 
     private fun start(
@@ -436,10 +466,10 @@ class MainScreenOperations internal constructor(
         starter: MainStarter,
         change: MainChange?,
         defaultPosition: Int,
-        savesSelection: Boolean,
+        saved: MainListSpot?,
         launch: (MainStart) -> Long?
     ): Boolean {
-        if (screen.isEnded || !busy().startsOperation(starter.waitsForScreen)) return false
+        if (!canStart(starter)) return false
         val list = screen.list
         val slots = list.selectedSlots()
         val start = MainStart(
@@ -454,12 +484,12 @@ class MainScreenOperations internal constructor(
             selected = if (kind == PdfOperationKind.SIGN) slots.sorted() else slots,
             groups = if (kind == PdfOperationKind.SIGN) list.groups(slots).sorted() else emptyList()
         )
-        val spot = listShell.spot()
-        if (kind == PdfOperationKind.SIGN) cancelRestoring = false
+        val selection = saved ?: listShell.spot().let { MainListSpot(it.first, it.offset, start.selected.toSet()) }
+        val layout = list.mapping
+        val position = list.defaultPosition
         showOperation(start.message)
         work.lockOrientation()
         screen.thumbnails.pause()
-        if (savesSelection) saveSelection(start.selected, spot)
         val id = launch(start)
         if (id == null) {
             rebuilding = false
@@ -469,16 +499,14 @@ class MainScreenOperations internal constructor(
             work.unlockOrientation()
             return false
         }
+        backup.take(selection.selected.orEmpty(), selection.first, selection.offset, layout, position)
         shownId = id
         return true
     }
 
-    private fun saveSelection(selected: List<Int>, spot: MainListSpot) {
-        backup.saveSelection(selected, spot.first, spot.offset)
-    }
-
     private fun attach(message: String, updateUi: Boolean) {
         overlayOwned = true
+        if (!updateUi && !operationShown) runCatching { backup.saveLayout(screen.list.mapping, screen.list.defaultPosition) }
         if (updateUi) showUpdate(null) else showOperation(message)
         work.lockOrientation()
         screen.thumbnails.pause()
@@ -611,7 +639,6 @@ class MainScreenOperations internal constructor(
             hideWindows()
             showUpdate(null)
         }
-        cancelRestoring = true
         work.cancelProgress()
         screen.loader.drop()
         rebuilding = false
@@ -660,7 +687,6 @@ class MainScreenOperations internal constructor(
         reload(MainReload(saved.first, saved.offset, restorePrevious = true, selected = saved.selected, thumbnailsFrom = 0)) {
             work.unlockOrientation()
             hideUpdate()
-            cancelRestoring = false
             finishHandover()
         }
     }
@@ -668,7 +694,6 @@ class MainScreenOperations internal constructor(
     private fun showOperation(message: String) {
         val resolved = message.ifBlank { work.workingText }
         val wasShowing = operationShown
-        if (!wasShowing) runCatching { backup.saveLayout(screen.list.mapping, screen.list.defaultPosition) }
         overlayOwned = true
         if (!wasShowing) {
             work.acceptProgress()

@@ -3,6 +3,9 @@ package hu.reelee81.reepdf
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.view.Choreographer
 
 class ProbeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -15,8 +18,16 @@ class ProbeReceiver : BroadcastReceiver() {
             resultData = ProbeTouch.state()
             return
         }
+        if (command == "cell") {
+            afterNextFrame(goAsync()) { answer(command, intent) }
+            return
+        }
+        resultData = answer(command, intent)
+    }
+
+    private fun answer(command: String, intent: Intent): String {
         val front = ProbeScreens.front
-        resultData = when {
+        return when {
             command in ProbeSemantics.COMMANDS && front != null && front !is MainActivity -> ProbeSemantics.run(front, intent)
             command.startsWith("cropper") -> ProbeScreens.cropper?.let { ProbeCropper(it).run(intent) } ?: "cropper=0"
             command.startsWith("placer") -> ProbeScreens.placer?.let { ProbePlacer(it).run(intent) } ?: "placer=0"
@@ -24,5 +35,22 @@ class ProbeReceiver : BroadcastReceiver() {
             command == "recreateMain" || command == "stateBehind" -> ProbeScreens.latestMain?.let { ProbeCommands(it).run(intent) } ?: "main=0"
             else -> ProbeScreens.main?.let { ProbeCommands(it).run(intent) } ?: "main=0"
         }
+    }
+
+    private fun afterNextFrame(reply: PendingResult, answer: () -> String) {
+        val handler = Handler(Looper.getMainLooper())
+        var done = false
+        val finish = Runnable {
+            if (done) return@Runnable
+            done = true
+            reply.resultData = answer()
+            reply.finish()
+        }
+        Choreographer.getInstance().postFrameCallback { handler.post(finish) }
+        handler.postDelayed(finish, FRAME_WAIT_MS)
+    }
+
+    private companion object {
+        const val FRAME_WAIT_MS = 500L
     }
 }

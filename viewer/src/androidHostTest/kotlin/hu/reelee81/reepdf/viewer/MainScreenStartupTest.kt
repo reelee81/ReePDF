@@ -29,6 +29,7 @@ import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -76,8 +77,24 @@ class MainScreenStartupTest {
         assertFalse(operations.blocked)
         work.releaseReload()
         settle()
-        assertCalls("reload", "observe", "showButtons", "hideUpdate", "layer false", "unlock")
+        assertCalls("reload", "observe", "showButtons")
         assertTrue(startup.done)
+    }
+
+    @Test
+    fun aFreshStartLeavesTheWindowAndTheLockOfAnOperationStartedDuringItsReload() {
+        startup.restore(null)
+        settle()
+        assertTrue(operations.start(PdfOperationKind.IMPORT, MainStarter.INCOMING, work::launch))
+        settle()
+        assertTrue(operations.blocked)
+        val started = calls.size
+        work.releaseReload()
+        settle()
+        assertTrue(startup.done)
+        assertTrue(operations.blocked)
+        assertNotNull(operations.operationWindow)
+        assertFalse(calls.drop(started).any { it == "hideUpdate" || it == "unlock" })
     }
 
     @Test
@@ -254,6 +271,26 @@ class MainScreenStartupTest {
     }
 
     @Test
+    fun aResultWhoseStartupEndsInTheBackgroundStartsOnlyWhenTheScreenIsShownAgain() {
+        startup.restore(record(placer = null, crop = CROPPED, viewer = null, fields = null))
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        work.releaseReload(MainListCells(2, null, null, 595f, 842f))
+        settle()
+        listShell.runLater()
+        state.stopped()
+        for (slot in 0..1) renderer.draw(state.thumbnails.key(slot))
+        listShell.shown = 0..1
+        listShell.frame()
+        settle()
+        assertTrue(startup.done)
+        assertTrue(work.started.isEmpty())
+        state.started()
+        settle()
+        assertEquals(PdfOperationKind.CROP, work.started.single().kind)
+    }
+
+    @Test
     fun aResultArrivingWhileTheSavedPlacerIsReadIsAppliedAfterTheSigning() {
         started()
         list.loaded(MainListCells(2, null, null, 595f, 842f))
@@ -305,6 +342,41 @@ class MainScreenStartupTest {
         runner.acknowledge(1)
         settle()
         assertResults("launch CROP")
+    }
+
+    @Test
+    fun aResultArrivingWhileAPageIsHeldStartsOnlyAfterTheDrop() {
+        started()
+        list.loaded(MainListCells(3, null, null, 595f, 842f))
+        operations.dragStarted()
+        startup.cropArrived(CROPPED)
+        elapse(2_000)
+        assertResults()
+        assertFalse(list.dragEnded())
+        operations.dropped(changed = false)
+        elapse(500)
+        assertResults("launch CROP")
+    }
+
+    @Test
+    fun aSavedPlacementReadAsTheScreenStopsStaysInTheRecordAndSignsWhenTheScreenIsShownAgain() {
+        started()
+        list.loaded(MainListCells(2, null, null, 595f, 842f))
+        list.select(0, checked = true)
+        signatureShell.sizes[SIGNATURE] = MainImageSize(300, 100)
+        signatureShell.hold = CompletableDeferred()
+        signatureShell.starts = { operations.sign(it.starter, work::launch) }
+        startup.placerArrived(SIGNED)
+        settle()
+        state.stopped()
+        signatureShell.hold?.complete(Unit)
+        settle()
+        assertResults("size $SIGNATURE")
+        assertSame(SIGNED, startup.saved(null).placer)
+        state.started()
+        settle()
+        assertResults("size $SIGNATURE", "sign $SIGNATURE RESULT", "launch SIGN")
+        assertNull(startup.saved(null).placer)
     }
 
     @Test
@@ -527,6 +599,21 @@ class MainScreenStartupTest {
         assertEquals(PdfOperationKind.LAYOUT, work.started.single().kind)
         state.resumed()
         assertEquals(1, work.started.size)
+    }
+
+    @Test
+    fun aFieldLeftByTheRecreationWaitsUntilTheScreenIsStartedAgain() {
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = savedFields("3", MainField.ROWS, "2", name = "Label_2_", landscape = false)))
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        state.resumed()
+        state.stopped()
+        work.releaseReload()
+        settle()
+        assertTrue(work.started.isEmpty())
+        state.started()
+        settle()
+        assertEquals(PdfOperationKind.LAYOUT, work.started.single().kind)
     }
 
     @Test

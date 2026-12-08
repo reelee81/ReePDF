@@ -6,6 +6,8 @@ import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainScreenSaved
 import hu.reelee81.reepdf.core.MainValues
 import hu.reelee81.reepdf.core.NupConfig
+import hu.reelee81.reepdf.core.PageArrays
+import hu.reelee81.reepdf.core.PdfOperationKind
 import hu.reelee81.reepdf.core.SettingsProfile
 import hu.reelee81.reepdf.core.SettingsStore
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +39,7 @@ class MainListLoaderTest {
     private val thumbnails = state.thumbnails
 
     init {
+        state.started()
         state.resumed()
         list.loaded(MainListCells(4, null, null, 595f, 842f))
         calls.clear()
@@ -78,6 +81,22 @@ class MainListLoaderTest {
     }
 
     @Test
+    fun aListLaidOutDuringTheWatchdogRedrawLeavesNoTimerBehind() {
+        reload()
+        work.releaseReload(cells(2))
+        listShell.runLater()
+        listShell.frame()
+        assertTrue(listShell.watching)
+        for (slot in 0..1) renderer.draw(thumbnails.key(slot))
+        listShell.shown = 0..1
+        calls.clear()
+        listShell.advance(500)
+        assertTrue("started" in calls)
+        assertFalse(listShell.watching)
+        assertEquals(0, listShell.waiting)
+    }
+
+    @Test
     fun anOperationStartedByTheReleaseKeepsItsCancelItsSelectionAndItsLock() {
         work.holdsUnlock = true
         listShell.spot = MainListSpot(1, -9)
@@ -101,14 +120,101 @@ class MainListLoaderTest {
     }
 
     @Test
-    fun theReleaseDisablesTheCancelOfAWindowStillShownAndKeepsItsCopies() {
+    fun theReleaseDisablesTheCancelBeforeTheWindowHidesAndDropsTheCopiesAfterIt() {
         operations.rotate(0)
-        operations.reload(MainReload(null, 0, restorePrevious = false, selected = null), null)
+        val window = requireNotNull(operations.operationWindow)
+        runner.finish(FakeResult(MainApplied(list.arrays, 5, state.fields.layout(), emptyList(), cleared = false, pageSizes = null)))
+        operations.onState(runner.state.value)
+        assertTrue(window.cancelEnabled)
+        calls.clear()
         work.releaseReload()
-        assertFalse(requireNotNull(operations.operationWindow).cancelEnabled)
+        assertFalse(window.cancelEnabled)
+        assertFalse(operations.operationShown)
+        assertFalse("dropCancelCopies" in calls)
+        listShell.runLater()
+        assertEquals(listOf("dropCancelCopies", "maybeRecreate"), calls.takeLast(2))
+    }
+
+    @Test
+    fun aReleaseLeavesTheCancelAndTheBackupOfAnOperationStartedWhileItWaited() {
+        reloadAndWait()
+        list.select(1, true)
+        operations.rotate(0)
+        releaseWaiting()
+        assertTrue(requireNotNull(operations.operationWindow).cancelEnabled)
+        assertEquals(setOf(1), backup.read(0).selected)
+    }
+
+    @Test
+    fun aReleaseDuringTheCancelOfAnOperationStartedWhileItWaitedKeepsTheCancelCopies() {
+        reloadAndWait()
+        operations.rotate(0)
+        operations.cancelPressed()
+        assertFalse(operations.operationShown)
+        releaseWaiting()
+        assertFalse("dropCancelCopies" in calls)
+    }
+
+    @Test
+    fun aReleaseQueuedBeforeTheScreenEndedDoesNothing() {
+        operations.rotate(0)
+        reload()
+        work.releaseReload(cells(6))
+        listShell.runLater()
+        listShell.shown = 0..1
+        listShell.frame()
+        for (slot in 0..5) arrive(slot)
+        startupShell.ending = true
         calls.clear()
         listShell.runLater()
-        assertCalls("maybeRecreate")
+        assertFalse("started" in calls)
+        assertFalse("dropCancelCopies" in calls)
+        assertTrue(requireNotNull(operations.operationWindow).cancelEnabled)
+    }
+
+    @Test
+    fun aReleaseDuringADragDropsTheEarlierCopiesAndTheReorderStillSavesTheSelectionOfItsLift() {
+        reloadAndWait()
+        list.select(3, true)
+        listShell.spot = MainListSpot(1, -4)
+        operations.dragStarted()
+        releaseWaiting()
+        assertTrue("dropCancelCopies" in calls)
+        list.select(3, false)
+        listShell.spot = MainListSpot(0, 0)
+        list.dragMoved(0, 2)
+        assertTrue(list.dragEnded())
+        operations.dropped(changed = true)
+        assertEquals(PdfOperationKind.REORDER, work.started.single().kind)
+        val saved = backup.read(0)
+        assertEquals(setOf(3), saved.selected)
+        assertEquals(listOf(1, -4), listOf(saved.first, saved.offset))
+    }
+
+    @Test
+    fun aDragThatMovedNothingLetsTheReleaseClearTheBackupAndDropTheCopies() {
+        reloadAndWait()
+        list.select(3, true)
+        operations.dragStarted()
+        assertFalse(list.dragEnded())
+        operations.dropped(changed = false)
+        releaseWaiting()
+        assertEquals(emptySet<Int>(), backup.read(0).selected)
+        assertTrue("dropCancelCopies" in calls)
+    }
+
+    @Test
+    fun aReleaseLeavesTheCancelAndTheBackupOfAReorderStartedWhileItWaited() {
+        reloadAndWait()
+        list.select(1, true)
+        operations.dragStarted()
+        list.dragMoved(0, 2)
+        assertTrue(list.dragEnded())
+        operations.dropped(changed = true)
+        releaseWaiting()
+        assertTrue(requireNotNull(operations.operationWindow).cancelEnabled)
+        assertEquals(setOf(1), backup.read(0).selected)
+        assertFalse("dropCancelCopies" in calls)
     }
 
     @Test
@@ -119,7 +225,7 @@ class MainListLoaderTest {
         operations.cancelPressed()
         runner.cancelled()
         operations.onState(runner.state.value)
-        assertTrue(operations.cancelRestoring)
+        assertTrue(operations.updateShown)
         calls.clear()
         listShell.runLater()
         assertCalls("maybeRecreate")
@@ -160,7 +266,7 @@ class MainListLoaderTest {
         work.releaseReload(cells(8))
         assertCalls("list inserted 8", "showButtons")
         listShell.runLater()
-        assertCalls("list inserted 8", "showButtons", "list scrollTo 6 -20", "list changed 1..1", "list changed 5..5", "showButtons")
+        assertCalls("list inserted 8", "showButtons", "list scrollTo 6 -20", "list changed 1..5", "showButtons")
         assertEquals(listOf(1, 5), list.selectedSlots())
         val live = MainScreenSaved.Spot(2, -3, 0)
         assertSame(live, list.savedSpot(live))
@@ -175,6 +281,23 @@ class MainListLoaderTest {
         calls.clear()
         listShell.runLater()
         assertCalls("list scrollTo 3 -12")
+    }
+
+    @Test
+    fun aHeadingBeyondTheShorterListIsDroppedAndTheListStaysAtItsStart() {
+        listShell.spot = MainListSpot(8, -12)
+        operations.reload(MainReload(null, 0, restorePrevious = true, selected = null), null)
+        assertTrue("list removedAll 4" in calls)
+        work.releaseReload(cells(8))
+        calls.clear()
+        listShell.runLater()
+        assertCalls()
+        listShell.spot = MainListSpot(6, -12)
+        operations.reload(MainReload(null, 0, restorePrevious = true, selected = null), null)
+        work.releaseReload(cells(7))
+        calls.clear()
+        listShell.runLater()
+        assertCalls("list scrollTo 6 -12")
     }
 
     @Test
@@ -269,6 +392,86 @@ class MainListLoaderTest {
     }
 
     @Test
+    fun aReloadOfAStoppedScreenReleasesWithoutWaitingForTheThumbnails() {
+        state.stopped()
+        reload()
+        work.releaseReload(cells(6))
+        assertFalse("started" in calls)
+        listShell.runLater()
+        assertTrue("started" in calls)
+        assertFalse(listShell.watching)
+        assertFalse(calls.any { it.startsWith("render request") })
+    }
+
+    @Test
+    fun aHandedOverReloadOfAScreenStoppedBeforeItsFirstLayoutReleasesAtOnce() {
+        handedOver()
+        state.stopped()
+        work.releaseReload(cells(6))
+        listShell.runLater()
+        assertFalse(operations.handedOver)
+        assertTrue("acknowledge 1" in calls)
+        assertFalse(listShell.watching)
+        assertEquals(0, listShell.waiting)
+        assertFalse(calls.any { it.startsWith("render request") })
+    }
+
+    @Test
+    fun aHandedOverReloadWhoseScreenStopsBeforeItsFirstLayoutReleasesAtTheNextCheck() {
+        handedOver()
+        work.releaseReload(cells(6))
+        listShell.runLater()
+        state.stopped()
+        listShell.advance(499)
+        assertTrue(operations.handedOver)
+        listShell.advance(1)
+        assertFalse(operations.handedOver)
+    }
+
+    @Test
+    fun aHandedOverReloadStoppedAfterItsFirstLayoutStillWaitsForTheThumbnails() {
+        handedOver()
+        work.releaseReload(cells(6))
+        listShell.runLater()
+        listShell.shown = 0..1
+        listShell.frame()
+        state.stopped()
+        listShell.advance(500)
+        assertTrue(operations.handedOver)
+        for (slot in 0..5) arrive(slot)
+        listShell.runLater()
+        assertFalse(operations.handedOver)
+    }
+
+    @Test
+    fun aScreenStoppedWhileTheReloadWaitsReleasesAtTheNextCheck() {
+        reload()
+        work.releaseReload(cells(12))
+        listShell.runLater()
+        listShell.shown = 0..1
+        listShell.frame()
+        state.stopped()
+        listShell.advance(499)
+        assertFalse("started" in calls)
+        listShell.advance(1)
+        assertTrue("started" in calls)
+    }
+
+    @Test
+    fun aThumbnailThatFailedBeforeTheWaitBeganDoesNotHoldTheRelease() {
+        reload()
+        work.releaseReload(cells(6))
+        listShell.runLater()
+        renderer.failed += thumbnails.key(5)
+        listShell.shown = 0..1
+        listShell.frame()
+        assertFalse(calls.any { it == "render request ${thumbnails.key(5)} 5" })
+        for (slot in 0..4) arrive(slot)
+        listShell.runLater()
+        assertTrue("started" in calls)
+    }
+
+    @Test
     fun anEndingScreenStopsWaitingWithoutARelease() {
         reload()
         work.releaseReload(cells(8))
@@ -280,15 +483,31 @@ class MainListLoaderTest {
     }
 
     @Test
-    fun aListThatCannotBeWatchedIsReleasedAtOnce() {
-        listShell.watchable = false
+    fun aDestroyedScreenStopsTheWaitingReloadWithAllItsTimers() {
         reload()
-        work.releaseReload(cells(4))
+        work.releaseReload(cells(6))
         listShell.runLater()
-        assertTrue("started" in calls)
-        calls.clear()
+        listShell.shown = 0..1
+        listShell.frame()
+        assertTrue(listShell.waiting > 0)
+        state.destroyed(finishing = false, newest = true)
+        assertEquals(0, listShell.waiting)
+        assertFalse(listShell.watching)
+        for (slot in 0..5) arrive(slot)
         listShell.advance(700_000)
         assertFalse("started" in calls)
+    }
+
+    @Test
+    fun aDestroyedScreenStartsNoWaitForAListShownAfterIt() {
+        reload()
+        work.releaseReload(cells(6))
+        state.destroyed(finishing = false, newest = true)
+        calls.clear()
+        listShell.runLater()
+        assertEquals(0, listShell.waiting)
+        assertFalse(listShell.watching)
+        assertCalls()
     }
 
     @Test
@@ -307,6 +526,30 @@ class MainListLoaderTest {
 
     private fun reload(name: String = "started", from: Int? = 0) {
         operations.reload(MainReload(null, 0, restorePrevious = false, selected = null, thumbnailsFrom = from)) { calls += name }
+    }
+
+    private fun handedOver() {
+        list.applied(PageArrays(IntArray(4), IntArray(4) { 5 }, emptyMap()), 5, state.fields.layout())
+        operations.rotate(0)
+        runner.finish(FakeResult(MainApplied(list.arrays, 5, state.fields.layout(), emptyList(), cleared = false, pageSizes = null)))
+        operations.onState(runner.state.value)
+        assertTrue(operations.handedOver)
+    }
+
+    private fun reloadAndWait() {
+        operations.reload(MainReload(null, 0, restorePrevious = false, selected = null), null)
+        work.releaseReload(cells(6))
+        listShell.runLater()
+        listShell.shown = 0..1
+        listShell.frame()
+        assertFalse(listShell.watching)
+    }
+
+    private fun releaseWaiting() {
+        calls.clear()
+        for (slot in 0..5) arrive(slot)
+        listShell.runLater()
+        assertTrue("maybeRecreate" in calls)
     }
 
     private fun arrive(slot: Int) {

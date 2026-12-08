@@ -188,7 +188,7 @@ class MainScreenFields internal constructor(
     fun saveProfile(profile: SettingsProfile) {
         scope.launch {
             profileActions.withLock {
-                operations.awaitFree()
+                operations.awaitStart(MainStarter.PROFILE)
                 save(profile)
             }
         }
@@ -199,7 +199,7 @@ class MainScreenFields internal constructor(
         scope.launch {
             try {
                 profileActions.withLock {
-                    operations.awaitFree()
+                    operations.awaitStart(MainStarter.PROFILE)
                     load(profile)
                 }
             } finally {
@@ -252,6 +252,7 @@ class MainScreenFields internal constructor(
         } finally {
             loading = false
         }
+        if (rebuildRequested && shell.hasWorkFile) operations.awaitStart(MainStarter.PROFILE)
         val rebuilt = rebuildRequested && shell.hasWorkFile &&
             ProfileLoadRebuild.isNeeded(list.built, layout(), list.positions, list.defaultPosition, profilePosition) &&
             operations.rebuild(profilePosition, MainStarter.PROFILE)
@@ -359,8 +360,8 @@ class MainScreenFields internal constructor(
         scope.launch {
             try {
                 while (true) {
-                    operations.awaitFree()
-                    if (!isProfileBusy && !list.dragging) break
+                    operations.awaitStart(MainStarter.FIELDS)
+                    if (!isProfileBusy) break
                     delay(RETRY_MS.milliseconds)
                 }
             } finally {

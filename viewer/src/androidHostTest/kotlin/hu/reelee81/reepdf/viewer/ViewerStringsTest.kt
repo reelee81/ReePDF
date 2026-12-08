@@ -65,6 +65,18 @@ class ViewerStringsTest {
         val FORMAT_ARGUMENT = Regex("""%\d+\$[ds]""")
         val VIEWER_ONLY = setOf(
             "cancel_text",
+            "crop_title",
+            "selection_select_all",
+            "position_selected_pages",
+            "rotate_left",
+            "delete",
+            "select",
+            "position",
+            "go_to_list_start",
+            "go_to_list_end",
+            "rotate_selected_pages_left",
+            "delete_selected_pages",
+            "page_size_cm_by_cm",
             "pdf_edits_restore_incomplete",
             "pdf_edits_save_interrupted",
             "edit_scroll",

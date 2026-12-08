@@ -47,6 +47,7 @@ class MainScreenSignaturesTest {
 
     init {
         fields.loadCurrent()
+        state.started()
         state.resumed()
         list.loaded(MainListCells(4, null, null, 595f, 842f))
         list.applied(PageArrays(IntArray(4), IntArray(4) { 5 }, emptyMap()), 5, fields.layout())
@@ -116,9 +117,9 @@ class MainScreenSignaturesTest {
     @Test
     fun onlyAListedSignatureIsPreselected() {
         list.select(1, checked = true)
-        opened(UPPER)
+        reopened(UPPER)
         assertEquals(1, chooser().selected)
-        opened("/s/label.png")
+        reopened("/s/label.png")
         assertNull(chooser().selected)
     }
 
@@ -274,7 +275,7 @@ class MainScreenSignaturesTest {
         signatures.selectSignature(0)
         signatures.place(0)
         settle()
-        opened(FIRST)
+        reopened(FIRST)
         assertNull(state.startup.saved(null).placer)
     }
 
@@ -412,14 +413,20 @@ class MainScreenSignaturesTest {
         assertEquals(2, chooser().selected)
     }
 
-    private fun opened(preselect: String? = null) {
-        signatures.open(preselect)
+    private fun opened() {
+        signatures.open()
+        settle()
+        calls.clear()
+    }
+
+    private fun reopened(preselect: String) {
+        signatures.reopen(preselect)
         settle()
         calls.clear()
     }
 
     private fun placerSaved(result: MainPlacerResult) {
-        scope.launch { signatures.placerSaved(result) }
+        scope.launch { signatures.placerSaved(result) {} }
     }
 
     private fun chooser(): MainScreenDialog.SignatureChooser = dialogs.shown.filterIsInstance<MainScreenDialog.SignatureChooser>().single()

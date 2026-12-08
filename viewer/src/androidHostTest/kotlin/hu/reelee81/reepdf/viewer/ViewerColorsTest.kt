@@ -41,6 +41,43 @@ class ViewerColorsTest {
     }
 
     @Test
+    fun theListColorsKeepTheOldLightValues() {
+        assertEquals(
+            listOf(
+                "#FF808080", "#FFFFFFFF", "#FFFFFFFF", "#FFFFFFFF", "#FFA6A6A6",
+                "#FFE5E5E5", "#FFA6A6A6", "#FFFFFFFF", "#FF808080", "#FFFFFFFF", "#FFF59393"
+            ),
+            listColors(ViewerColors.light)
+        )
+    }
+
+    @Test
+    fun theListColorsKeepTheOldDarkValues() {
+        assertEquals(
+            listOf(
+                "#FF333333", "#FFFFFFFF", "#FFFFFFFF", "#FFFFFFFF", "#FF1A1A1A",
+                "#FF808080", "#FF1A1A1A", "#FFFFFFFF", "#FF808080", "#FF808080", "#FFF59393"
+            ),
+            listColors(ViewerColors.dark)
+        )
+    }
+
+    private fun listColors(colors: ViewerColors): List<String> =
+        listOf(
+            colors.listCard,
+            colors.thumbText,
+            colors.listScroller,
+            colors.listButton.default,
+            colors.listButton.of(ReeColorState.DISABLED),
+            colors.listCheck.default,
+            colors.listCheck.of(ReeColorState.DISABLED, ReeColorState.CHECKED),
+            colors.listCheck.of(ReeColorState.CHECKED),
+            colors.thumbIcon,
+            colors.thumbIconLandscape,
+            colors.thumbCropped
+        ).map(::hex)
+
+    @Test
     fun theDialogPanelAndRowColorsKeepTheirLightValues() {
         val colors = ViewerColors.light
         assertEquals(

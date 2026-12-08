@@ -250,12 +250,12 @@ class MainScreenFieldsTest {
         val editor = CompletableDeferred<Unit>()
         profiles.editor = editor
         fields.loadProfile(SettingsProfile.ONE)
-        assertTrue(state.isBusy)
+        assertTrue(state.fields.isProfileBusy)
         fields.onFrame(true)
         leave(MainField.COLUMNS, "2")
         assertStarted(0)
         editor.complete(Unit)
-        assertFalse(state.isBusy)
+        assertFalse(state.fields.isProfileBusy)
         assertStarted(1)
         assertProfilePositions(listOf(5))
     }
@@ -271,10 +271,10 @@ class MainScreenFieldsTest {
         editor.complete(Unit)
         assertText(MainField.ROWS, "1")
         assertStarted(1)
-        assertTrue(state.isBusy)
+        assertTrue(state.fields.isProfileBusy)
         finish()
         assertText(MainField.ROWS, "2")
-        assertFalse(state.isBusy)
+        assertFalse(state.fields.isProfileBusy)
         assertStartedRows(listOf(1, 2))
     }
 
@@ -325,6 +325,36 @@ class MainScreenFieldsTest {
         leave(MainField.ROWS, "1")
         finish()
         assertStarted(1)
+    }
+
+    @Test
+    fun aFieldLeftDuringAnOperationRebuildsOnlyAfterTheScreenIsStartedAgain() {
+        startAlive()
+        leave(MainField.COLUMNS, "2")
+        leave(MainField.ROWS, "2")
+        state.stopped()
+        finish()
+        assertStartedRows(listOf(1))
+        state.started()
+        assertStartedRows(listOf(1, 2))
+    }
+
+    @Test
+    fun aProfileLoadThatEndsInTheBackgroundRebuildsOnlyAfterTheScreenIsStartedAgain() {
+        current(MainSettings.ROWS, "3")
+        startAlive()
+        val editor = CompletableDeferred<Unit>()
+        profiles.editor = editor
+        fields.loadProfile(SettingsProfile.ONE)
+        state.stopped()
+        editor.complete(Unit)
+        assertText(MainField.ROWS, "1")
+        assertStarted(0)
+        assertTrue(state.fields.isProfileBusy)
+        state.started()
+        assertStartedRows(listOf(1))
+        assertProfilePositions(listOf(5))
+        assertFalse(state.fields.isProfileBusy)
     }
 
     @Test

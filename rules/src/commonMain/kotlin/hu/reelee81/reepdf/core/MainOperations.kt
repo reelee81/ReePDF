@@ -70,18 +70,17 @@ class MainBusy(
     val passwordShown: Boolean,
     val backgroundWork: Boolean,
     val screenBusy: Boolean,
+    val held: Boolean,
     val operation: PdfOperationState
 ) {
     val takesIncoming: Boolean
-        get() = !(operationShown || updateShown || passwordShown || backgroundWork || screenBusy || PdfOperationScreen.isPending(operation))
-
-    val startsImport: Boolean
-        get() = !blocked && !screenBusy && operation is PdfOperationState.Idle
+        get() = !(operationShown || updateShown || passwordShown || backgroundWork || screenBusy || held || PdfOperationScreen.isPending(operation))
 
     val isFree: Boolean
         get() = operation is PdfOperationState.Idle && !blocked
 
-    fun startsOperation(waitsForScreen: Boolean): Boolean = isFree && !(waitsForScreen && screenBusy)
+    fun startsOperation(waitsForScreen: Boolean, releasesHold: Boolean): Boolean =
+        isFree && (releasesHold || !held) && !(waitsForScreen && screenBusy)
 }
 
 object MainOperations {

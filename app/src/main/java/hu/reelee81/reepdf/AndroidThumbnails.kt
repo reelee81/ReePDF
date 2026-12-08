@@ -70,7 +70,10 @@ class AndroidThumbnails(
 
     override fun clear() = cache.evictAll()
 
-    override fun shutdown() = scheduler.shutdown()
+    override fun shutdown() {
+        scheduler.shutdown()
+        cache.evictAll()
+    }
 
     private fun rendered(key: String, result: Result<AndroidBitmapRasterTarget>) {
         val image = result.fold(

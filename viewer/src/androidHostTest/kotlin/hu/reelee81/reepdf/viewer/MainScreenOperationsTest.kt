@@ -49,6 +49,7 @@ class MainScreenOperationsTest {
 
     init {
         fields.loadCurrent()
+        state.started()
         state.resumed()
         list.loaded(MainListCells(4, null, null, 595f, 842f))
         list.applied(PageArrays(IntArray(4), IntArray(4) { 5 }, emptyMap()), 5, fields.layout())
@@ -140,12 +141,19 @@ class MainScreenOperationsTest {
     }
 
     @Test
-    fun onlyTheReorderDoesNotSaveTheSelection() {
+    fun theReorderSavesTheSelectionOfItsLiftAndTheOthersTheirOwn() {
         list.select(2, checked = true)
-        started { operations.reorder(listOf(1, 0, 3, 2)) }
-        assertEquals(emptySet<Int>(), backup.read(defaultPosition = 0).selected)
-        started { operations.rotate(0) }
+        operations.dragStarted()
+        list.select(0, checked = true)
+        list.dragMoved(1, 3)
+        assertTrue(list.dragEnded())
+        operations.dropped(changed = true)
+        assertEquals(PdfOperationKind.REORDER, work.started.single().kind)
         assertEquals(setOf(2), backup.read(defaultPosition = 0).selected)
+        finish(null)
+        started { operations.rotate(0) }
+        assertEquals(2, list.selectedCount)
+        assertEquals(list.selectedSlots().toSet(), backup.read(defaultPosition = 0).selected)
     }
 
     @Test
@@ -175,6 +183,51 @@ class MainScreenOperationsTest {
         assertEquals(setOf(2), saved.selected)
         assertEquals(5, saved.first)
         assertEquals(-7, saved.offset)
+    }
+
+    @Test
+    fun aDropAfterAMoveStartsTheReorderThenShowsTheButtons() {
+        operations.dragStarted()
+        list.dragMoved(0, 2)
+        assertTrue(list.dragEnded())
+        calls.clear()
+        operations.dropped(changed = true)
+        val start = work.started.single()
+        assertEquals(PdfOperationKind.REORDER, start.kind)
+        assertEquals(MainChange.Reorder(listOf(1, 2, 0, 3)), start.change)
+        assertFalse(list.dragging)
+        assertNull(list.takeReorder())
+        assertEquals(listOf("showButtons", "maybeRecreate"), calls.takeLast(2))
+    }
+
+    @Test
+    fun aDropWhoseReorderCannotStartPutsThePagesBack() {
+        val before = shownOrder()
+        operations.dragStarted()
+        list.dragMoved(0, 2)
+        assertTrue(list.dragEnded())
+        assertEquals(listOf(1, 2, 0, 3), shownOrder())
+        runner.start(PdfOperationKind.ROTATION, "Busy")
+        calls.clear()
+        operations.dropped(changed = true)
+        assertTrue(work.started.isEmpty())
+        assertEquals(before, shownOrder())
+        assertFalse(list.dragging)
+        assertNull(list.takeReorder())
+        assertEquals(listOf("showButtons", "maybeRecreate"), calls.takeLast(2))
+    }
+
+    @Test
+    fun aDropWithoutAMoveShowsTheButtonsAndRunsADeferredRecreation() {
+        operations.dragStarted()
+        assertTrue(operations.defersRecreation)
+        assertFalse(list.dragEnded())
+        assertFalse(operations.defersRecreation)
+        calls.clear()
+        operations.dropped(changed = false)
+        assertTrue(work.started.isEmpty())
+        assertFalse(list.dragging)
+        assertCalls("showButtons", "maybeRecreate")
     }
 
     @Test
@@ -267,15 +320,24 @@ class MainScreenOperationsTest {
     }
 
     @Test
-    fun aTapWaitsForADragButTheReorderAndTheProfileRebuildDoNot() {
-        list.dragStarted()
+    fun aHeldPageHoldsBackEveryStartButItsOwnReorder() {
+        list.select(0, checked = true)
+        operations.dragStarted()
+        list.dragMoved(0, 2)
         operations.rotate(0)
         operations.emptyPage()
         assertFalse(operations.start(PdfOperationKind.OPEN, MainStarter.USER, work::launch))
+        assertFalse(operations.start(PdfOperationKind.IMPORT, MainStarter.INCOMING, work::launch))
+        assertFalse(operations.start(PdfOperationKind.VIEWER_EDIT, MainStarter.RESULT, work::launch))
+        operations.crop(1, null, allPages = false)
+        operations.sign(MainStarter.RESULT, work::launch)
+        assertFalse(operations.rebuild(null, MainStarter.FIELDS))
+        assertFalse(operations.rebuild(9, MainStarter.PROFILE))
         assertTrue(work.started.isEmpty())
-        started { operations.reorder(listOf(1, 0, 2, 3)) }
-        assertTrue(operations.rebuild(9, MainStarter.PROFILE))
-        assertEquals(listOf(PdfOperationKind.REORDER, PdfOperationKind.LAYOUT), work.started.map { it.kind })
+        for (starter in MainStarter.entries) assertEquals("$starter", starter == MainStarter.DRAG, operations.canStart(starter))
+        assertTrue(list.dragEnded())
+        operations.dropped(changed = true)
+        assertEquals(listOf(PdfOperationKind.REORDER), work.started.map { it.kind })
     }
 
     @Test
@@ -326,7 +388,7 @@ class MainScreenOperationsTest {
         assertTrue(operations.handedOver)
         calls.clear()
         work.releaseReload()
-        assertCalls("showButtons", "hideWindows", "layer false", "unlock", "acknowledge 1", "render closeDocuments")
+        assertCalls("showButtons", "hideWindows", "layer false", "unlock", "acknowledge 1")
         assertFalse(operations.blocked)
         assertFalse(operations.handedOver)
         assertEquals(PdfOperationState.Idle, runner.state.value)
@@ -401,7 +463,7 @@ class MainScreenOperationsTest {
         calls.clear()
         fail()
         assertCalls("acknowledge 1", "tell OperationFailed(failure=ROTATION, reason=broken)", "hideWindows", "layer false", "unlock")
-        assertFalse(operations.cancelRestoring)
+        assertFalse(operations.updateShown)
     }
 
     @Test
@@ -414,11 +476,11 @@ class MainScreenOperationsTest {
             "hideWindows", "layer false", "notify Updating ${MainOperations.PROGRESS_NONE}", "resetProgress", "layer true",
             "cancelProgress", "readArrays", "render closeDocuments", "list thumbnailsReset", "render clear", "acceptProgress", "list removedAll 4", "reload"
         )
-        assertTrue(operations.cancelRestoring)
+        assertTrue(operations.updateShown)
         calls.clear()
         work.releaseReload()
         assertCalls("showButtons", "unlock", "hideUpdate", "layer false")
-        assertFalse(operations.cancelRestoring)
+        assertFalse(operations.updateShown)
         assertFalse(operations.blocked)
     }
 
@@ -445,8 +507,8 @@ class MainScreenOperationsTest {
         assertReload(MainReload(3, -12, restorePrevious = true, selected = setOf(2), thumbnailsFrom = 0))
         calls.clear()
         work.releaseReload()
-        assertCalls("showButtons", "unlock", "hideUpdate", "layer false", "acknowledge 1", "render closeDocuments")
-        assertFalse(operations.cancelRestoring)
+        assertCalls("showButtons", "unlock", "hideUpdate", "layer false", "acknowledge 1")
+        assertFalse(operations.updateShown)
     }
 
     @Test
@@ -741,6 +803,8 @@ class MainScreenOperationsTest {
         assertEquals(expected, start.change)
         assertEquals(defaultPosition, start.defaultPosition)
     }
+
+    private fun shownOrder(): List<Int> = (0 until list.count).map(list::group)
 
     private fun assertCalls(vararg expected: String) = assertEquals(expected.toList(), calls)
 

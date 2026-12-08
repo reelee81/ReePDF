@@ -166,6 +166,15 @@
     <string name="add_signature_image">Aláíráskép hozzáadása</string>
     <string name="delete_signature_image">Aláíráskép törlése</string>
     <string name="sign_text">Aláírás</string>
+    <string name="rotate_left">Forgatás balra</string>
+    <string name="delete">Törlés</string>
+    <string name="select">Kijelölés</string>
+    <string name="position">Pozicionálás</string>
+    <string name="go_to_list_start">Ugrás a lista elejére</string>
+    <string name="go_to_list_end">Ugrás a lista végére</string>
+    <string name="rotate_selected_pages_left">Kijelöltek forgatása balra</string>
+    <string name="delete_selected_pages">Kijelöltek törlése</string>
+    <string name="page_size_cm_by_cm">%1$scm x %2$scm</string>
     <plurals name="import_warning_skipped_pages">
         <item quantity="one">%1$s: %2$d oldal nem javítható, kimaradt.</item>
         <item quantity="other">%1$s: %2$d oldal nem javítható, kimaradt.</item>

@@ -1,17 +1,25 @@
 package hu.reelee81.reepdf.viewer
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Build
 import android.view.View
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntRect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
@@ -93,15 +101,55 @@ fun mainDialogView(
     operations: MainScreenOperations,
     regularFont: Int,
     mediumFont: Int,
-    mainPanelWidth: Int
+    mainPanelWidth: Int,
+    inflated: Configuration
 ): View {
     val fontFamily = fontFamily(regularFont, mediumFont)
     return ComposeView(context).apply {
         setContent {
-            AutofillEndsWithTheScreen(dialogs)
-            MainDialogLayer(dialogs, signatures, operations, fontFamily, dimensionResource(mainPanelWidth))
+            AsInflated(inflated) {
+                AutofillEndsWithTheScreen(dialogs)
+                MainDialogLayer(dialogs, signatures, operations, fontFamily, dimensionResource(mainPanelWidth))
+            }
         }
     }
+}
+
+fun showMainList(
+    view: ComposeView,
+    screen: MainScreenState,
+    list: MainListView,
+    actions: MainListActions,
+    regularFont: Int,
+    mediumFont: Int,
+    inflated: Configuration,
+    tooltip: (String, IntRect) -> Unit
+) {
+    val fontFamily = fontFamily(regularFont, mediumFont)
+    view.setContent {
+        AsInflated(inflated) {
+            MainListCard(
+                screen,
+                list,
+                actions,
+                fontFamily,
+                tooltip,
+                { view.parent?.requestDisallowInterceptTouchEvent(true) },
+                Modifier.nestedScroll(rememberNestedScrollInteropConnection())
+            )
+        }
+    }
+}
+
+@Composable
+private fun AsInflated(inflated: Configuration, content: @Composable () -> Unit) {
+    val live = LocalConfiguration.current
+    val shown = remember(live, inflated) {
+        Configuration(live).apply {
+            uiMode = (live.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or (inflated.uiMode and Configuration.UI_MODE_NIGHT_MASK)
+        }
+    }
+    CompositionLocalProvider(LocalConfiguration provides shown, LocalInflatedLocale provides inflated.locales[0], content = content)
 }
 
 @Composable

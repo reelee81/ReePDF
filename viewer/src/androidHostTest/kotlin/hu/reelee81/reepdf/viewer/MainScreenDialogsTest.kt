@@ -1,6 +1,7 @@
 package hu.reelee81.reepdf.viewer
 
 import hu.reelee81.reepdf.core.MainDialog
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -20,6 +21,8 @@ class MainScreenDialogsTest {
     private val answers = mutableListOf<String?>()
     private val calls = mutableListOf<String>()
     private var current: Int? = 5
+    private var held = false
+    private var free = true
     private val shell = FakeDialogShell(calls)
     private val dialogs: MainScreenDialogs = MainScreenDialogs(
         "3.35",
@@ -29,7 +32,9 @@ class MainScreenDialogsTest {
             current
         },
         { slots, position, fromMainWindow -> calls += "position $slots $position $fromMainWindow" },
-        { shell.showLayer(dialogs.shown.isNotEmpty()) }
+        { shell.showLayer(dialogs.shown.isNotEmpty()) },
+        { held },
+        { free }
     )
 
     @After
@@ -619,6 +624,60 @@ class MainScreenDialogsTest {
     }
 
     @Test
+    fun noDialogOpensWhileAControlIsHeld() {
+        held = true
+        dialogs.open(MainScreenDialog.ExitApp)
+        dialogs.open(MainScreenDialog.About)
+        dialogs.open(MainScreenDialog.BatteryOptimization)
+        dialogs.open(MainScreenDialog.Notifications)
+        dialogs.openTimestamp()
+        dialogs.openPosition(listOf(2, 0), fromMainWindow = false)
+        dialogs.openPosition(listOf(1, 3), fromMainWindow = true)
+        assertFalse(dialogs.mayOpen)
+        assertShown(emptyList())
+        assertCalls("current [2, 0]", "current [1, 3]")
+        held = false
+        dialogs.openTimestamp()
+        assertShown(listOf(MainDialog.TIMESTAMP))
+    }
+
+    @Test
+    fun theOutputPasswordAnswersNothingAtOnceWhileAControlIsHeld() {
+        held = true
+        ask { askOutputPassword() }
+        assertAnswers(null)
+        held = false
+        elapse(2_000)
+        assertShown(emptyList())
+        assertCalls()
+    }
+
+    @Test
+    fun theInputPasswordIsAskedOnlyAfterTheHoldEnds() {
+        held = true
+        ask { askInputPassword("locked.pdf", wrong = false) }
+        elapse(2_000)
+        assertShown(emptyList())
+        held = false
+        elapse(RETRY_MS)
+        assertPassword(MainPasswordTitle.ENTER, "locked.pdf", null)
+        typeAndAccept("secret")
+        assertAnswers("secret")
+        assertCalls("password true", "layer true", "layer false", "password false")
+    }
+
+    @Test
+    fun theInputPasswordIsAskedOnlyOnAFreeScreen() {
+        free = false
+        ask { askInputPassword("locked.pdf", wrong = false) }
+        elapse(2_000)
+        assertShown(emptyList())
+        free = true
+        elapse(RETRY_MS)
+        assertPassword(MainPasswordTitle.ENTER, "locked.pdf", null)
+    }
+
+    @Test
     fun passwordActionsWithoutAPromptChangeNothing() {
         dialogs.acceptPassword()
         dialogs.togglePasswordVisible()
@@ -643,6 +702,11 @@ class MainScreenDialogsTest {
 
     private fun settle() = scheduler.runCurrent()
 
+    private fun elapse(ms: Long) {
+        scheduler.advanceTimeBy(ms.milliseconds)
+        scheduler.runCurrent()
+    }
+
     private fun password(): MainScreenDialog.Password = dialogs.shown.last() as MainScreenDialog.Password
 
     private fun assertPassword(title: MainPasswordTitle, fileName: String?, error: MainPasswordError?) {
@@ -660,5 +724,9 @@ class MainScreenDialogsTest {
 
     private fun assertCalls(vararg expected: String) {
         assertEquals(expected.toList(), calls)
+    }
+
+    private companion object {
+        const val RETRY_MS = 500L
     }
 }

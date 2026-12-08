@@ -17,12 +17,14 @@ internal class MainListLoader(
 ) {
     private var generation = 0L
     private var readers = 0
+    private var latest: Run? = null
 
     val reading: Boolean
         get() = readers > 0
 
     internal fun reload(reload: MainReload, heading: MainListSpot, onStarted: (() -> Unit)?) {
         val run = Run(++generation, reload.thumbnailsFrom, heading, onStarted)
+        latest = run
         screen.operations.reloadStarted(reload.thumbnailsFrom)
         run.holdsUnlock = work.holdUnlock()
         clear()
@@ -44,6 +46,10 @@ internal class MainListLoader(
         generation++
     }
 
+    internal fun destroyed() {
+        latest?.stop()
+    }
+
     internal fun clear() {
         val list = screen.list
         val shown = list.count
@@ -58,6 +64,7 @@ internal class MainListLoader(
         private val onStarted: (() -> Unit)?
     ) {
         var holdsUnlock = false
+        private val owner = backup.owner
         private var released = false
         private var range: IntRange? = null
         private val pending = LinkedHashSet<String>()
@@ -90,36 +97,45 @@ internal class MainListLoader(
             shell.showButtons()
         }
 
+        fun stop() {
+            released = true
+            stopWaiting()
+        }
+
         private fun show() {
+            if (released) return
             val list = screen.list
-            heading.first?.let { listShell.scrollTo(it, heading.offset) }
+            heading.first?.takeIf { it < list.count }?.let { listShell.scrollTo(it, heading.offset) }
             heading.selected?.let { selected ->
-                for (slot in list.restoreSelection(selected)) listShell.changed(slot..slot)
+                val restored = list.restoreSelection(selected)
+                if (restored.isNotEmpty()) listShell.changed(restored.min()..restored.max())
                 shell.showButtons()
             }
             list.reached(heading)
+            if (screen.isStopped) {
+                release()
+                return
+            }
 
             stopTimeout = listShell.after(TIMEOUT_MS) {
                 if (!ending() && !released && current) release()
             }
             lastProgressAt = listShell.now
             stopWatchdog = listShell.after(WATCHDOG_MS, ::watch)
-            unwatch = listShell.watchLayout(::laidOut) ?: run {
-                release()
-                null
-            }
+            unwatch = listShell.watchLayout(::laidOut)
         }
 
         private fun watch() {
             if (ending() || released) return
-            if (!current) {
+            val range = range
+            if (!current || screen.thumbnails.isStopped || (range == null && screen.isStopped)) {
                 release()
                 return
             }
             val now = listShell.now
-            val range = range
             if (range == null) {
                 listShell.redraw()
+                if (released) return
             } else {
                 dropReady()
                 count()
@@ -188,7 +204,7 @@ internal class MainListLoader(
 
         private fun dropReady() {
             val thumbnails = screen.thumbnails
-            pending.removeAll(thumbnails::isReady)
+            pending.removeAll { thumbnails.isReady(it) || thumbnails.hasFailed(it) }
         }
 
         private fun count() {
@@ -201,20 +217,19 @@ internal class MainListLoader(
             if (released) return
             released = true
             stopWaiting()
-            if (!current) return
+            if (!current || ending()) return
 
             val operations = screen.operations
             operations.reloadReleased(from)
             if (holdsUnlock) work.endUnlockHold()
 
-            operations.disableCancel()
-            backup.clear()
+            if (backup.release(owner)) operations.disableCancel()
             if (holdsUnlock) work.unlockIfAsked()
 
             onStarted?.invoke()
 
             listShell.later {
-                if (!operations.operationShown && !operations.cancelRestoring) work.dropCancelCopies()
+                if (backup.owns(owner)) work.dropCancelCopies()
             }
             listShell.later {
                 if (!ending()) work.maybeRecreate()

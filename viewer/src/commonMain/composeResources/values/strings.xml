@@ -167,6 +167,15 @@
     <string name="add_signature_image">Add signature image</string>
     <string name="delete_signature_image">Delete signature image</string>
     <string name="sign_text">Sign</string>
+    <string name="rotate_left">Rotate left</string>
+    <string name="delete">Delete</string>
+    <string name="select">Select</string>
+    <string name="position">Position</string>
+    <string name="go_to_list_start">Go to the start of the list</string>
+    <string name="go_to_list_end">Go to the end of the list</string>
+    <string name="rotate_selected_pages_left">Rotate selected pages left</string>
+    <string name="delete_selected_pages">Delete selected pages</string>
+    <string name="page_size_cm_by_cm">%1$scm x %2$scm</string>
     <plurals name="import_warning_skipped_pages">
         <item quantity="one">%1$s: %2$d page could not be repaired and was left out.</item>
         <item quantity="other">%1$s: %2$d pages could not be repaired and were left out.</item>

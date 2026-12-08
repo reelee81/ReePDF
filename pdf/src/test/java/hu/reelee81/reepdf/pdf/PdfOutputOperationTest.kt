@@ -169,7 +169,7 @@ class PdfOutputOperationTest {
     }
 
     @Test
-    fun aCancelWhilePackingLeavesNoExportBehind() {
+    fun aCancelAsThePackingStartsLeavesNoExportBehind() {
         writeLayout(4)
         val before = nup().readBytes()
         var job: Job? = null

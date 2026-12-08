@@ -1,29 +1,18 @@
 package hu.reelee81.reepdf
 
 import android.content.Intent
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.CompoundButton
 import android.widget.EditText
-import android.widget.ImageView
-import android.widget.TextView
-import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.Toolbar
-import androidx.core.content.ContextCompat
-import androidx.core.graphics.createBitmap
-import androidx.core.widget.ImageViewCompat
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import hu.reelee81.reepdf.core.MainDialog
+import hu.reelee81.reepdf.core.MainScreenSaved
 import hu.reelee81.reepdf.core.PdfOperationScreen
 import hu.reelee81.reepdf.core.PdfOperationState
 import java.io.File
-import kotlin.math.abs
 
 class ProbeCommands(private val screen: MainActivity) {
     fun run(intent: Intent): String {
@@ -45,7 +34,8 @@ class ProbeCommands(private val screen: MainActivity) {
             "cell" -> cell(first)
             "cellTap" -> cellTap(first, intent.getStringExtra(SECOND))
             "cellBox" -> cellBox(first, intent.getStringExtra(SECOND))
-            "listBox" -> ProbeViews.describe(screen.findViewById(R.id.rv_thumbnails))
+            "listBox" -> ProbeList(screen).list()
+            "scrollerBox" -> ProbeList(screen).scroller()
             "viewBox" -> viewBox(first)
             "tooltip" -> ProbeViews.tooltip()
             "menuClose" -> menuClose()
@@ -58,8 +48,9 @@ class ProbeCommands(private val screen: MainActivity) {
     }
 
     private fun state(): String {
-        val pages = screen.findViewById<RecyclerView>(R.id.rv_thumbnails).adapter?.itemCount ?: 0
-        val selected = screen.screen.list.selectedCount
+        val brain = screen.screen.list
+        val pages = brain.count
+        val selected = brain.selectedCount
         val chooser = screen.screen.dialogs.isOpen(MainDialog.SIGNATURE_CHOOSER)
         val chooserRows = ProbeDialogs(screen).chooserRows()
         val windows = screen.screen.operations
@@ -67,7 +58,15 @@ class ProbeCommands(private val screen: MainActivity) {
         val focus = ProbeDialogs(screen).focus() ?: screen.currentFocus?.id?.takeIf { it != View.NO_ID }?.let(screen.resources::getResourceEntryName)
         val cursor = (screen.currentFocus as? EditText)?.selectionStart ?: -1
         val errors = FIELDS.map { (name, id) -> "${name}Err=${clean(screen.findViewById<EditText>(id).error)}" }
-        val buttons = BUTTONS.map { (name, id) -> "$name=${button(id)}" }
+        val listButtons = brain.buttons
+        val buttons = BUTTONS.map { (name, id) ->
+            val flags = when (name) {
+                in LIST_PAGE_BUTTONS -> flag(listButtons.hasPages) + flag(false)
+                in LIST_SELECTION_BUTTONS -> flag(listButtons.selectionActions) + flag(listButtons.hasSelection)
+                else -> button(id)
+            }
+            "$name=$flags"
+        }
         val operation = PdfOperations.runner(screen).state.value
         val progress = windows.operationWindow
         val updating = windows.updateWindow
@@ -87,8 +86,9 @@ class ProbeCommands(private val screen: MainActivity) {
             "dialogs=$dialogs"
         )
         val list = listOf(
-            "allChecked=${checked(R.id.all_select)}",
-            "posIcon=${icon(screen.findViewById(R.id.position_select))}"
+            "allChecked=${flag(listButtons.allSelected)}",
+            "posIcon=${brain.mainMark}",
+            "dragging=${flag(brain.dragging)}"
         ) + ProbeDialogs(screen).positionState()
         return (listOf(
             "main=1",
@@ -117,14 +117,9 @@ class ProbeCommands(private val screen: MainActivity) {
     }
 
     private fun restored(): List<String> {
-        val list = screen.findViewById<RecyclerView>(R.id.rv_thumbnails)
-        val manager = list.layoutManager as? LinearLayoutManager
-        val first = manager?.findFirstVisibleItemPosition() ?: RecyclerView.NO_POSITION
-        val view = manager?.findViewByPosition(first)
-        val offset = if (view == null) 0 else {
-            val margin = (view.layoutParams as? RecyclerView.LayoutParams)?.topMargin ?: 0
-            manager.getDecoratedTop(view) - margin - list.paddingTop
-        }
+        val spot = screen.listView.spot()
+        val first = spot.first ?: MainScreenSaved.NO_POSITION
+        val offset = spot.offset
         val built = screen.screen.list.built?.let { config ->
             listOf(
                 config.rows,
@@ -154,45 +149,49 @@ class ProbeCommands(private val screen: MainActivity) {
     }
 
     private fun cell(index: String?): String {
-        val view = when (val lookup = cellView(index)) {
-            is CellLookup.Found -> lookup.view
-            is CellLookup.Missing -> return lookup.reply
+        val probe = ProbeList(screen)
+        val node = when (val lookup = probe.cell(index)) {
+            is ProbeList.Lookup.Found -> lookup.node
+            is ProbeList.Lookup.Missing -> return lookup.reply
         }
+        val slot = index?.toIntOrNull() ?: return "error=range"
+        val brain = screen.screen.list.cell(slot)
+        val texts = probe.texts(node)
         return listOf(
             "ok=1",
-            "label=${clean(view.findViewById<TextView>(R.id.page_number).text)}",
-            "size=${clean(view.findViewById<TextView>(R.id.tv_size_label).text)}",
-            "sel=${flag(view.findViewById<CompoundButton>(R.id.cb_select).isChecked)}",
-            "pos=${icon(view.findViewById(R.id.btn_position))}",
-            "crop=${flag(cropMarked(view.findViewById(R.id.btn_crop)))}"
+            "label=${clean(texts.getOrNull(0))}",
+            "size=${clean(texts.getOrNull(1))}",
+            "sel=${flag(probe.checked(probe.part(node, "select")))}",
+            "pos=${brain.mark}",
+            "crop=${flag(brain.cropped)}"
         ).joinToString("|")
     }
 
     private fun cellTap(index: String?, target: String?): String {
-        val id = CELL_TAPS[target]
-        if (id == null && target != OPEN) return "error=tap"
-        val view = when (val lookup = cellView(index)) {
-            is CellLookup.Found -> if (id == null) lookup.view else lookup.view.findViewById(id)
-            is CellLookup.Missing -> return lookup.reply
+        if (target != OPEN && target !in CELL_TAPS) return "error=tap"
+        val probe = ProbeList(screen)
+        val node = when (val lookup = probe.cell(index)) {
+            is ProbeList.Lookup.Found -> if (target == OPEN) lookup.node else probe.part(lookup.node, target.orEmpty())
+            is ProbeList.Lookup.Missing -> return lookup.reply
         }
-        if (!view.isShown || !view.isEnabled) return "error=disabled"
-        view.performClick()
-        return "ok=1"
+        return probe.click(node)
     }
 
     private fun cellBox(index: String?, part: String?): String {
-        val id = CELL_PARTS[part] ?: return "error=part"
-        val view = when (val lookup = cellView(index)) {
-            is CellLookup.Found -> lookup.view.findViewById<View>(id)
-            is CellLookup.Missing -> return lookup.reply
+        if (part !in CELL_PARTS) return "error=part"
+        val probe = ProbeList(screen)
+        val node = when (val lookup = probe.cell(index)) {
+            is ProbeList.Lookup.Found -> probe.part(lookup.node, part.orEmpty())
+            is ProbeList.Lookup.Missing -> return lookup.reply
         }
-        return ProbeViews.describe(view)
+        return probe.describe(node)
     }
 
     private fun viewBox(name: String?): String {
         if (name.isNullOrEmpty()) return "error=name"
-        val view = ProbeViews.named(screen.window.decorView, name) ?: return "error=missing"
-        return ProbeViews.describe(view)
+        ProbeViews.named(screen.window.decorView, name)?.let { return ProbeViews.describe(it) }
+        val probe = ProbeList(screen)
+        return probe.named(name)?.let(probe::describe) ?: "error=missing"
     }
 
     private fun menuClose(): String {
@@ -202,82 +201,18 @@ class ProbeCommands(private val screen: MainActivity) {
         return "ok=1|was=${flag(shown)}"
     }
 
-    private sealed interface CellLookup {
-        class Found(val view: View) : CellLookup
-        class Missing(val reply: String) : CellLookup
-    }
-
-    private fun cellView(index: String?): CellLookup {
-        val list = screen.findViewById<RecyclerView>(R.id.rv_thumbnails)
-        val count = list.adapter?.itemCount ?: 0
-        val position = index?.toIntOrNull()?.takeIf { it in 0 until count } ?: return CellLookup.Missing("error=range")
-        if (list.hasPendingAdapterUpdates() || list.isComputingLayout) return CellLookup.Missing("error=layout")
-        val view = list.findViewHolderForAdapterPosition(position)?.itemView
-        if (view == null) {
-            list.scrollToPosition(position)
-            return CellLookup.Missing("error=scrolling")
-        }
-        return CellLookup.Found(view)
-    }
-
-    private fun cropMarked(view: ImageView): Boolean =
-        ImageViewCompat.getImageTintList(view)?.defaultColor == ContextCompat.getColor(screen, R.color.love_50)
-
     private fun button(id: Int): String {
         val view = screen.findViewById<View>(id)
         return flag(view.isEnabled) + flag(view.isActivated)
     }
 
-    private fun icon(view: ImageView?): String {
-        val drawable = view?.drawable ?: return "none"
-        val distances = distances(shape(drawable))
-        val best = distances.indices.minBy { distances[it] }
-        val second = distances.filterIndexed { index, _ -> index != best }.min()
-        return if (distances[best] <= ICON_TOLERANCE && distances[best] * 3 < second) best.toString() else "?"
-    }
-
     private fun iconInfo(target: String?): String {
-        val view: ImageView = when (target) {
-            "main" -> screen.findViewById(R.id.position_select)
-            else -> when (val lookup = cellView(target)) {
-                is CellLookup.Found -> lookup.view.findViewById(R.id.btn_position)
-                is CellLookup.Missing -> return lookup.reply
-            }
-        }
-        val drawable = view.drawable ?: return "ok=1|drawable=none"
-        val shape = shape(drawable)
-        return listOf(
-            "ok=1",
-            "drawable=${drawable.javaClass.simpleName}",
-            "state=${flag(drawable.constantState != null)}",
-            "ink=${shape.count { it.toInt() != 0 }}",
-            "refInk=${POSITION_ICONS.joinToString(",") { id -> reference(id)?.let { shape(it).count { a -> a.toInt() != 0 } }?.toString() ?: "-" }}",
-            "distance=${distances(shape).joinToString(",")}",
-            "icon=${icon(view)}"
-        ).joinToString("|")
-    }
-
-    private fun reference(id: Int): Drawable? = AppCompatResources.getDrawable(screen, id)
-
-    private fun distances(shape: ByteArray): List<Int> = POSITION_ICONS.map { id ->
-        val other = reference(id)?.let(::shape)
-        if (other == null || other.size != shape.size) Int.MAX_VALUE
-        else shape.indices.count { abs((shape[it].toInt() and 0xFF) - (other[it].toInt() and 0xFF)) > ICON_ALPHA_STEP }
-    }
-
-    private fun shape(drawable: Drawable): ByteArray {
-        val copy = drawable.constantState?.newDrawable(screen.resources)?.mutate() ?: return ByteArray(0)
-        copy.setTintList(null)
-        copy.colorFilter = null
-        copy.alpha = 255
-        copy.setBounds(0, 0, ICON_PX, ICON_PX)
-        val bitmap = createBitmap(ICON_PX, ICON_PX)
-        bitmap.eraseColor(Color.TRANSPARENT)
-        copy.draw(Canvas(bitmap))
-        val pixels = IntArray(ICON_PX * ICON_PX)
-        bitmap.getPixels(pixels, 0, ICON_PX, 0, 0, ICON_PX, ICON_PX)
-        bitmap.recycle()
-        return ByteArray(pixels.size) { (pixels[it] ushr 24).toByte() }
+        val list = screen.screen.list
+        if (target == "main") return "ok=1|icon=${list.mainMark}"
+        val lookup = ProbeList(screen).cell(target)
+        if (lookup is ProbeList.Lookup.Missing) return lookup.reply
+        val slot = target?.toIntOrNull() ?: return "error=range"
+        return "ok=1|icon=${list.cell(slot).mark}"
     }
 
     private fun field(name: String?, value: String): String {
@@ -336,6 +271,7 @@ class ProbeCommands(private val screen: MainActivity) {
 
     private fun tap(name: String?): String {
         ProbeDialogs(screen).tap(name)?.let { return it }
+        LIST_TAPS[name]?.let { tag -> return ProbeList(screen).let { it.click(it.named(tag)) } }
         val id = TAPS[name] ?: return "error=tap"
         val view = screen.findViewById<View>(id) ?: return "error=missing"
         if (!view.isShown || !view.isEnabled) return "error=disabled"
@@ -383,60 +319,43 @@ class ProbeCommands(private val screen: MainActivity) {
             "saveTwo" to R.id.save_reeprofile2_pages,
             "loadOne" to R.id.load_reeprofile1_pages,
             "loadTwo" to R.id.load_reeprofile2_pages,
-            "selectAll" to R.id.all_select,
             "signature" to R.id.add_signature,
-            "listStart" to R.id.list_start,
-            "listEnd" to R.id.list_end,
             "emptyPage" to R.id.empty_page,
-            "deleteSelected" to R.id.delete_select,
-            "rotateSelected" to R.id.rotate_left_select,
-            "positionSelected" to R.id.position_select,
             "print" to R.id.print_pdf,
             "save" to R.id.save_pdf_file,
             "send" to R.id.send_pdf,
             "time" to R.id.add_time
         )
 
+        val LIST_TAPS = mapOf(
+            "selectAll" to "all_select",
+            "listStart" to "list_start",
+            "listEnd" to "list_end",
+            "deleteSelected" to "delete_select",
+            "rotateSelected" to "rotate_left_select",
+            "positionSelected" to "position_select"
+        )
+
         val BUTTONS = listOf(
-            "bStart" to R.id.list_start,
-            "bBottom" to R.id.list_end,
+            "bStart" to View.NO_ID,
+            "bBottom" to View.NO_ID,
             "bEmpty" to R.id.empty_page,
             "bSign" to R.id.add_signature,
             "bPrint" to R.id.print_pdf,
             "bSave" to R.id.save_pdf_file,
             "bSend" to R.id.send_pdf,
-            "bSelectAll" to R.id.all_select,
-            "bDelete" to R.id.delete_select,
-            "bRotate" to R.id.rotate_left_select,
-            "bPosition" to R.id.position_select
+            "bSelectAll" to View.NO_ID,
+            "bDelete" to View.NO_ID,
+            "bRotate" to View.NO_ID,
+            "bPosition" to View.NO_ID
         )
 
-        val CELL_TAPS = mapOf(
-            "select" to R.id.cb_select,
-            "rotate" to R.id.btn_rotate_left,
-            "delete" to R.id.btn_delete,
-            "crop" to R.id.btn_crop,
-            "position" to R.id.btn_position
-        )
+        val LIST_PAGE_BUTTONS = setOf("bStart", "bBottom", "bSelectAll")
 
-        val CELL_PARTS = CELL_TAPS + ("image" to R.id.iv_thumbnail)
+        val LIST_SELECTION_BUTTONS = setOf("bDelete", "bRotate", "bPosition")
 
-        val POSITION_ICONS = intArrayOf(
-            R.drawable.ic_position_00_24,
-            R.drawable.ic_position_01_24,
-            R.drawable.ic_position_02_24,
-            R.drawable.ic_position_03_24,
-            R.drawable.ic_position_04_24,
-            R.drawable.ic_position_05_24,
-            R.drawable.ic_position_06_24,
-            R.drawable.ic_position_07_24,
-            R.drawable.ic_position_08_24,
-            R.drawable.ic_position_09_24,
-            R.drawable.ic_position_10_24
-        )
+        val CELL_TAPS = setOf("select", "rotate", "delete", "crop", "position")
 
-        const val ICON_PX = 96
-        const val ICON_ALPHA_STEP = 96
-        const val ICON_TOLERANCE = 96
+        val CELL_PARTS = CELL_TAPS + "image"
     }
 }

@@ -157,21 +157,6 @@
         <item name="android:textAppearance">@style/TextAppearance.ReePDF.Text.Normal</item>
     </style>
 
-    <!-- THUMB TEXT -->
-    <style name="TextAppearance.ReePDF.Text.Thumb" parent="TextAppearance.Material3.BodyMedium">
-        <item name="android:textSize">@dimen/dp_11</item>
-        <item name="fontFamily">@font/roboto</item>
-        <item name="android:fontFamily">@font/roboto</item>
-    </style>
-
-    <style name="ReePDF.TextView.Thumb" parent="Widget.AppCompat.TextView">
-        <item name="android:gravity">center</item>
-        <item name="android:includeFontPadding">false</item>
-        <item name="android:textColor">@color/thumb_text_color</item>
-
-        <item name="android:textAppearance">@style/TextAppearance.ReePDF.Text.Thumb</item>
-    </style>
-
     <!-- NORMAL EDIT TEXT -->
     <style name="TextAppearance.ReePDF.EditText.Normal" parent="TextAppearance.Material3.BodyMedium">
         <item name="android:textSize">@dimen/dp_17</item>

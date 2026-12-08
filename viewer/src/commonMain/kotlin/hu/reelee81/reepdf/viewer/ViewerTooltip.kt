@@ -27,7 +27,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
@@ -71,7 +73,7 @@ internal class ViewerTooltipColumn {
 internal val LocalViewerTooltipColumn = staticCompositionLocalOf<ViewerTooltipColumn?> { null }
 
 @Stable
-internal class ViewerTooltipState {
+internal class ViewerTooltipState(private val drawn: ((String, IntRect) -> Unit)? = null) {
     var current: ViewerTooltipTip? by mutableStateOf(null)
         private set
 
@@ -81,6 +83,10 @@ internal class ViewerTooltipState {
     internal var host: LayoutCoordinates? = null
 
     fun show(text: String, anchor: IntRect, column: IntRect? = null) {
+        drawn?.let {
+            it(text, anchor)
+            return
+        }
         current = ViewerTooltipTip(text, anchor, column)
         releases = 0
     }
@@ -118,8 +124,13 @@ internal fun ViewerTooltipHost(colors: ReeColors, fontFamily: FontFamily, side: 
     }
 }
 
-internal fun Modifier.viewerTooltip(text: String, shown: () -> Boolean = ALWAYS_SHOWN, center: Dp? = null, height: Dp? = null): Modifier =
-    this then ViewerTooltipElement(text, shown, center, height)
+internal fun Modifier.viewerTooltip(
+    text: String,
+    shown: () -> Boolean = ALWAYS_SHOWN,
+    center: Dp? = null,
+    height: Dp? = null,
+    yieldsToScroll: Boolean = false
+): Modifier = this then ViewerTooltipElement(text, shown, center, height, yieldsToScroll)
 
 private suspend fun PointerInputScope.watchTouches(tooltip: ViewerTooltipState) {
     awaitPointerEventScope {
@@ -191,15 +202,17 @@ private class ViewerTooltipElement(
     val text: String,
     val shown: () -> Boolean,
     val center: Dp?,
-    val height: Dp?
+    val height: Dp?,
+    val yieldsToScroll: Boolean
 ) : ModifierNodeElement<ViewerTooltipNode>() {
-    override fun create() = ViewerTooltipNode(text, shown, center, height)
+    override fun create() = ViewerTooltipNode(text, shown, center, height, yieldsToScroll)
 
     override fun update(node: ViewerTooltipNode) {
         node.text = text
         node.shown = shown
         node.center = center
         node.height = height
+        node.yieldsToScroll = yieldsToScroll
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -207,19 +220,23 @@ private class ViewerTooltipElement(
         properties["text"] = text
         properties["center"] = center
         properties["height"] = height
+        properties["yieldsToScroll"] = yieldsToScroll
     }
 
     override fun equals(other: Any?): Boolean =
-        other is ViewerTooltipElement && other.text == text && other.shown === shown && other.center == center && other.height == height
+        other is ViewerTooltipElement && other.text == text && other.shown === shown && other.center == center && other.height == height &&
+            other.yieldsToScroll == yieldsToScroll
 
-    override fun hashCode(): Int = ((text.hashCode() * 31 + shown.hashCode()) * 31 + center.hashCode()) * 31 + height.hashCode()
+    override fun hashCode(): Int =
+        (((text.hashCode() * 31 + shown.hashCode()) * 31 + center.hashCode()) * 31 + height.hashCode()) * 31 + yieldsToScroll.hashCode()
 }
 
 private class ViewerTooltipNode(
     var text: String,
     var shown: () -> Boolean,
     var center: Dp?,
-    var height: Dp?
+    var height: Dp?,
+    var yieldsToScroll: Boolean
 ) : DelegatingNode(), CompositionLocalConsumerModifierNode {
     init {
         delegate(SuspendingPointerInputModifierNode { watchLongPress() })
@@ -227,7 +244,7 @@ private class ViewerTooltipNode(
 
     private suspend fun PointerInputScope.watchLongPress() {
         awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val down = awaitFirstDown(requireUnconsumed = yieldsToScroll, pass = PointerEventPass.Initial)
             val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                 while (true) {
                     val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
@@ -238,6 +255,10 @@ private class ViewerTooltipNode(
             val tooltip = currentValueOf(LocalViewerTooltip) ?: return@awaitEachGesture
             tooltip.show(text, anchor(tooltip), column(tooltip))
             currentValueOf(LocalHapticFeedback).performHapticFeedback(HapticFeedbackType.LongPress)
+            if (yieldsToScroll) {
+                awaitReleaseOrScroll(down.id)
+                return@awaitEachGesture
+            }
             do {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 event.changes.forEach { it.consume() }
@@ -263,6 +284,17 @@ private class ViewerTooltipNode(
             center?.let { with(density) { it.toPx() } },
             height?.let { with(density) { it.toPx() } }
         )
+    }
+}
+
+internal suspend fun AwaitPointerEventScope.awaitReleaseOrScroll(pointer: PointerId) {
+    while (true) {
+        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == pointer } ?: return
+        if (!change.pressed) {
+            change.consume()
+            return
+        }
+        if (awaitPointerEvent(PointerEventPass.Final).changes.firstOrNull { it.id == pointer }?.isConsumed != false) return
     }
 }
 

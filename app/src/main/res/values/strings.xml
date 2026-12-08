@@ -30,7 +30,6 @@
     <string name="print_page_scale_cell">Page scaled to the cell</string>
     <string name="print_page_scale_content">Content scaled to the cell</string>
     <string name="print_page_border">Border</string>
-    <string name="tv_size_label_text">--cm x --cm</string>
     <string name="settings_saved">Settings saved</string>
     <string name="select_a_page">Select a page.</string>
     <string name="share_pdf_file">Share PDF file</string>
@@ -81,7 +80,6 @@
     <string name="temporary_pdf_not_found">Temporary PDF not found</string>
     <string name="pdf_clipboard_label">Content copied from PDF</string>
     <string name="no_source_pages">No source pages</string>
-    <string name="page_size_cm_by_cm">%1$.2fcm x %2$.2fcm</string>
     <string name="file_name_optional">File name is optional</string>
     <string name="enter_value_0_209">Enter a value between 0 and 209 (mm)</string>
     <string name="enter_value_0_296">Enter a value between 0 and 296 (mm)</string>
@@ -109,7 +107,6 @@
     <string name="battery_optimization">Battery optimization</string>
     <string name="allow_notifications">Allow notifications</string>
     <string name="allow_notifications_turned_off">Allow notifications – turned off</string>
-    <string name="position">Position</string>
     <string name="pdf_edits_save_failed">Saving PDF edits failed: %1$s</string>
     <string name="pdf_edits_erasing">Removing edits</string>
     <string name="about_app">About the app</string>
@@ -117,14 +114,4 @@
     <string name="no_email_app">No email app found</string>
     <string name="viewer_back">Back</string>
     <string name="menu">Menu</string>
-    <string name="go_to_list_start">Go to the start of the list</string>
-    <string name="go_to_list_end">Go to the end of the list</string>
-    <string name="rotate_left">Rotate left</string>
-    <string name="delete">Delete</string>
-    <string name="position_selected_pages">Position selected pages</string>
-    <string name="rotate_selected_pages_left">Rotate selected pages left</string>
-    <string name="delete_selected_pages">Delete selected pages</string>
-    <string name="select">Select</string>
-    <string name="selection_select_all">Select all</string>
-    <string name="crop_title">Free crop</string>
 </resources>

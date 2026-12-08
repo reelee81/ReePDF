@@ -17,16 +17,14 @@ object ProbeTouch {
 
     fun start(intent: Intent, reply: BroadcastReceiver.PendingResult) {
         val gesture = gesture(intent.getStringExtra(FIRST), intent.getStringExtra(SECOND)) ?: return answer(reply, "error=args")
-        val nowait = when (intent.getStringExtra(THIRD)) {
-            null -> false
-            NOWAIT -> true
-            else -> return answer(reply, "error=mode")
-        }
+        val modes = intent.getStringExtra(THIRD)?.split(',')?.toSet().orEmpty()
+        if (modes.any { it != NOWAIT && it != STILL }) return answer(reply, "error=mode")
+        val nowait = NOWAIT in modes
         if (gesture.totalMs > if (nowait) MAX_NOWAIT_MS else MAX_MS) return answer(reply, "error=long")
         val screen = ProbeScreens.front ?: return answer(reply, "error=screen")
         if (since != null) return answer(reply, "error=busy")
         if (gesture.points().any { (x, y) -> !inside(screen, x, y) }) return answer(reply, "error=outside")
-        val run = Run(screen, gesture, reply.takeUnless { nowait })
+        val run = Run(screen, gesture, reply.takeUnless { nowait }, still = STILL in modes)
         last = null
         if (nowait) answer(reply, "ok=1|started=1")
         run.start()
@@ -73,10 +71,12 @@ object ProbeTouch {
     private class Run(
         private val screen: Activity,
         private val gesture: Gesture,
-        private val reply: BroadcastReceiver.PendingResult?
+        private val reply: BroadcastReceiver.PendingResult?,
+        private val still: Boolean
     ) : Runnable {
         private var downTime = 0L
         private var frame = 0
+        private var arrived = false
         private var handled = false
 
         fun start() {
@@ -90,9 +90,10 @@ object ProbeTouch {
         override fun run() {
             val now = SystemClock.uptimeMillis()
             val elapsed = now - downTime
-            if (gesture.moveMs > 0 && elapsed >= gesture.startHoldMs) {
+            if (gesture.moveMs > 0 && elapsed >= gesture.startHoldMs && !(still && arrived)) {
                 val share = ((elapsed - gesture.startHoldMs).toFloat() / gesture.moveMs).coerceAtMost(1f)
                 send(MotionEvent.ACTION_MOVE, now, gesture.fingers.size, share) ?: return
+                arrived = share >= 1f
             }
             if (elapsed < gesture.totalMs) {
                 schedule()
@@ -198,6 +199,7 @@ object ProbeTouch {
     private const val SECOND = "b"
     private const val THIRD = "c"
     private const val NOWAIT = "nowait"
+    private const val STILL = "still"
     private const val FRAME_MS = 16L
     private const val TAP_MS = 80L
     private const val LONG_EXTRA_MS = 300L

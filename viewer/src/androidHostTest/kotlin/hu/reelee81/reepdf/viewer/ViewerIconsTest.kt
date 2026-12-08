@@ -31,12 +31,38 @@ class ViewerIconsTest {
     fun addMatchesTheAppIcon() = assertMatchesApp("ic_add_24", ViewerIcons.ADD_PATH)
 
     @Test
-    fun positionsMatchTheAppIcons() {
+    fun positionsMatchTheirDesigns() {
         assertEquals(11, ViewerIcons.POSITION_PATHS.size)
         ViewerIcons.POSITION_PATHS.forEachIndexed { mark, path ->
-            assertMatchesApp("ic_position_%02d_24".format(mark), path)
+            assertMatchesDesign("ic_position_%02d_24".format(mark), path)
         }
     }
+
+    @Test
+    fun rotateLeftMatchesItsDesign() = assertMatchesDesign("ic_rotate_left_24", ViewerIcons.ROTATE_LEFT_PATH)
+
+    @Test
+    fun closeMatchesItsDesign() = assertMatchesDesign("ic_close_24", ViewerIcons.CLOSE_PATH)
+
+    @Test
+    fun cropMatchesItsDesign() = assertMatchesDesign("ic_crop_24", ViewerIcons.CROP_PATH)
+
+    @Test
+    fun listStartMatchesItsDesign() = assertMatchesDesign("ic_start_24", ViewerIcons.LIST_START_PATH)
+
+    @Test
+    fun listEndMatchesItsDesign() = assertMatchesDesign("ic_end_24", ViewerIcons.LIST_END_PATH)
+
+    @Test
+    fun deleteMatchesItsDesign() = assertMatchesDesign("ic_delete_24", ViewerIcons.DELETE_PATH)
+
+    @Test
+    fun scrollButtonMatchesItsDesign() =
+        assertMatches(
+            File("src/androidHostTest/resources/icons/ic_scroll_button_24.xml"),
+            ViewerIcons.SCROLL_BUTTON_PATH,
+            listOf("16dp", "24dp", "${ViewerIcons.SCROLL_BUTTON_WIDTH.toInt()}", "${ViewerIcons.VIEWPORT.toInt()}")
+        )
 
     @Test
     fun checkMatchesItsDesign() = assertMatchesDesign("ic_check_24", ViewerIcons.CHECK_PATH)
@@ -190,7 +216,14 @@ class ViewerIconsTest {
         ViewerIcons.POPUP_CANCEL_PATH,
         ViewerIcons.POPUP_OK_PATH,
         ViewerIcons.POPUP_BACK_PATH,
-        ViewerIcons.ERROR_PATH
+        ViewerIcons.ERROR_PATH,
+        ViewerIcons.ROTATE_LEFT_PATH,
+        ViewerIcons.CLOSE_PATH,
+        ViewerIcons.CROP_PATH,
+        ViewerIcons.LIST_START_PATH,
+        ViewerIcons.LIST_END_PATH,
+        ViewerIcons.DELETE_PATH,
+        ViewerIcons.SCROLL_BUTTON_PATH
     ) + ViewerIcons.POSITION_PATHS
 
     private fun drawnPaths(folder: File): List<String> =
@@ -207,13 +240,13 @@ class ViewerIconsTest {
     private fun assertMatchesDesign(name: String, path: String) =
         assertMatches(File("src/androidHostTest/resources/icons/$name.xml"), path)
 
-    private fun assertMatches(file: File, path: String) {
+    private fun assertMatches(file: File, path: String, frame: List<String> = SQUARE_FRAME) {
         val vector = DocumentBuilderFactory.newInstance().newDocumentBuilder()
             .parse(file)
             .documentElement
         val paths = vector.getElementsByTagName("path")
         assertEquals(
-            listOf("24dp", "24dp", "${ViewerIcons.VIEWPORT.toInt()}", "${ViewerIcons.VIEWPORT.toInt()}", "1", path),
+            frame + listOf("1", path),
             listOf(
                 vector.getAttribute("android:width"),
                 vector.getAttribute("android:height"),
@@ -223,5 +256,9 @@ class ViewerIconsTest {
                 (paths.item(0) as Element).getAttribute("android:pathData")
             )
         )
+    }
+
+    private companion object {
+        val SQUARE_FRAME = listOf("24dp", "24dp", "${ViewerIcons.VIEWPORT.toInt()}", "${ViewerIcons.VIEWPORT.toInt()}")
     }
 }

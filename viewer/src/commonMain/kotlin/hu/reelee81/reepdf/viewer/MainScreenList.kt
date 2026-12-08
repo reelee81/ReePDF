@@ -46,17 +46,22 @@ interface MainListShell {
     fun scrollTo(first: Int, offset: Int)
     fun later(block: () -> Unit)
     fun after(delayMs: Long, block: () -> Unit): () -> Unit
-    fun watchLayout(laidOut: () -> Boolean): (() -> Unit)?
+    fun watchLayout(laidOut: () -> Boolean): () -> Unit
     fun redraw()
     fun arrived(key: String, image: ImageBitmap)
     fun thumbnailsReset()
 }
 
-class MainScreenList internal constructor(private val shell: MainScreenShell, private val shown: () -> NupConfig) {
+class MainScreenList internal constructor(
+    private val shell: MainScreenShell,
+    private val held: () -> Boolean,
+    private val shown: () -> NupConfig
+) {
     private var slots by mutableStateOf<IntArray?>(null)
     private var dragFrom by mutableIntStateOf(NO_DRAG)
     private var dragTo by mutableIntStateOf(NO_DRAG)
     private var pendingOrder: List<Int>? = null
+    private var slotsBeforeDrag: IntArray? = null
     private var allMark: AllMark? = null
     private var arraysVersion = 0
     private var arrivals: CompletableDeferred<Unit>? = null
@@ -95,15 +100,19 @@ class MainScreenList internal constructor(private val shell: MainScreenShell, pr
         get() = arrays.crops
 
     val selectedCount: Int
-        get() = if (order().isIdentity) selection.count else selectedSlots().size
+        get() {
+            val chosen = selection
+            val slots = slots ?: return chosen.count
+            return slots.count { it in chosen }
+        }
 
     val buttons: MainListButtons
         get() = MainListButtons.of(count, selectedCount)
 
     val mainMark: Int
         get() {
-            val selected = selectedSlots()
-            if (selected.isNotEmpty()) return markOf(groups(selected))
+            val selected = selectedGroups()
+            if (selected.isNotEmpty()) return markOf(selected)
             val arrays = arrays
             val slots = slots
             val count = count
@@ -120,6 +129,8 @@ class MainScreenList internal constructor(private val shell: MainScreenShell, pr
         }
 
     fun group(slot: Int): Int = order().group(slot)
+
+    fun shownOrder(): (Int) -> Int = order()::group
 
     fun groups(slots: List<Int>): List<Int> {
         val order = order()
@@ -147,8 +158,8 @@ class MainScreenList internal constructor(private val shell: MainScreenShell, pr
     fun currentPosition(slots: List<Int>): Int? =
         MainPages.positionsOf(groups(slots), per, arrays.position, defaultPosition).singleOrNull()
 
-    fun cropperStart(slot: Int): CropperStart =
-        MainPages.cropperStart(group(slot), per, arrays.rotation, arrays.crops, cropAllPages)
+    fun cropperStart(slot: Int): CropperStart? =
+        if (held()) null else MainPages.cropperStart(group(slot), per, arrays.rotation, arrays.crops, cropAllPages)
 
     fun selectedSlots(): List<Int> {
         val order = order()
@@ -162,7 +173,7 @@ class MainScreenList internal constructor(private val shell: MainScreenShell, pr
             val chosen = spot.selected.orEmpty()
             return PageSelection.of((chosen.maxOrNull() ?: -1) + 1, chosen).toLongArray()
         }
-        val order = order()
+        val order = if (dragging) Order(NO_DRAG, NO_DRAG, slotsBeforeDrag) else order()
         val chosen = selection
         if (order.isIdentity) return chosen.toLongArray()
         return PageSelection.of(count, (0 until count).filter { order.group(it) in chosen }).toLongArray()
@@ -191,11 +202,23 @@ class MainScreenList internal constructor(private val shell: MainScreenShell, pr
         if (heading === spot) heading = null
     }
 
-    fun select(slot: Int, checked: Boolean) {
+    internal fun select(slot: Int, checked: Boolean) {
         selection = selection.with(group(slot), checked)
     }
 
-    fun selectAll(checked: Boolean): List<Int> {
+    fun toggle(slot: Int) {
+        if (held()) return
+        select(slot, !isSelected(slot))
+        shell.showButtons()
+    }
+
+    fun toggleAll() {
+        if (held()) return
+        selectAll(!buttons.allSelected)
+        shell.showButtons()
+    }
+
+    internal fun selectAll(checked: Boolean): List<Int> {
         val order = order()
         val chosen = selection
         val all = 0 until count
@@ -272,6 +295,7 @@ class MainScreenList internal constructor(private val shell: MainScreenShell, pr
         dragFrom = NO_DRAG
         dragTo = NO_DRAG
         pendingOrder = null
+        slotsBeforeDrag = slots
     }
 
     fun dragMoved(from: Int, to: Int) {
@@ -301,7 +325,13 @@ class MainScreenList internal constructor(private val shell: MainScreenShell, pr
 
     fun dragFinished() {
         pendingOrder = null
+        slotsBeforeDrag = null
         dragging = false
+    }
+
+    fun dragRefused() {
+        slots = slotsBeforeDrag
+        dragFinished()
     }
 
     fun arraysLoaded(arrays: PageArrays) {
@@ -337,6 +367,12 @@ class MainScreenList internal constructor(private val shell: MainScreenShell, pr
     }
 
     private fun order(): Order = Order(dragFrom, dragTo, slots)
+
+    private fun selectedGroups(): List<Int> {
+        val chosen = selection
+        val slots = slots ?: return chosen.indices
+        return slots.filter { it in chosen }
+    }
 
     private class Order(private val from: Int, private val to: Int, private val slots: IntArray?) {
         val isIdentity: Boolean

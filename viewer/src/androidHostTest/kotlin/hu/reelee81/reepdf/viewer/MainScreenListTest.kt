@@ -26,7 +26,7 @@ import org.junit.Test
 class MainScreenListTest {
     private val shell = FakeShell()
     private var shown = config(rows = 1, columns = 1)
-    private val list = MainScreenList(shell) { shown }
+    private val list: MainScreenList = MainScreenList(shell, { list.dragging }) { shown }
 
     @Test
     fun aLoadedListGivesLabelsSizesAndNoSelection() {
@@ -82,6 +82,36 @@ class MainScreenListTest {
     }
 
     @Test
+    fun aTickedBoxChangesTheSelectionAndShowsTheButtonsEveryTime() {
+        load(3)
+        val before = shell.buttonWrites
+        list.toggle(1)
+        assertSelected(listOf(1))
+        assertEquals(before + 1, shell.buttonWrites)
+        list.toggleAll()
+        assertSelected(listOf(0, 1, 2))
+        assertEquals(before + 2, shell.buttonWrites)
+        list.toggle(0)
+        assertSelected(listOf(1, 2))
+        list.toggleAll()
+        assertSelected(listOf(0, 1, 2))
+        list.toggleAll()
+        assertSelected(emptyList())
+        assertEquals(before + 5, shell.buttonWrites)
+    }
+
+    @Test
+    fun twoTogglesInARowFlipFromTheCurrentSelection() {
+        load(3)
+        list.toggle(2)
+        list.toggle(2)
+        assertSelected(emptyList())
+        list.toggleAll()
+        list.toggleAll()
+        assertSelected(emptyList())
+    }
+
+    @Test
     fun removingTheSelectedCellsKeepsTheOtherLabelsUntilTheReload() {
         load(4)
         list.select(1, checked = true)
@@ -106,6 +136,9 @@ class MainScreenListTest {
         assertCropped(listOf(true, false, false))
         assertTrue(list.isSelected(0))
         assertSelected(listOf(0))
+        assertNull(list.cropperStart(0))
+        assertTrue(list.dragEnded())
+        list.dragFinished()
         assertCropperGroup(slot = 0, firstPage = 2, quarterTurns = 1)
         assertCropperGroup(slot = 1, firstPage = 0, quarterTurns = 0)
     }
@@ -129,15 +162,33 @@ class MainScreenListTest {
         assertSavedBits()
         list.dragStarted()
         list.dragMoved(3, 150)
-        assertSavedBits()
         list.dragEnded()
-        assertSavedBits()
         list.dragFinished()
+        assertSavedBits()
         list.removeSelected()
         list.select(1, checked = true)
         assertSavedBits()
         list.selectAll(checked = true)
         assertSavedBits()
+    }
+
+    @Test
+    fun aDragNotYetReorderedSavesTheSelectionInTheOrderOnDisk() {
+        load(4)
+        list.select(0, checked = true)
+        list.dragStarted()
+        list.dragMoved(0, 3)
+        assertSelected(listOf(3))
+        assertSavedSlots(listOf(0))
+        assertTrue(list.dragEnded())
+        assertSavedSlots(listOf(0))
+        list.dragRefused()
+        assertSavedSlots(listOf(0))
+        list.dragStarted()
+        list.dragMoved(0, 2)
+        assertTrue(list.dragEnded())
+        list.dragFinished()
+        assertSavedSlots(listOf(2))
     }
 
     @Test
@@ -300,7 +351,7 @@ class MainScreenListTest {
     }
 
     @Test
-    fun theMainScreenIsBusyWhileADragWaitsForItsReorder() {
+    fun theMainScreenIsHeldWhileADragWaitsForItsReorder() {
         val calls = mutableListOf<String>()
         val runner = FakeRunner(calls)
         val state = MainScreenState(
@@ -318,11 +369,11 @@ class MainScreenListTest {
             FakeRenderer(calls),
             "3.35"
         )
-        assertFalse(state.isBusy)
+        assertFalse(state.isHeld)
         state.list.dragStarted()
-        assertTrue(state.isBusy)
+        assertTrue(state.isHeld)
         state.list.dragEnded()
-        assertFalse(state.isBusy)
+        assertFalse(state.isHeld)
     }
 
     private fun load(groups: Int) = list.loaded(MainListCells(groups, null, null, 595f, 842f))
@@ -349,9 +400,11 @@ class MainScreenListTest {
 
     private fun assertCell(expected: MainListCell, slot: Int) = assertEquals(expected, list.cell(slot))
 
-    private fun assertSavedBits() {
+    private fun assertSavedBits() = assertSavedSlots(list.selectedSlots())
+
+    private fun assertSavedSlots(expected: List<Int>) {
         val oneByOne = BitSet()
-        for (slot in list.selectedSlots()) oneByOne.set(slot)
+        for (slot in expected) oneByOne.set(slot)
         assertArrayEquals(oneByOne.toByteArray(), BitSet.valueOf(list.savedSelection()).toByteArray())
     }
 
@@ -375,7 +428,7 @@ class MainScreenListTest {
     private fun assertCropped(expected: List<Boolean>) = assertEquals(expected, List(list.count) { list.cell(it).cropped })
 
     private fun assertCropperGroup(slot: Int, firstPage: Int, quarterTurns: Int) {
-        val start = list.cropperStart(slot)
+        val start = requireNotNull(list.cropperStart(slot))
         assertEquals(firstPage, start.firstPage)
         assertEquals(quarterTurns, start.quarterTurns)
     }

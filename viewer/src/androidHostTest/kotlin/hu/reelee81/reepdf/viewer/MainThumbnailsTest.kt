@@ -34,6 +34,7 @@ class MainThumbnailsTest {
     private val list = state.list
 
     init {
+        state.started()
         state.resumed()
         load(30)
     }
@@ -157,10 +158,10 @@ class MainThumbnailsTest {
         assertCalls()
         work.releaseReload()
         assertEquals("render closeDocuments", calls.last())
+        state.started()
         state.operations.rotate(0)
         runner.finish(FakeResult(MainApplied(list.arrays, 5, state.fields.layout(), emptyList(), cleared = false, pageSizes = null)))
         state.operations.onState(runner.state.value)
-        state.started()
         calls.clear()
         work.releaseReload()
         assertTrue("render closeDocuments" !in calls)
@@ -186,6 +187,24 @@ class MainThumbnailsTest {
         assertEquals(2, look.group)
         assertTrue(look.pending)
         assertNotNull(look.image)
+    }
+
+    @Test
+    fun aResetDuringAPauseKeepsThePause() {
+        listShell.shown = 0..1
+        state.operations.rotate(0)
+        thumbnails.reset("during")
+        calls.clear()
+        thumbnails.requestShown()
+        assertCalls()
+    }
+
+    @Test
+    fun aBoundCellStillAsksDuringAPause() {
+        state.operations.rotate(0)
+        calls.clear()
+        thumbnails.request(thumbnails.look(4))
+        assertCalls("render request init|4 4")
     }
 
     @Test

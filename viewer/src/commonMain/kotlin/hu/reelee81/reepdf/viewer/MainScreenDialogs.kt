@@ -9,7 +9,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainPages
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 
 interface MainDialogShell {
     fun showLayer(shown: Boolean)
@@ -170,14 +172,24 @@ class MainScreenDialogs internal constructor(
     private val shell: MainDialogShell,
     private val currentPosition: (List<Int>) -> Int?,
     private val startPosition: (List<Int>, Int, Boolean) -> Unit,
-    private val showLayer: () -> Unit
+    private val showLayer: () -> Unit,
+    private val held: () -> Boolean,
+    private val free: () -> Boolean
 ) {
     var shown: List<MainScreenDialog> by mutableStateOf(emptyList())
         private set
 
+    val mayOpen: Boolean
+        get() = !held()
+
     fun isOpen(kind: MainDialog): Boolean = shown.any { it.kind == kind }
 
+    internal suspend fun awaitMayOpen() {
+        while (!mayOpen || !free()) delay(RETRY_MS.milliseconds)
+    }
+
     fun open(dialog: MainScreenDialog) {
+        if (!mayOpen) return
         val replaced = shown.filter { it.kind == dialog.kind }
         cancelAutofill(replaced)
         val secured = isOpen(MainDialog.PASSWORD)
@@ -252,8 +264,10 @@ class MainScreenDialogs internal constructor(
         close(MainDialog.TIMESTAMP)
     }
 
-    suspend fun askInputPassword(fileName: String, wrong: Boolean): String? =
-        ask(MainScreenDialog.Password(MainPasswordTitle.ENTER, fileName, if (wrong) MainPasswordError.WRONG else null))
+    suspend fun askInputPassword(fileName: String, wrong: Boolean): String? {
+        awaitMayOpen()
+        return ask(MainScreenDialog.Password(MainPasswordTitle.ENTER, fileName, if (wrong) MainPasswordError.WRONG else null))
+    }
 
     suspend fun askOutputPassword(): String? {
         var error: MainPasswordError? = null
@@ -288,6 +302,7 @@ class MainScreenDialogs internal constructor(
 
     private suspend fun ask(dialog: MainScreenDialog.Password): String? {
         open(dialog)
+        if (dialog !in shown) return null
         try {
             return dialog.answer.await()
         } finally {
@@ -323,5 +338,9 @@ class MainScreenDialogs internal constructor(
         if (warning.skippedPages > 0) add(MainWarningLine(MainWarningKind.SKIPPED_PAGES, warning.name, warning.skippedPages))
         if (warning.missingContent) add(MainWarningLine(MainWarningKind.MISSING_CONTENT, warning.name, 0))
         if (warning.earlierRevision) add(MainWarningLine(MainWarningKind.EARLIER_REVISION, warning.name, 0))
+    }
+
+    private companion object {
+        const val RETRY_MS = 500L
     }
 }

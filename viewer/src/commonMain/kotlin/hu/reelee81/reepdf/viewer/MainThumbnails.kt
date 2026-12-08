@@ -29,6 +29,9 @@ class MainThumbnails internal constructor(
 
     internal var arrived: ((String) -> Unit)? = null
 
+    internal val isStopped: Boolean
+        get() = stopped
+
     fun key(slot: Int): String = keyOf(list.group(slot))
 
     fun look(group: Int): MainThumbnailLook {
@@ -109,12 +112,13 @@ class MainThumbnails internal constructor(
     }
 
     internal fun reset(reason: String) {
+        val wasPaused = paused
         paused = true
         renderer.closeDocuments()
         listShell.thumbnailsReset()
         renderer.clear()
         document = "$reason|${++resets}"
-        paused = false
+        paused = wasPaused
     }
 
     internal fun close() {

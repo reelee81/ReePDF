@@ -28,7 +28,6 @@
     <string name="print_page_scale_cell">Oldal a cellához skálázva</string>
     <string name="print_page_scale_content">Tartalom a cellához skálázva</string>
     <string name="print_page_border">Keret</string>
-    <string name="tv_size_label_text">--cm x --cm</string>
     <string name="settings_saved">Beállítások mentve</string>
     <string name="select_a_page">Válassz egy oldalt.</string>
     <string name="share_pdf_file">PDF fájl megosztása</string>
@@ -78,7 +77,6 @@
     <string name="temporary_pdf_not_found">Átmeneti PDF nem található</string>
     <string name="pdf_clipboard_label">Tartalom másolva PDF-ből</string>
     <string name="no_source_pages">Nincsenek forrásoldalak</string>
-    <string name="page_size_cm_by_cm">%1$.2fcm x %2$.2fcm</string>
     <string name="file_name_optional">A fájlnév megadása nem kötelező</string>
     <string name="enter_value_0_209">Adj meg 0 és 209 közötti értéket (mm)</string>
     <string name="enter_value_0_296">Adj meg 0 és 296 közötti értéket (mm)</string>
@@ -106,7 +104,6 @@
     <string name="battery_optimization">Akkumulátor-optimalizálás</string>
     <string name="allow_notifications">Értesítések engedélyezése</string>
     <string name="allow_notifications_turned_off">Értesítések engedélyezése – kikapcsolva</string>
-    <string name="position">Pozicionálás</string>
     <string name="pdf_edits_save_failed">A PDF-módosítások mentése sikertelen: %1$s</string>
     <string name="pdf_edits_erasing">Szerkesztések törlése</string>
     <string name="about_app">Alkalmazás névjegye</string>
@@ -114,14 +111,4 @@
     <string name="no_email_app">Nincs e-mail-küldő alkalmazás</string>
     <string name="viewer_back">Vissza</string>
     <string name="menu">Menü</string>
-    <string name="go_to_list_start">Ugrás a lista elejére</string>
-    <string name="go_to_list_end">Ugrás a lista végére</string>
-    <string name="rotate_left">Forgatás balra</string>
-    <string name="delete">Törlés</string>
-    <string name="position_selected_pages">Kijelöltek pozicionálása</string>
-    <string name="rotate_selected_pages_left">Kijelöltek forgatása balra</string>
-    <string name="delete_selected_pages">Kijelöltek törlése</string>
-    <string name="select">Kijelölés</string>
-    <string name="selection_select_all">Mind kijelöl</string>
-    <string name="crop_title">Szabad vágás</string>
 </resources>

@@ -49,6 +49,18 @@ class ViewerColors private constructor(night: Boolean) {
         ReeColorState.PRESSED to (if (night) p.darkLight075 else p.darkLight025)
     )
     val textButtonPressed = if (night) p.darkLight050 else p.darkLight065
+    val listCard = p.bitmapTvBackgroundColor
+    val thumbText = p.darkLight100
+    val listScroller = p.white
+    val listButton = ReeColor(p.darkLight100, ReeColorState.DISABLED to (if (night) p.darkLight010 else p.darkLight065))
+    val listCheck = ReeColor(
+        if (night) p.darkLight050 else p.darkLight090,
+        ReeColorState.DISABLED to (if (night) p.darkLight010 else p.darkLight065),
+        ReeColorState.CHECKED to p.darkLight100
+    )
+    val thumbIcon = p.thumbDarkLight050
+    val thumbIconLandscape = if (night) p.thumbDarkLight050 else p.darkLight100
+    val thumbCropped = p.love50
 
     companion object {
         private const val CHOOSER_LINE_ALPHA = 0.12f

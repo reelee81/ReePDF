@@ -69,13 +69,24 @@ class MainScreenSignatures internal constructor(
     private val files: MainSignatureShell,
     private val screen: MainScreenState
 ) {
-    fun open(preselect: String? = null) {
+    fun open() {
+        if (screen.dialogs.mayOpen) show(null)
+    }
+
+    fun reopen(preselect: String? = null) = show(preselect)
+
+    private fun show(preselect: String?) {
         if (screen.list.selectedCount == 0) {
             shell.tell(MainScreenMessage.SelectAPage)
             return
         }
         scope.launch {
             val signatures = listed()
+            screen.dialogs.awaitMayOpen()
+            if (screen.list.selectedCount == 0) {
+                shell.tell(MainScreenMessage.SelectAPage)
+                return@launch
+            }
             val templates = shell.templates
             val chooser = settings.locked { store ->
                 MainScreenDialog.SignatureChooser(
@@ -132,6 +143,7 @@ class MainScreenSignatures internal constructor(
         val grayscale = chooser.grayscale
         scope.launch {
             val size = files.size(signature.path)
+            screen.operations.awaitStart(MainStarter.USER)
             if (!isOpen(chooser)) return@launch
             sign(signature.path, size, x, y, dpi, scanEffect, grayscale, MainStarter.USER)
         }
@@ -210,11 +222,13 @@ class MainScreenSignatures internal constructor(
     }
 
     internal fun placerCancelled(path: String) {
-        if (!screen.dialogs.isOpen(MainDialog.SIGNATURE_CHOOSER)) open(path)
+        if (!screen.dialogs.isOpen(MainDialog.SIGNATURE_CHOOSER)) reopen(path)
     }
 
-    internal suspend fun placerSaved(result: MainPlacerResult) {
+    internal suspend fun placerSaved(result: MainPlacerResult, starting: () -> Unit) {
         val size = files.size(result.signaturePath)
+        screen.operations.awaitStart(MainStarter.RESULT)
+        starting()
         sign(result.signaturePath, size, result.xMm, result.yMm, result.dpiIndex, result.scanEffect, result.grayscale, MainStarter.RESULT)
     }
 

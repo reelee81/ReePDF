@@ -199,10 +199,10 @@ internal class FakeListShell(private val calls: MutableList<String>) : MainListS
     private val timers = mutableListOf<Timer>()
     private var order = 0
     private var watcher: (() -> Boolean)? = null
+    private var scrollRequested = false
 
     var spot = MainListSpot(3, -12)
     var shown: IntRange? = null
-    var watchable = true
 
     override var now = 0L
         private set
@@ -219,6 +219,7 @@ internal class FakeListShell(private val calls: MutableList<String>) : MainListS
 
     override fun removedAll(count: Int) {
         calls += "list removedAll $count"
+        scrollRequested = true
     }
 
     override fun inserted(count: Int) {
@@ -235,6 +236,7 @@ internal class FakeListShell(private val calls: MutableList<String>) : MainListS
 
     override fun scrollTo(first: Int, offset: Int) {
         calls += "list scrollTo $first $offset"
+        scrollRequested = true
     }
 
     override fun later(block: () -> Unit) {
@@ -247,14 +249,15 @@ internal class FakeListShell(private val calls: MutableList<String>) : MainListS
         return { timers.remove(timer) }
     }
 
-    override fun watchLayout(laidOut: () -> Boolean): (() -> Unit)? {
-        if (!watchable) return null
+    override fun watchLayout(laidOut: () -> Boolean): () -> Unit {
         watcher = laidOut
+        later { if (!scrollRequested) poll(laidOut) }
         return { if (watcher === laidOut) watcher = null }
     }
 
     override fun redraw() {
         calls += "list redraw"
+        if (!scrollRequested) watcher?.let(::poll)
     }
 
     override fun arrived(key: String, image: ImageBitmap) {
@@ -266,8 +269,12 @@ internal class FakeListShell(private val calls: MutableList<String>) : MainListS
     }
 
     fun frame() {
-        val laidOut = watcher ?: return
-        if (laidOut() && watcher === laidOut) watcher = null
+        scrollRequested = false
+        watcher?.let(::poll)
+    }
+
+    private fun poll(laidOut: () -> Boolean) {
+        if (watcher === laidOut && laidOut() && watcher === laidOut) watcher = null
     }
 
     fun runLater() = advance(0)
@@ -312,6 +319,7 @@ internal class FakeRenderer(private val calls: MutableList<String>) : MainThumbn
 
     override fun request(key: String, page: Int) {
         calls += "render request $key $page"
+        if (key !in pending) failed -= key
         pending += key
     }
 
@@ -328,6 +336,7 @@ internal class FakeRenderer(private val calls: MutableList<String>) : MainThumbn
 
     override fun focus(keys: List<String>) {
         calls += "render focus $keys"
+        pending.firstOrNull()?.takeIf { it !in keys }?.let(pending::remove)
     }
 
     override fun cancelAll() {
@@ -443,10 +452,12 @@ internal class FakeSignatureShell(private val calls: MutableList<String>) : Main
     var deletes = true
     var opens = true
     var hold: CompletableDeferred<Unit>? = null
+    var listing: CompletableDeferred<Unit>? = null
     var starts: (MainSignRequest) -> Unit = {}
 
     override suspend fun signatures(): List<MainSignatureFile> {
         calls += "list"
+        listing?.await()
         return files
     }
 

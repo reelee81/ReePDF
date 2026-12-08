@@ -78,10 +78,10 @@ class MainOperationsTest {
     }
 
     @Test
-    fun anOperationStartsOnlyOnAFreeScreenAndATapAlsoWaitsForTheScreen() {
+    fun anOperationStartsOnlyOnAFreeScreenWithoutAHeldControlAndATapAlsoWaitsForTheScreen() {
         for (state in STATES) {
-            for (bits in 0 until 64) {
-                val flags = BooleanArray(6) { (bits shr it) and 1 == 1 }
+            for (bits in 0 until 128) {
+                val flags = BooleanArray(7) { (bits shr it) and 1 == 1 }
                 val busy = MainBusy(
                     operationShown = flags[0],
                     updateShown = flags[1],
@@ -89,11 +89,13 @@ class MainOperationsTest {
                     passwordShown = flags[3],
                     backgroundWork = flags[4],
                     screenBusy = flags[5],
+                    held = flags[6],
                     operation = state
                 )
                 val free = state is PdfOperationState.Idle && !flags[2]
-                assertEquals(free, busy.startsOperation(waitsForScreen = false))
-                assertEquals(free && !flags[5], busy.startsOperation(waitsForScreen = true))
+                assertEquals(free && !flags[6], busy.startsOperation(waitsForScreen = false, releasesHold = false))
+                assertEquals(free && !flags[5] && !flags[6], busy.startsOperation(waitsForScreen = true, releasesHold = false))
+                assertEquals(free, busy.startsOperation(waitsForScreen = false, releasesHold = true))
             }
         }
     }
@@ -185,10 +187,10 @@ class MainOperationsTest {
     }
 
     @Test
-    fun theThreeBusyRulesKeepTheExistingFormulas() {
+    fun theIncomingAndTheFreeRulesKeepTheExistingFormulas() {
         for (state in STATES) {
-            for (bits in 0 until 64) {
-                val flags = BooleanArray(6) { (bits shr it) and 1 == 1 }
+            for (bits in 0 until 128) {
+                val flags = BooleanArray(7) { (bits shr it) and 1 == 1 }
                 val busy = MainBusy(
                     operationShown = flags[0],
                     updateShown = flags[1],
@@ -196,11 +198,11 @@ class MainOperationsTest {
                     passwordShown = flags[3],
                     backgroundWork = flags[4],
                     screenBusy = flags[5],
+                    held = flags[6],
                     operation = state
                 )
-                val busyForIncoming = flags[0] || flags[1] || flags[3] || flags[4] || flags[5] || PdfOperationScreen.isPending(state)
+                val busyForIncoming = flags[0] || flags[1] || flags[3] || flags[4] || flags[5] || flags[6] || PdfOperationScreen.isPending(state)
                 assertEquals(!busyForIncoming, busy.takesIncoming)
-                assertEquals(!flags[2] && !flags[5] && state is PdfOperationState.Idle, busy.startsImport)
                 assertEquals(state is PdfOperationState.Idle && !flags[2], busy.isFree)
             }
         }
