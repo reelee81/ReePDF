@@ -268,6 +268,10 @@ class MainThumbnailsTest {
 
         override fun clearFocus(fields: List<MainField>) = Unit
 
+        override fun dropFocus(field: MainField) = Unit
+
+        override fun chooseFile() = Unit
+
         override fun tell(message: MainScreenMessage) = Unit
 
         override fun showButtons() = Unit

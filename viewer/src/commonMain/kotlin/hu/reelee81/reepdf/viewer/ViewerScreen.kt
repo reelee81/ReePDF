@@ -235,7 +235,7 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
     }
 }
 
-private suspend fun PointerInputScope.blockTouches() {
+internal suspend fun PointerInputScope.blockTouches() {
     awaitEachGesture {
         do {
             val event = awaitPointerEvent()

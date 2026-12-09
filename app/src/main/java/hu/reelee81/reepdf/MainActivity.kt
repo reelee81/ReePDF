@@ -163,6 +163,8 @@ import hu.reelee81.reepdf.viewer.MainStart
 import hu.reelee81.reepdf.viewer.MainStarter
 import hu.reelee81.reepdf.viewer.MainStartupShell
 import hu.reelee81.reepdf.viewer.MainTick
+import hu.reelee81.reepdf.viewer.MainWork
+import hu.reelee81.reepdf.viewer.MainWorkKind
 import hu.reelee81.reepdf.viewer.MainWorkspaceRead
 import hu.reelee81.reepdf.viewer.ViewerEditSettings
 import hu.reelee81.reepdf.viewer.ViewerEditSettingsFormat
@@ -174,21 +176,22 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
-import java.util.concurrent.CopyOnWriteArrayList
+import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.coroutines.resume
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.async
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
@@ -211,6 +214,7 @@ class MainActivity : AppCompatActivity() {
 
         private val pendingIncomingFiles = HashSet<String>()
         private var incomingSequence = 0L
+        private val signatureNames = Any()
         private val sessions = AtomicInteger()
 
         private fun isPendingIncoming(file: File): Boolean =
@@ -262,6 +266,11 @@ class MainActivity : AppCompatActivity() {
     private var lastRootH: Int = -1
     private var bottomPanelView: View? = null
     private val labelTooltip = LabelTooltip { if (::binding.isInitialized) binding.topPanel else null }
+
+    private val touches = MainTouchFilter({ screen.list.dragging }, { screen.fingerUp() }, ::dispatchOwnerTouch)
+
+    internal val hasFinger: Boolean
+        get() = touches.isDown
     private var hasWindowFocusFlag: Boolean = true
     private var pendingListHeightUpdate: Boolean = false
     private var lastNightMask: Int = -1
@@ -292,7 +301,6 @@ class MainActivity : AppCompatActivity() {
         applyListHeight()
     }
 
-    private val activeJobs = CopyOnWriteArrayList<Job>()
     private val pendingIncomingIntentRetry = Runnable { processPendingIncomingIntents() }
     private val workspaceFilesCheck = Runnable { screen.startup.checkWorkspace() }
 
@@ -337,6 +345,10 @@ class MainActivity : AppCompatActivity() {
         override fun clearFocus(fields: List<MainField>) {
             for (field in fields) fieldView(field).clearFocus()
         }
+
+        override fun dropFocus(field: MainField) = closeEditingAndHideKeyboardNoJump(fieldView(field))
+
+        override fun chooseFile() = launchSelectPdf()
 
         override fun showButtons() = updateButtonsState()
 
@@ -392,9 +404,6 @@ class MainActivity : AppCompatActivity() {
     private val screenWork: MainOperationShell = object : MainOperationShell {
         override val hasSourceParts: Boolean
             get() = hasSourceParts()
-
-        override val backgroundWork: Boolean
-            get() = activeJobs.any { it.isActive }
 
         override val workingText: String
             get() = getString(R.string.in_progress_my)
@@ -619,12 +628,7 @@ class MainActivity : AppCompatActivity() {
             MainImageSize(opts.outWidth, opts.outHeight)
         }
 
-        override suspend fun delete(path: String): Boolean {
-            val job = lifecycleScope.async(Dispatchers.IO) { File(path).delete() }
-            activeJobs.add(job)
-            job.invokeOnCompletion { activeJobs.remove(job) }
-            return job.await()
-        }
+        override suspend fun delete(path: String): Boolean = withContext(Dispatchers.IO) { File(path).delete() }
 
         override fun pickNew() {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -703,27 +707,33 @@ class MainActivity : AppCompatActivity() {
     }
 
     internal fun writeSettingsXml(uri: Uri) {
-        val job = lifecycleScope.launch(Dispatchers.IO) {
+        val resolver = contentResolver
+        screen.works.startWhenFree(MainWorkKind.SETTINGS_SAVE) {
             try {
-                val xml = exportAllSharedPreferencesXml(EditorProfiles.of(this@MainActivity).saved())
-                contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(xml.toByteArray(Charsets.UTF_8))
-                    out.flush()
-                } ?: throw IOException(getString(R.string.output_stream_is_null))
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_saved_success), Toast.LENGTH_LONG).show()
+                cancellableIo {
+                    val xml = exportAllSharedPreferencesXml(EditorProfiles.of(this@MainActivity).saved())
+                    resolver.openOutputStream(uri)?.use { out ->
+                        out.write(xml.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } ?: throw IOException(getString(R.string.output_stream_is_null))
                 }
+                Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_saved_success), Toast.LENGTH_LONG).show()
             } catch (e: CancellationException) {
+                withContext(NonCancellable + Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(resolver, uri) } }
                 throw e
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_save_failed, e.message), Toast.LENGTH_LONG).show()
-                }
+                Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_save_failed, e.message), Toast.LENGTH_LONG).show()
             }
         }
-        activeJobs.add(job)
-        job.invokeOnCompletion { activeJobs.remove(job) }
     }
+
+    private suspend fun <T> cancellableIo(block: suspend CoroutineScope.() -> T): T =
+        try {
+            withContext(Dispatchers.IO, block)
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            throw e
+        }
 
     private val loadPrefsLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK && result.data?.data != null) {
@@ -732,36 +742,39 @@ class MainActivity : AppCompatActivity() {
     }
 
     internal fun readSettingsXml(uri: Uri) {
-        val job = lifecycleScope.launch(Dispatchers.IO) {
+        val resolver = contentResolver
+        screen.works.startWhenFree(MainWorkKind.SETTINGS_LOAD) { work ->
             try {
-                val xml = contentResolver.openInputStream(uri)?.use { inp ->
-                    val bytes = PrefsXmlFile.read(inp) ?: throw IOException(getString(R.string.error_prefs_file_too_large))
-                    bytes.toString(Charsets.UTF_8)
-                } ?: throw IOException(getString(R.string.input_stream_is_null))
-
-                importAllSharedPreferencesFromXml(xml, EditorProfiles.of(this@MainActivity))
-
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_loaded_success), Toast.LENGTH_LONG).show()
-
-                    val profile = synchronized(prefsBackupLock) {
-                        settings.text(MainSettings.LAST_LOADED_PROFILE) ?: ""
-                    }
-
-                    SettingsProfile.of(profile)?.let(screen.fields::loadProfile)
-
-                    invalidateOptionsMenu()
+                val imported = cancellableIo {
+                    val xml = resolver.openInputStream(uri)?.use { inp ->
+                        val bytes = PrefsXmlFile.read(inp) ?: throw IOException(getString(R.string.error_prefs_file_too_large))
+                        bytes.toString(Charsets.UTF_8)
+                    } ?: throw IOException(getString(R.string.input_stream_is_null))
+                    parseSettingsXml(xml)
                 }
+                work.cancellable(false)
+                cancellableIo {
+                    EditorProfiles.of(this@MainActivity).importProfiles(
+                        imported.values,
+                        imported.editor?.let { EditorProfiles.Profile(it, imported.signatures) }
+                    )
+                }
+
+                invalidateOptionsMenu()
+
+                val profile = synchronized(prefsBackupLock) {
+                    settings.text(MainSettings.LAST_LOADED_PROFILE) ?: ""
+                }
+
+                SettingsProfile.of(profile)?.let { screen.fields.loadProfile(it, work) }
+
+                Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_loaded_success), Toast.LENGTH_LONG).show()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_load_failed, e.message), Toast.LENGTH_LONG).show()
-                }
+                Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_load_failed, e.message), Toast.LENGTH_LONG).show()
             }
         }
-        activeJobs.add(job)
-        job.invokeOnCompletion { activeJobs.remove(job) }
     }
 
     private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -1006,7 +1019,7 @@ class MainActivity : AppCompatActivity() {
         listCard.post { screen.thumbnails.requestFirst() }
 
         emptyPage.setOnClickListener { screen.operations.emptyPage() }
-        selectPdf.setOnClickListener { launchSelectPdf() }
+        selectPdf.setOnClickListener { screen.fields.chooseFile() }
         printPdf.setOnClickListener { printNupPdf() }
         savePdf.setOnClickListener { saveNupPdf() }
         sendPdf.setOnClickListener { shareNupPdf() }
@@ -1048,7 +1061,8 @@ class MainActivity : AppCompatActivity() {
                     requestExit()
                     return
                 }
-                when (val back = MainOperations.back(screen.dialogs.shown.asReversed().map { it.kind }, screen.operations.progressShown)) {
+                val open = screen.dialogs.reachable.asReversed().map { it.kind }
+                when (val back = MainOperations.back(open, screen.operations.progressShown, screen.works.isWorking, screen.isHeld)) {
                     MainBack.Ignore -> Unit
                     is MainBack.Close -> screen.dialogs.close(back.dialog)
                     MainBack.Exit -> requestExit()
@@ -1058,8 +1072,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun dialogLayer(): View = dialogLayer ?: mainDialogView(
-        this, screen.dialogs, screen.signatures, screen.operations, R.font.roboto_regular, R.font.roboto_medium, R.dimen.dp_9999_main,
-        inflatedConfiguration
+        this, screen.dialogs, screen.signatures, screen.operations, screen.works, R.font.roboto_regular, R.font.roboto_medium,
+        R.dimen.dp_9999_main, inflatedConfiguration
     ).also { layer ->
         layer.isClickable = true
         layer.elevation = resources.getDimension(R.dimen.dp_9999)
@@ -1130,6 +1144,10 @@ class MainActivity : AppCompatActivity() {
             uiModeRecreateScheduled = false
 
             if (isFinishing || isDestroyed) {
+                return@post
+            }
+            if (screen.operations.defersRecreation || orientationLockPrevRequested != null) {
+                pendingUiModeRecreate = true
                 return@post
             }
             recreate()
@@ -1392,6 +1410,8 @@ class MainActivity : AppCompatActivity() {
         (operations.nextIncoming() as? Intent)?.let(::handleIncomingShareIntent)
         if (operations.hasIncoming) {
             binding.root.postDelayed(pendingIncomingIntentRetry, PENDING_INTENT_RETRY_MS)
+        } else {
+            maybeRunDeferredUiModeRecreate()
         }
     }
 
@@ -1410,26 +1430,6 @@ class MainActivity : AppCompatActivity() {
         fun addCandidate(uri: Uri?) {
             if (uri == null) return
             candidates.add(uri)
-        }
-
-        fun processUris(uris: List<Uri>) {
-            if (uris.isEmpty()) return
-
-            val startProcessing = {
-                if (uris.size == 1) {
-                    handlePdfUri(uris.first())
-                } else {
-                    handlePdfUrisBatch(uris)
-                }
-            }
-
-            val decor = window?.decorView
-            val isWarmStart = try { decor?.isShown == true && hasWindowFocus() } catch (_: Exception) { false }
-            if (isWarmStart) {
-                startProcessing()
-            } else {
-                decor?.post(startProcessing) ?: startProcessing()
-            }
         }
 
         when (action) {
@@ -1466,17 +1466,24 @@ class MainActivity : AppCompatActivity() {
             else -> null
         }
 
-        val job = lifecycleScope.launch {
+        if (candidates.isEmpty()) return
+
+        screen.works.start(MainWorkKind.READING_FILE) { work ->
             when (val incoming = withContext(Dispatchers.IO) { classifyIncomingShare(candidates, single) }) {
-                is IncomingShare.Pdfs -> processUris(incoming.uris)
-                is IncomingShare.Image -> processUris(listOf(incoming.uri))
+                is IncomingShare.Pdfs -> readIncoming(work, incoming.uris)
+                is IncomingShare.Image -> readIncoming(work, listOf(incoming.uri))
                 IncomingShare.UnsupportedImage ->
                     Toast.makeText(this@MainActivity, getString(R.string.unsupported_image), Toast.LENGTH_LONG).show()
                 IncomingShare.Ignored -> Unit
             }
         }
-        activeJobs.add(job)
-        job.invokeOnCompletion { activeJobs.remove(job) }
+    }
+
+    private suspend fun readIncoming(work: MainWork, uris: List<Uri>) {
+        val decor = window?.decorView
+        val isWarmStart = try { decor?.isShown == true && hasWindowFocus() } catch (_: Exception) { false }
+        if (!isWarmStart && decor != null) suspendCancellableCoroutine { posted -> decor.post { posted.resume(Unit) } }
+        importUris(work, uris, detectImages = uris.size == 1)
     }
 
     private sealed interface IncomingShare {
@@ -1506,59 +1513,64 @@ class MainActivity : AppCompatActivity() {
         return if (looksImageByMime) IncomingShare.UnsupportedImage else IncomingShare.Ignored
     }
 
-    private fun handlePdfUrisBatch(uris: List<Uri>) {
-        if (uris.isEmpty()) return
-        importPdfUris(uris, detectImages = false)
-    }
-
     private fun isTouchInsideView(ev: MotionEvent, view: View): Boolean {
         val location = IntArray(2)
         view.getLocationOnScreen(location)
         return TouchHit.isInside(ev.rawX, ev.rawY, location[0], location[1], view.width, view.height)
     }
 
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+    private fun leaveFocusedField(ev: MotionEvent): Boolean {
+        val view = currentFocus
+        if (view is EditText) {
+            val blockingIds = setOf(
+                R.id.number_of_rows,
+                R.id.number_of_columns,
+                R.id.margin,
+                R.id.signature_position_x,
+                R.id.signature_position_y,
+                R.id.file_name
+            )
+            if (view.id in blockingIds) {
+                if (!isTouchInsideView(ev, view)) {
+                    view.clearFocus()
+
+                    run {
+                        val root = findViewById<View>(android.R.id.content)
+                        if (root != null) {
+                            val prevFocusable = root.isFocusableInTouchMode
+                            root.isFocusableInTouchMode = true
+                            root.requestFocus()
+                            root.post {
+                                try {
+                                    root.isFocusableInTouchMode = prevFocusable
+                                } catch (_: Exception) { }
+                            }
+                        }
+                    }
+
+                    val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+                    imm.hideSoftInputFromWindow(view.windowToken, 0)
+
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean = touches.dispatch(ev)
+
+    private fun dispatchOwnerTouch(ev: MotionEvent): Boolean {
         labelTooltip.onTouch(ev)
         if (screen.dialogs.isOpen(MainDialog.PASSWORD)) {
+            if (ev.action == MotionEvent.ACTION_DOWN) screen.fingerDown()
             return super.dispatchTouchEvent(ev)
         }
 
         if (ev.action == MotionEvent.ACTION_DOWN) {
-            val view = currentFocus
-            if (view is EditText) {
-                val blockingIds = setOf(
-                    R.id.number_of_rows,
-                    R.id.number_of_columns,
-                    R.id.margin,
-                    R.id.signature_position_x,
-                    R.id.signature_position_y,
-                    R.id.file_name
-                )
-                if (view.id in blockingIds) {
-                    if (!isTouchInsideView(ev, view)) {
-                        view.clearFocus()
-
-                        run {
-                            val root = findViewById<View>(android.R.id.content)
-                            if (root != null) {
-                                val prevFocusable = root.isFocusableInTouchMode
-                                root.isFocusableInTouchMode = true
-                                root.requestFocus()
-                                root.post {
-                                    try {
-                                        root.isFocusableInTouchMode = prevFocusable
-                                    } catch (_: Exception) { }
-                                }
-                            }
-                        }
-
-                        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
-                        imm.hideSoftInputFromWindow(view.windowToken, 0)
-
-                        return true
-                    }
-                }
-            }
+            val left = leaveFocusedField(ev)
+            screen.fingerDown()
+            if (left) return true
         }
 
         var shouldHideKeyboard = false
@@ -1724,7 +1736,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupField(et: EditText, field: MainField) {
         et.doAfterTextChanged { screen.fields.onText(field, it?.toString().orEmpty()) }
-        et.setOnFocusChangeListener { _, hasFocus -> screen.fields.onFocus(field, hasFocus) }
+        et.setOnFocusChangeListener { _, hasFocus -> screen.fields.onFocus(field, hasFocus, et.isPressed) }
     }
 
     private fun fieldView(field: MainField): EditText = when (field) {
@@ -1779,12 +1791,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun copySignatureToAppDir(uri: Uri) {
-        lifecycleScope.launch {
+        screen.works.startWhenFree(MainWorkKind.SIGNATURE_IMAGE) { work ->
+            var published: File? = null
             try {
-                val copied = withContext(Dispatchers.IO) {
-                    if (!signaturesDir.exists()) {
-                        signaturesDir.mkdirs()
-                    }
+                val copied = cancellableIo {
                     contentResolver.openInputStream(uri)?.use { inputStream ->
                         var fileName = extractFileName(uri)
                         if (!fileName.startsWith("sign_")) fileName = "sign_$fileName"
@@ -1792,31 +1802,48 @@ class MainActivity : AppCompatActivity() {
                             fileName = fileName.substringBeforeLast('.') + ".png"
                         }
 
-                        val targetFile = File(signaturesDir, fileName)
-                        var uniqueFile = targetFile
-                        var counter = 1
-                        while (uniqueFile.exists()) {
-                            val baseName = fileName.substringBeforeLast('.')
-                            val extension = fileName.substringAfterLast('.', "png")
-                            uniqueFile = File(signaturesDir, "${baseName}_${counter}.$extension"); counter++
-                        }
-
+                        val copy = newIncomingFile()
                         try {
-                            FileOutputStream(uniqueFile).use { outputStream -> inputStream.copyTo(outputStream) }
-                        } catch (e: Exception) {
-                            runCatching { uniqueFile.delete() }
-                            throw e
+                            FileOutputStream(copy).use { outputStream ->
+                                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                                var read = inputStream.read(buffer)
+                                while (read >= 0) {
+                                    ensureActive()
+                                    outputStream.write(buffer, 0, read)
+                                    read = inputStream.read(buffer)
+                                }
+                            }
+                            published = publishSignature(copy, fileName)
+                        } finally {
+                            discardIncomingFile(copy)
                         }
                         true
                     } ?: false
                 }
-                if (copied) screen.signatures.reopen()
+                if (copied) screen.signatures.reopen(work)
             } catch (e: CancellationException) {
+                published?.let { file -> withContext(NonCancellable + Dispatchers.IO) { runCatching { file.delete() } } }
                 throw e
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, getString(R.string.error_copying_signature_with_msg, e.message), Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    private fun CoroutineScope.publishSignature(copy: File, fileName: String): File = synchronized(signatureNames) {
+        ensureActive()
+        if (!signaturesDir.exists()) {
+            signaturesDir.mkdirs()
+        }
+        var uniqueFile = File(signaturesDir, fileName)
+        var counter = 1
+        while (uniqueFile.exists()) {
+            val baseName = fileName.substringBeforeLast('.')
+            val extension = fileName.substringAfterLast('.', "png")
+            uniqueFile = File(signaturesDir, "${baseName}_${counter}.$extension"); counter++
+        }
+        Files.move(copy.toPath(), uniqueFile.toPath())
+        uniqueFile
     }
 
     override fun onPause() {
@@ -2016,42 +2043,29 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handlePdfUri(uri: Uri) {
-        importPdfUris(listOf(uri), detectImages = true)
+        screen.works.startWhenFree(MainWorkKind.READING_FILE) { work -> importUris(work, listOf(uri), detectImages = true) }
     }
 
-    private fun importPdfUris(uris: List<Uri>, detectImages: Boolean) {
-        val job = lifecycleScope.launch(Dispatchers.IO) {
-            val sources = ArrayList<PdfImportOperation.Source>()
-            try {
-                try {
-                    for (uri in uris) {
-                        prepareImport(uri, detectImages)?.let { sources += it }
-                    }
-                } catch (e: CancellationException) {
-                    for (source in sources) runCatching { source.file.delete() }
-                    throw e
+    private suspend fun importUris(work: MainWork, uris: List<Uri>, detectImages: Boolean) {
+        val sources = ArrayList<PdfImportOperation.Source>()
+        var handedOver = false
+        try {
+            withContext(Dispatchers.IO) {
+                for (uri in uris) {
+                    prepareImport(uri, detectImages, work)?.let { sources += it }
                 }
-                if (sources.isEmpty()) return@launch
-
-                try {
-                    withContext(Dispatchers.Main) { startImportWhenFree(sources) }
-                } catch (e: CancellationException) {
-                    for (source in sources) runCatching { source.file.delete() }
-                    throw e
-                }
-            } finally {
-                for (source in sources) releaseIncomingFile(source.file)
             }
-        }
-        activeJobs.add(job)
-        job.invokeOnCompletion { activeJobs.remove(job) }
-    }
-
-    private suspend fun startImportWhenFree(sources: List<PdfImportOperation.Source>) {
-        while (true) {
-            screen.operations.awaitStart(MainStarter.INCOMING)
-            if (startImport(sources)) return
-            delay(PENDING_INTENT_RETRY_MS.milliseconds)
+            if (sources.isEmpty()) return
+            work.awaitStart(MainStarter.INCOMING)
+            work.proceed { handedOver = startImport(sources) }
+        } finally {
+            if (handedOver) {
+                for (source in sources) releaseIncomingFile(source.file)
+            } else if (sources.isNotEmpty()) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    for (source in sources) discardIncomingFile(source.file)
+                }
+            }
         }
     }
 
@@ -2069,7 +2083,7 @@ class MainActivity : AppCompatActivity() {
         releaseIncomingFile(file)
     }
 
-    private suspend fun prepareImport(uri: Uri, detectImages: Boolean): PdfImportOperation.Source? {
+    private suspend fun prepareImport(uri: Uri, detectImages: Boolean, work: MainWork): PdfImportOperation.Source? {
         val fileName = extractFileName(uri)
         val tempSrc = newIncomingFile()
         try {
@@ -2089,6 +2103,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } ?: throw IOException(getString(R.string.input_stream_is_null))
+            context.ensureActive()
 
             if (isImage) return PdfImportOperation.Source(tempSrc, null, null, isImage = true, name = fileName)
 
@@ -2106,7 +2121,7 @@ class MainActivity : AppCompatActivity() {
                 if (probe.canOpen) break
 
                 val entered: String? = withContext(Dispatchers.Main) {
-                    screen.dialogs.askInputPassword(fileName, wrong = attempt > 0)
+                    work.askInputPassword(fileName, wrong = attempt > 0)
                 }
 
                 if (entered == null) {
@@ -2904,18 +2919,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun saveNupPdf() {
+    private fun saveNupPdf() = startOutputAsked(PdfOperationKind.SAVE_EXPORT)
+
+    private fun startOutputAsked(kind: PdfOperationKind) {
         if (!screen.fields.password) {
-            startOutput(PdfOperationKind.SAVE_EXPORT, password = null)
+            startOutput(kind, password = null)
             return
         }
 
-        val job = lifecycleScope.launch {
-            val password = screen.dialogs.askOutputPassword()?.toByteArray(Charsets.UTF_8) ?: return@launch
-            startOutput(PdfOperationKind.SAVE_EXPORT, password)
+        screen.works.start(MainWorkKind.MOMENTARY) { work ->
+            val password = work.askOutputPassword()?.toByteArray(Charsets.UTF_8) ?: return@start
+            work.awaitStart(MainStarter.USER)
+            work.proceed { startOutput(kind, password) }
         }
-        activeJobs.add(job)
-        job.invokeOnCompletion { activeJobs.remove(job) }
     }
 
     private fun askSaveLocation(named: File) {
@@ -2975,22 +2991,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun shareNupPdf() {
-        if (!screen.fields.password) {
-            startOutput(PdfOperationKind.SEND, password = null)
-            return
-        }
-
-        val job = lifecycleScope.launch {
-            val password = screen.dialogs.askOutputPassword()?.toByteArray(Charsets.UTF_8) ?: return@launch
-            startOutput(PdfOperationKind.SEND, password)
-        }
-        activeJobs.add(job)
-        job.invokeOnCompletion { activeJobs.remove(job) }
-    }
+    private fun shareNupPdf() = startOutputAsked(PdfOperationKind.SEND)
 
     private fun shareExported(named: File) {
-        val job = lifecycleScope.launch {
+        screen.works.start(MainWorkKind.MOMENTARY) {
             try {
                 val uri = withContext(Dispatchers.IO) {
                     FileProvider.getUriForFile(this@MainActivity, "$packageName.provider", named)
@@ -3006,8 +3010,6 @@ class MainActivity : AppCompatActivity() {
                 ).show()
             }
         }
-        activeJobs.add(job)
-        job.invokeOnCompletion { activeJobs.remove(job) }
     }
 
     private fun buildOutputFileName(): String = OutputFileName.replaceTimeTokens(screen.fields.outputTemplate())
@@ -3233,19 +3235,18 @@ class MainActivity : AppCompatActivity() {
         return AndroidSettingsXml.write(SettingsXml.exported(saved.values, editor?.settings, editor?.signatures.orEmpty()))
     }
 
-    private suspend fun importAllSharedPreferencesFromXml(xml: String, profiles: EditorProfiles) {
+    private fun parseSettingsXml(xml: String): SettingsXml.Imported {
         val import = SettingsXml.Import(
             editorValid = { ViewerEditSettingsFormat.decode(it, ViewerEditSettings()).isValid },
             signature = { text -> ViewerSignatureFormat.decode(text)?.let(ViewerSignatureFormat::encode) }
         )
-        val imported = try {
+        return try {
             AndroidSettingsXml.read(xml, import)
         } catch (e: SettingsXml.InvalidValue) {
             throw IllegalArgumentException(getString(R.string.error_invalid_prefs_value, e.key))
         } catch (_: SettingsXml.MissingMap) {
             throw IllegalArgumentException(getString(R.string.error_invalid_prefs_file, PREFS_NAME_FRAGMENT))
         }
-        profiles.importProfiles(imported.values, imported.editor?.let { EditorProfiles.Profile(it, imported.signatures) })
     }
 
     private fun setThemeMode(mode: String) {

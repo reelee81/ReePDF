@@ -78,25 +78,28 @@ class MainOperationsTest {
     }
 
     @Test
-    fun anOperationStartsOnlyOnAFreeScreenWithoutAHeldControlAndATapAlsoWaitsForTheScreen() {
-        for (state in STATES) {
-            for (bits in 0 until 128) {
-                val flags = BooleanArray(7) { (bits shr it) and 1 == 1 }
-                val busy = MainBusy(
-                    operationShown = flags[0],
-                    updateShown = flags[1],
-                    blocked = flags[2],
-                    passwordShown = flags[3],
-                    backgroundWork = flags[4],
-                    screenBusy = flags[5],
-                    held = flags[6],
-                    operation = state
-                )
-                val free = state is PdfOperationState.Idle && !flags[2]
-                assertEquals(free && !flags[6], busy.startsOperation(waitsForScreen = false, releasesHold = false))
-                assertEquals(free && !flags[5] && !flags[6], busy.startsOperation(waitsForScreen = true, releasesHold = false))
-                assertEquals(free, busy.startsOperation(waitsForScreen = false, releasesHold = true))
-            }
+    fun anOperationStartsOnlyOnAFreeScreenWithoutAHeldControlOrAWork() {
+        for ((flags, busy) in allBusy()) {
+            val free = busy.operation is PdfOperationState.Idle && !flags[2]
+            val held = flags[4]
+            val working = flags[5]
+            assertEquals(free && !held && !working, busy.startsOperation(releasesHold = false, continuesWork = false))
+            assertEquals(free && !working, busy.startsOperation(releasesHold = true, continuesWork = false))
+            assertEquals(free && !held, busy.startsOperation(releasesHold = false, continuesWork = true))
+        }
+    }
+
+    @Test
+    fun aWorkStartsOnlyOnAFreeScreenWithoutAHeldControlOrAnotherWork() {
+        for ((flags, busy) in allBusy()) {
+            assertEquals(busy.operation is PdfOperationState.Idle && !flags[2] && !flags[4] && !flags[5], busy.startsWork)
+        }
+    }
+
+    @Test
+    fun aFingerHoldsOnlyWhenItComesDownOnAFreeScreenWithoutAWork() {
+        for ((flags, busy) in allBusy()) {
+            assertEquals(busy.operation is PdfOperationState.Idle && !flags[2] && !flags[5], busy.holdsFinger)
         }
     }
 
@@ -156,7 +159,21 @@ class MainOperationsTest {
 
     @Test
     fun theBackButtonDoesNothingWhileAProgressWindowShows() {
-        for (open in allDialogSets()) assertBack(MainBack.Ignore, open, progressShown = true)
+        for (open in allDialogSets()) {
+            assertBack(MainBack.Ignore, open, progressShown = true, working = false, held = false)
+            assertBack(MainBack.Ignore, open, progressShown = true, working = true, held = false)
+        }
+    }
+
+    @Test
+    fun theBackButtonDoesNothingWhileAControlIsHeld() {
+        for (open in allDialogSets()) {
+            for (order in listOf(open, open.reversed())) {
+                assertBack(MainBack.Ignore, order, progressShown = false, working = false, held = true)
+                assertBack(MainBack.Ignore, order, progressShown = false, working = true, held = true)
+                assertBack(MainBack.Ignore, order, progressShown = true, working = false, held = true)
+            }
+        }
     }
 
     @Test
@@ -164,7 +181,17 @@ class MainOperationsTest {
         for (open in allDialogSets()) {
             for (order in listOf(open, open.reversed())) {
                 val expected = order.firstOrNull()?.let(MainBack::Close) ?: MainBack.Exit
-                assertBack(expected, order, progressShown = false)
+                assertBack(expected, order, progressShown = false, working = false, held = false)
+            }
+        }
+    }
+
+    @Test
+    fun duringAWorkTheBackButtonClosesTheTopmostOpenDialogAndOtherwiseDoesNothing() {
+        for (open in allDialogSets()) {
+            for (order in listOf(open, open.reversed())) {
+                val expected = order.firstOrNull()?.let(MainBack::Close) ?: MainBack.Ignore
+                assertBack(expected, order, progressShown = false, working = true, held = false)
             }
         }
     }
@@ -174,7 +201,9 @@ class MainOperationsTest {
         assertBack(
             MainBack.Close(MainDialog.MAX_COORDINATES),
             listOf(MainDialog.MAX_COORDINATES, MainDialog.SIGNATURE_CHOOSER),
-            progressShown = false
+            progressShown = false,
+            working = false,
+            held = false
         )
     }
 
@@ -187,24 +216,12 @@ class MainOperationsTest {
     }
 
     @Test
-    fun theIncomingAndTheFreeRulesKeepTheExistingFormulas() {
-        for (state in STATES) {
-            for (bits in 0 until 128) {
-                val flags = BooleanArray(7) { (bits shr it) and 1 == 1 }
-                val busy = MainBusy(
-                    operationShown = flags[0],
-                    updateShown = flags[1],
-                    blocked = flags[2],
-                    passwordShown = flags[3],
-                    backgroundWork = flags[4],
-                    screenBusy = flags[5],
-                    held = flags[6],
-                    operation = state
-                )
-                val busyForIncoming = flags[0] || flags[1] || flags[3] || flags[4] || flags[5] || flags[6] || PdfOperationScreen.isPending(state)
-                assertEquals(!busyForIncoming, busy.takesIncoming)
-                assertEquals(state is PdfOperationState.Idle && !flags[2], busy.isFree)
-            }
+    fun theIncomingAndTheFreeRulesKeepTheExistingFormulasAndAWorkQueuesTheIncoming() {
+        for ((flags, busy) in allBusy()) {
+            val state = busy.operation
+            val busyForIncoming = flags[0] || flags[1] || flags[3] || flags[4] || flags[5] || PdfOperationScreen.isPending(state)
+            assertEquals(!busyForIncoming, busy.takesIncoming)
+            assertEquals(state is PdfOperationState.Idle && !flags[2], busy.isFree)
         }
     }
 
@@ -258,8 +275,8 @@ class MainOperationsTest {
         assertEquals("$step $kind changed=$changed cleared=$cleared", expected, MainOperations.ending(step, kind, changed, cleared))
     }
 
-    private fun assertBack(expected: MainBack, openTopFirst: List<MainDialog>, progressShown: Boolean) {
-        assertEquals("$openTopFirst", expected, MainOperations.back(openTopFirst, progressShown))
+    private fun assertBack(expected: MainBack, openTopFirst: List<MainDialog>, progressShown: Boolean, working: Boolean, held: Boolean) {
+        assertEquals("$openTopFirst", expected, MainOperations.back(openTopFirst, progressShown, working, held))
     }
 
     private fun assertExitAsks(expected: Boolean, pages: Int, reloading: Boolean) {
@@ -279,6 +296,21 @@ class MainOperationsTest {
 
     private fun assertNotifies(expected: Boolean, operationOwned: Boolean, handedOver: Boolean, holding: Boolean) {
         assertEquals(expected, MainOperations.notifiesScreenProgress(operationOwned, handedOver, holding))
+    }
+
+    private fun allBusy(): List<Pair<BooleanArray, MainBusy>> = STATES.flatMap { state ->
+        (0 until 64).map { bits ->
+            val flags = BooleanArray(6) { (bits shr it) and 1 == 1 }
+            flags to MainBusy(
+                operationShown = flags[0],
+                updateShown = flags[1],
+                blocked = flags[2],
+                reloading = flags[3],
+                held = flags[4],
+                working = flags[5],
+                operation = state
+            )
+        }
     }
 
     private fun allDialogSets(): List<List<MainDialog>> {

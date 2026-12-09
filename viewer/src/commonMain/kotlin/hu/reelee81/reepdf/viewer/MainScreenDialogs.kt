@@ -9,9 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainPages
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.delay
 
 interface MainDialogShell {
     fun showLayer(shown: Boolean)
@@ -174,26 +172,37 @@ class MainScreenDialogs internal constructor(
     private val startPosition: (List<Int>, Int, Boolean) -> Unit,
     private val showLayer: () -> Unit,
     private val held: () -> Boolean,
-    private val free: () -> Boolean
+    private val work: () -> MainWork?,
+    private val opening: () -> MainWork?,
+    private val ownWindows: (MainWork, Boolean) -> Unit
 ) {
     var shown: List<MainScreenDialog> by mutableStateOf(emptyList())
         private set
 
+    private var owners: Map<MainScreenDialog, MainWork> by mutableStateOf(emptyMap())
+
     val mayOpen: Boolean
-        get() = !held()
+        get() = !held() && (work() == null || opening() != null)
 
     fun isOpen(kind: MainDialog): Boolean = shown.any { it.kind == kind }
 
-    internal suspend fun awaitMayOpen() {
-        while (!mayOpen || !free()) delay(RETRY_MS.milliseconds)
+    internal fun isOwn(dialog: MainScreenDialog): Boolean {
+        val running = work() ?: return false
+        return owners[dialog] === running
     }
+
+    val reachable: List<MainScreenDialog>
+        get() = if (work() == null) shown else shown.filter(::isOwn)
 
     fun open(dialog: MainScreenDialog) {
         if (!mayOpen) return
         val replaced = shown.filter { it.kind == dialog.kind }
         cancelAutofill(replaced)
         val secured = isOpen(MainDialog.PASSWORD)
+        val owner = opening()
         shown = shown - replaced.toSet() + dialog
+        owners = owners - replaced.toSet() + listOfNotNull(owner?.let { dialog to it })
+        owner?.let { ownWindows(it, true) }
         if (!secured && dialog.kind == MainDialog.PASSWORD) shell.passwordWindow(true)
         showLayer()
         replaced.forEach { ended(it, null) }
@@ -264,20 +273,18 @@ class MainScreenDialogs internal constructor(
         close(MainDialog.TIMESTAMP)
     }
 
-    suspend fun askInputPassword(fileName: String, wrong: Boolean): String? {
-        awaitMayOpen()
-        return ask(MainScreenDialog.Password(MainPasswordTitle.ENTER, fileName, if (wrong) MainPasswordError.WRONG else null))
-    }
+    internal suspend fun askInputPassword(fileName: String, wrong: Boolean, opener: (MainScreenDialog) -> Unit = ::open): String? =
+        ask(MainScreenDialog.Password(MainPasswordTitle.ENTER, fileName, if (wrong) MainPasswordError.WRONG else null), opener)
 
-    suspend fun askOutputPassword(): String? {
+    internal suspend fun askOutputPassword(opener: (MainScreenDialog) -> Unit = ::open): String? {
         var error: MainPasswordError? = null
         while (true) {
-            val first = ask(MainScreenDialog.Password(MainPasswordTitle.ENTER, null, error)) ?: return null
+            val first = ask(MainScreenDialog.Password(MainPasswordTitle.ENTER, null, error), opener) ?: return null
             if (first.isEmpty()) {
                 error = MainPasswordError.EMPTY
                 continue
             }
-            val second = ask(MainScreenDialog.Password(MainPasswordTitle.AGAIN, null, null)) ?: return null
+            val second = ask(MainScreenDialog.Password(MainPasswordTitle.AGAIN, null, null), opener) ?: return null
             if (first == second) return first
             error = MainPasswordError.MISMATCH
         }
@@ -300,8 +307,8 @@ class MainScreenDialogs internal constructor(
 
     internal fun destroyed() = cancelAutofill(shown)
 
-    private suspend fun ask(dialog: MainScreenDialog.Password): String? {
-        open(dialog)
+    private suspend fun ask(dialog: MainScreenDialog.Password, opener: (MainScreenDialog) -> Unit): String? {
+        opener(dialog)
         if (dialog !in shown) return null
         try {
             return dialog.answer.await()
@@ -312,7 +319,10 @@ class MainScreenDialogs internal constructor(
 
     private fun end(closing: List<MainScreenDialog>, answer: String?) {
         if (answer == null) cancelAutofill(closing)
+        val closingOwners = closing.mapNotNull { owners[it] }.distinct()
         shown = shown - closing.toSet()
+        owners = owners - closing.toSet()
+        closingOwners.filter { owner -> owners.values.none { it === owner } }.forEach { ownWindows(it, false) }
         if (shown.isEmpty()) showLayer()
         if (closing.any { it.kind == MainDialog.PASSWORD } && !isOpen(MainDialog.PASSWORD)) shell.passwordWindow(false)
         closing.forEach { ended(it, answer) }
@@ -338,9 +348,5 @@ class MainScreenDialogs internal constructor(
         if (warning.skippedPages > 0) add(MainWarningLine(MainWarningKind.SKIPPED_PAGES, warning.name, warning.skippedPages))
         if (warning.missingContent) add(MainWarningLine(MainWarningKind.MISSING_CONTENT, warning.name, 0))
         if (warning.earlierRevision) add(MainWarningLine(MainWarningKind.EARLIER_REVISION, warning.name, 0))
-    }
-
-    private companion object {
-        const val RETRY_MS = 500L
     }
 }

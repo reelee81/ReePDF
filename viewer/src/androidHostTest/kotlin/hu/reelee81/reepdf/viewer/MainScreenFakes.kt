@@ -78,7 +78,6 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
     var windows: MainScreenOperations? = null
 
     override var hasSourceParts = true
-    override var backgroundWork = false
     override val workingText = "Working"
     override val updatingText = "Updating"
 

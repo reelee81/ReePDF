@@ -40,7 +40,6 @@ class MainScreenStartup internal constructor(
     private var crop: MainCropResult? = null
     private var viewer: String? = null
     private var resultsWaiting: Job? = null
-    private var signing: Job? = null
     private var workspaceCheck: Job? = null
 
     var done = false
@@ -193,7 +192,6 @@ class MainScreenStartup internal constructor(
     }
 
     private fun applyResults() {
-        if (signing?.isActive == true) return
         val operations = screen.operations
         while (MainScreenRestore.resultApplies(done, operations.canStart(MainStarter.RESULT))) {
             if (!applyNext()) return
@@ -214,14 +212,9 @@ class MainScreenStartup internal constructor(
                 screen.signatures.placerCancelled(placer.signaturePath)
                 return true
             }
-            signing = scope.launch {
-                screen.signatures.placerSaved(placer) {
-                    if (this@MainScreenStartup.placer === placer) this@MainScreenStartup.placer = null
-                }
-                signing = null
-                applyResults()
+            return screen.signatures.placerSaved(placer) {
+                if (this@MainScreenStartup.placer === placer) this@MainScreenStartup.placer = null
             }
-            return false
         }
         val crop = crop
         if (crop != null) {

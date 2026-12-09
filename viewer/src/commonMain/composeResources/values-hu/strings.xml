@@ -175,6 +175,13 @@
     <string name="rotate_selected_pages_left">Kijelöltek forgatása balra</string>
     <string name="delete_selected_pages">Kijelöltek törlése</string>
     <string name="page_size_cm_by_cm">%1$scm x %2$scm</string>
+    <string name="in_progress_my">Feldolgozás folyamatban…</string>
+    <string name="work_reading_file">Fájl beolvasása…</string>
+    <string name="work_reading_signature_image">Aláíráskép beolvasása…</string>
+    <string name="work_saving_profile">Profil mentése…</string>
+    <string name="work_loading_profile">Profil betöltése…</string>
+    <string name="work_saving_profile_settings">Profilbeállítások mentése…</string>
+    <string name="work_loading_profile_settings">Profilbeállítások betöltése…</string>
     <plurals name="import_warning_skipped_pages">
         <item quantity="one">%1$s: %2$d oldal nem javítható, kimaradt.</item>
         <item quantity="other">%1$s: %2$d oldal nem javítható, kimaradt.</item>

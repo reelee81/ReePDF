@@ -83,8 +83,12 @@ class MainScreenSignaturesTest {
     @Test
     fun theChooserListsOnlySignatureImagesInTheirOrderAndOpensAfterTheList() {
         list.select(1, checked = true)
+        files.listing = CompletableDeferred()
         signatures.open()
+        settle()
         assertTrue(dialogs.shown.isEmpty())
+        assertEquals(MainWorkKind.MOMENTARY, state.works.current?.kind)
+        files.listing?.complete(Unit)
         settle()
         val chooser = chooser()
         assertEquals(listOf("first label", "Upper.PNG", "large"), chooser.signatures.map { it.name })
@@ -92,7 +96,7 @@ class MainScreenSignaturesTest {
         assertEquals(7, chooser.rows)
         assertNull(chooser.selected)
         assertEquals(listOf(0, 0, 0), listOf(chooser.dpi, flag(chooser.scanEffect), flag(chooser.grayscale)))
-        assertCalls("list", "layer true")
+        assertCalls("layer true", "list", "layer true", "layer true", "maybeRecreate")
     }
 
     @Test
@@ -170,7 +174,7 @@ class MainScreenSignaturesTest {
         fields.onText(MainField.Y, "")
         signatures.accept()
         settle()
-        assertCalls("size $FIRST", "sign $FIRST USER", "layer false")
+        assertCalls("layer true", "size $FIRST", "sign $FIRST USER", "layer true", "layer false", "maybeRecreate")
         val request = files.signed.single()
         assertEquals(listOf(300, 100), listOf(request.width, request.height))
         assertEquals(listOf(20.5f, 0f), listOf(request.xMm, request.yMm))
@@ -191,7 +195,7 @@ class MainScreenSignaturesTest {
         files.sizes[FIRST] = MainImageSize(0, 100)
         signatures.accept()
         settle()
-        assertCalls("tell EnterValue0To100", "size $FIRST", "tell SignatureImageInvalid")
+        assertCalls("tell EnterValue0To100", "layer true", "size $FIRST", "tell SignatureImageInvalid", "layer true", "maybeRecreate")
         assertEquals(listOf(MainDialog.SIGNATURE_CHOOSER), dialogs.shown.map { it.kind })
     }
 
@@ -217,7 +221,7 @@ class MainScreenSignaturesTest {
     }
 
     @Test
-    fun theOkGoesOnOnlyForTheSameOpenChooser() {
+    fun theOkGoesOnOnlyForTheSameOpenChooserAndNothingReopensItMeanwhile() {
         list.select(1, checked = true)
         opened()
         signatures.selectSignature(0)
@@ -227,17 +231,23 @@ class MainScreenSignaturesTest {
         dialogs.close(MainDialog.SIGNATURE_CHOOSER)
         files.hold?.complete(Unit)
         settle()
+        assertTrue(files.signed.isEmpty())
         opened()
         signatures.selectSignature(0)
+        val chooser = chooser()
         files.hold = CompletableDeferred()
         signatures.accept()
         settle()
-        opened()
+        signatures.open()
+        signatures.accept()
+        signatures.pickNew()
+        settle()
+        assertSame(chooser, chooser())
         files.hold?.complete(Unit)
         settle()
-        assertTrue(files.signed.isEmpty())
-        assertFalse(calls.any { it.startsWith("tell ") })
-        assertEquals(listOf(MainDialog.SIGNATURE_CHOOSER), dialogs.shown.map { it.kind })
+        assertEquals(listOf(FIRST), files.signed.map { it.path })
+        assertFalse(calls.any { it.startsWith("tell ") || it == "pickNew" })
+        assertTrue(dialogs.shown.isEmpty())
     }
 
     @Test
@@ -251,7 +261,7 @@ class MainScreenSignaturesTest {
         fields.onText(MainField.Y, "x")
         signatures.place(1)
         settle()
-        assertCalls("size $UPPER", "placer $UPPER")
+        assertCalls("layer true", "size $UPPER", "placer $UPPER", "layer true", "maybeRecreate")
         val request = files.placed.single()
         val refPx = SignatureGeometry.refPxForSignatureDpi(1)
         val (width, height) = SignatureGeometry.signatureSizeMm(600, 200, refPx, false)
@@ -275,7 +285,7 @@ class MainScreenSignaturesTest {
         signatures.selectSignature(0)
         signatures.place(0)
         settle()
-        reopened(FIRST)
+        opened()
         assertNull(state.startup.saved(null).placer)
     }
 
@@ -345,7 +355,7 @@ class MainScreenSignaturesTest {
         calls.clear()
         signatures.remove()
         settle()
-        assertCalls("delete $UPPER", "list")
+        assertCalls("layer true", "delete $UPPER", "list", "layer true", "maybeRecreate")
         assertSame(chooser, chooser())
         assertEquals(listOf("first label", "large"), chooser.signatures.map { it.name })
         assertNull(chooser.selected)
@@ -361,7 +371,7 @@ class MainScreenSignaturesTest {
         files.deletes = false
         signatures.remove()
         settle()
-        assertCalls("delete $LARGE", "tell SignatureDeleteFailed")
+        assertCalls("layer true", "delete $LARGE", "tell SignatureDeleteFailed", "layer true", "maybeRecreate")
         assertEquals(2, chooser().selected)
         assertEquals(0, chooser().listed)
     }
@@ -377,7 +387,7 @@ class MainScreenSignaturesTest {
         dialogs.close(MainDialog.SIGNATURE_CHOOSER)
         files.hold?.complete(Unit)
         settle()
-        assertCalls("delete $FIRST", "layer false")
+        assertCalls("layer true", "delete $FIRST", "layer true", "layer false", "maybeRecreate")
     }
 
     @Test
@@ -386,7 +396,7 @@ class MainScreenSignaturesTest {
         opened()
         placerSaved(MainPlacerResult(saved = true, xMm = 12f, yMm = 30f, signaturePath = UPPER, dpiIndex = 1, scanEffect = true, grayscale = false))
         settle()
-        assertCalls("size $UPPER", "sign $UPPER RESULT", "layer false")
+        assertCalls("layer true", "size $UPPER", "sign $UPPER RESULT", "layer true", "layer false", "maybeRecreate")
         val request = files.signed.single()
         assertEquals(listOf(12f, 30f), listOf(request.xMm, request.yMm))
         assertEquals(listOf(1, 1, 0), listOf(request.dpiIndex, flag(request.scanEffect), flag(request.grayscale)))
@@ -420,7 +430,8 @@ class MainScreenSignaturesTest {
     }
 
     private fun reopened(preselect: String) {
-        signatures.reopen(preselect)
+        dialogs.close(MainDialog.SIGNATURE_CHOOSER)
+        signatures.placerCancelled(preselect)
         settle()
         calls.clear()
     }
@@ -456,6 +467,10 @@ class MainScreenSignaturesTest {
         override fun refresh(field: MainField) = Unit
 
         override fun clearFocus(fields: List<MainField>) = Unit
+
+        override fun dropFocus(field: MainField) = Unit
+
+        override fun chooseFile() = Unit
 
         override fun tell(message: MainScreenMessage) {
             calls += "tell $message"

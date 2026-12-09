@@ -231,7 +231,11 @@ class ProbeDialogs(private val screen: MainActivity) {
     private fun layerNames(): List<String> {
         val operations = screen.screen.operations
         return dialogs().shown.map { nameOfKind(it.kind) } +
-            listOfNotNull(PROGRESS.takeIf { operations.operationShown }, UPDATE.takeIf { operations.updateShown })
+            listOfNotNull(
+                WORK.takeIf { screen.screen.works.windowShown },
+                PROGRESS.takeIf { operations.operationShown },
+                UPDATE.takeIf { operations.updateShown }
+            )
     }
 
     private fun order(): String = (if (shownLayer() == null) emptyList() else layerNames())
@@ -281,7 +285,7 @@ class ProbeDialogs(private val screen: MainActivity) {
     }
 
     private fun bar(): String {
-        val window = shownWindow() ?: return "-"
+        val window = shownWindow() ?: return if (screen.screen.works.windowShown) "ind" else "-"
         return if (window.percent >= 0) "det" else "ind"
     }
 
@@ -300,6 +304,7 @@ class ProbeDialogs(private val screen: MainActivity) {
         private const val OVERLAY_ALPHA = 0x80
         private const val PROGRESS_CANCEL = "progressCancel"
         private const val PROGRESS = "progress"
+        private const val WORK = "work"
         private const val UPDATE = "update"
 
         private val DIALOGS = listOf(

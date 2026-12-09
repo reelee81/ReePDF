@@ -46,6 +46,8 @@ interface MainScreenShell {
     fun showSwitches()
     fun refresh(field: MainField)
     fun clearFocus(fields: List<MainField>)
+    fun dropFocus(field: MainField)
+    fun chooseFile()
     fun tell(message: MainScreenMessage)
     fun showButtons()
 }
@@ -56,12 +58,12 @@ class MainScreenState(
     profiles: MainScreenProfiles,
     shell: MainScreenShell,
     runner: MainScreenRunner,
-    work: MainOperationShell,
+    private val work: MainOperationShell,
     startupShell: MainStartupShell,
     backup: MainOperationBackup,
     private val dialogShell: MainDialogShell,
     signatureShell: MainSignatureShell,
-    listShell: MainListShell,
+    private val listShell: MainListShell,
     renderer: MainThumbnailRenderer,
     version: String
 ) {
@@ -79,6 +81,8 @@ class MainScreenState(
 
     private val awake = MutableStateFlow(true)
 
+    private var fingerHeld = false
+
     val list: MainScreenList = MainScreenList(shell, ::isHeld) { fields.layout() }
 
     val thumbnails: MainThumbnails = MainThumbnails(list, renderer, listShell)
@@ -87,18 +91,38 @@ class MainScreenState(
 
     val operations: MainScreenOperations = MainScreenOperations(scope, runner, work, shell, listShell, backup, this)
 
-    val fields: MainScreenFields = MainScreenFields(scope, settings, profiles, shell, operations, list) { isAlive }
+    val works: MainScreenWorks = MainScreenWorks(scope, listShell, work, this)
+
+    val fields: MainScreenFields = MainScreenFields(scope, settings, profiles, shell, operations, works, list, ::refusesInput, ::refusesFocus) { isAlive }
 
     val startup: MainScreenStartup = MainScreenStartup(scope, runner, startupShell, work, shell, this)
 
-    val dialogs: MainScreenDialogs = MainScreenDialogs(version, dialogShell, list::currentPosition, operations::position, ::showLayer, ::isHeld) { operations.isFree }
+    val dialogs: MainScreenDialogs = MainScreenDialogs(
+        version, dialogShell, list::currentPosition, operations::position, ::showLayer, ::isHeld, works::current, works::opening,
+        works::ownWindowsChanged
+    )
 
-    val signatures: MainScreenSignatures = MainScreenSignatures(scope, settings, shell, signatureShell, this)
+    val signatures: MainScreenSignatures = MainScreenSignatures(settings, shell, signatureShell, this)
 
     val isHeld: Boolean
-        get() = list.dragging
+        get() = list.dragging || fingerHeld
 
-    internal fun showLayer() = dialogShell.showLayer(dialogs.shown.isNotEmpty() || operations.progressShown)
+    val refusesInput: Boolean
+        get() = isHeld || works.isWorking
+
+    private fun refusesFocus(pressed: Boolean): Boolean = list.dragging || works.isWorking || (fingerHeld && !pressed)
+
+    fun fingerDown() {
+        fingerHeld = operations.busy().holdsFinger
+    }
+
+    fun fingerUp() {
+        if (!fingerHeld) return
+        fingerHeld = false
+        listShell.later(work::maybeRecreate)
+    }
+
+    internal fun showLayer() = dialogShell.showLayer(dialogs.shown.isNotEmpty() || operations.progressShown || works.isWorking)
 
     fun started() {
         isStarted = true
@@ -125,6 +149,7 @@ class MainScreenState(
         isStarted = false
         isStopped = true
         awake.value = false
+        fingerUp()
         if (!operations.handedOver) thumbnails.stop()
     }
 

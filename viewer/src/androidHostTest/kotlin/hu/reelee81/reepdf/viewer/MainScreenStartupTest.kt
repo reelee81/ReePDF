@@ -308,6 +308,7 @@ class MainScreenStartupTest {
         settle()
         assertResults("size $SIGNATURE", "sign $SIGNATURE RESULT", "launch SIGN")
         endOperation()
+        elapse(500)
         assertResults("size $SIGNATURE", "sign $SIGNATURE RESULT", "launch SIGN", "launch CROP")
     }
 
@@ -317,7 +318,7 @@ class MainScreenStartupTest {
         startup.placerArrived(SIGNED)
         startup.viewerArrived(EDITED)
         settle()
-        assertCalls("size $SIGNATURE", "tell SignatureImageInvalid", "viewer $EDITED")
+        assertCalls("layer true", "size $SIGNATURE", "tell SignatureImageInvalid", "layer false", "maybeRecreate", "viewer $EDITED")
     }
 
     @Test
@@ -448,14 +449,14 @@ class MainScreenStartupTest {
     @Test
     fun aBusyScreenReadsTheWorkspaceHalfASecondLater() {
         list.loaded(MainListCells(4, null, null, 595f, 842f))
-        state.dialogs.open(MainScreenDialog.Password(MainPasswordTitle.ENTER, null, null))
+        state.works.start(MainWorkKind.READING_FILE) { it.askInputPassword("locked.pdf", wrong = false) }
         startup.checkWorkspace()
         settle()
         elapse(499)
         assertFalse("readWorkspace" in calls)
         state.dialogs.close(MainDialog.PASSWORD)
         elapse(1)
-        assertCalls("password true", "layer true", "layer false", "password false", "readWorkspace")
+        assertCalls("layer true", "password true", "layer true", "layer true", "password false", "layer false", "maybeRecreate", "readWorkspace")
     }
 
     @Test
@@ -466,15 +467,17 @@ class MainScreenStartupTest {
         startupShell.workspaceRead = reading
         startup.checkWorkspace()
         settle()
-        work.backgroundWork = true
+        val incoming = CompletableDeferred<Unit>()
+        state.works.start(MainWorkKind.READING_FILE) { incoming.await() }
         reading.complete(Unit)
         settle()
-        assertCalls("readWorkspace")
-        work.backgroundWork = false
+        assertCalls("readWorkspace", "layer true")
+        incoming.complete(Unit)
+        settle()
         elapse(500)
         assertCalls(
-            "readWorkspace", "readWorkspace", "clearWorkspace", "render closeDocuments", "list thumbnailsReset", "render clear", "list removedAll 4",
-            "showButtons", "tell WorkspaceCleared"
+            "readWorkspace", "layer true", "layer false", "maybeRecreate", "readWorkspace", "clearWorkspace", "render closeDocuments",
+            "list thumbnailsReset", "render clear", "list removedAll 4", "showButtons", "tell WorkspaceCleared"
         )
     }
 
@@ -765,6 +768,10 @@ class MainScreenStartupTest {
         override fun refresh(field: MainField) = Unit
 
         override fun clearFocus(fields: List<MainField>) = Unit
+
+        override fun dropFocus(field: MainField) = Unit
+
+        override fun chooseFile() = Unit
 
         override fun tell(message: MainScreenMessage) {
             calls += "tell $message"

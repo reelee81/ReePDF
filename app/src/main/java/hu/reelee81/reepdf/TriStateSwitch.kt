@@ -215,8 +215,7 @@ class TriStateSwitch @JvmOverloads constructor(
                     dragging = false
                     parent?.requestDisallowInterceptTouchEvent(false)
                     val target = SwitchStep.nearest(offset, lastPosition)
-                    rising = SwitchStep.risingAfter(committed, target, rising)
-                    commit(target, animate = true)
+                    step(target, SwitchStep.risingAfter(committed, target, rising), animate = true)
                 } else if (!longPressed && abs(event.x - downX) <= touchSlop) {
                     performClick()
                 }
@@ -237,9 +236,15 @@ class TriStateSwitch @JvmOverloads constructor(
     override fun performClick(): Boolean {
         super.performClick()
         val next = SwitchStep.next(committed, lastPosition, rising)
-        rising = next.rising
-        commit(next.position, animate = isAttachedToWindow && isLaidOut)
+        step(next.position, next.rising, animate = isAttachedToWindow && isLaidOut)
         return true
+    }
+
+    private fun step(target: Int, nextRising: Boolean, animate: Boolean) {
+        val kept = rising
+        rising = nextRising
+        commit(target, animate)
+        if (committed != target) rising = kept
     }
 
     private fun commit(target: Int, animate: Boolean) {

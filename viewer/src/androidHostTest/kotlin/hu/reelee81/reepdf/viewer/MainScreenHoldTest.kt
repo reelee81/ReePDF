@@ -2,12 +2,15 @@ package hu.reelee81.reepdf.viewer
 
 import hu.reelee81.reepdf.core.EditorTransfer
 import hu.reelee81.reepdf.core.FileNameTemplates
+import hu.reelee81.reepdf.core.MainBack
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainField
+import hu.reelee81.reepdf.core.MainOperations
 import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.MainValues
 import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PdfOperationKind
+import hu.reelee81.reepdf.core.ScaleMode
 import hu.reelee81.reepdf.core.SettingsProfile
 import hu.reelee81.reepdf.core.SettingsStore
 import kotlin.time.Duration.Companion.milliseconds
@@ -35,9 +38,10 @@ class MainScreenHoldTest {
     private val runner = FakeRunner(calls)
     private val work = FakeWork(runner, calls)
     private val signatureShell = FakeSignatureShell(calls)
+    private val listShell = FakeListShell(calls)
     private val state = MainScreenState(
         scope, FakeSettings(store), profiles, FakeShell(calls), runner, work, FakeStartup(calls), MainOperationBackup(), FakeDialogShell(calls),
-        signatureShell, FakeListShell(calls), FakeRenderer(calls), "3.35"
+        signatureShell, listShell, FakeRenderer(calls), "3.35"
     )
     private val operations = state.operations
     private val list = state.list
@@ -86,37 +90,231 @@ class MainScreenHoldTest {
     }
 
     @Test
-    fun aSwitchTurnedWhileAPageIsHeldRebuildsOnlyAfterTheReorderOfTheDrop() {
+    fun aSwitchTurnedWhileAPageIsHeldIsRefusedAndRebuildsNothingAfterTheReorderOfTheDrop() {
         list.select(0, checked = true)
         operations.dragStarted()
         list.dragMoved(0, 2)
         fields.onLandscape(true)
+        assertFalse(fields.landscape)
         elapse(2_000)
         assertTrue(work.started.isEmpty())
         assertTrue(list.dragEnded())
         operations.dropped(changed = true)
         assertStarted(PdfOperationKind.REORDER)
-        elapse(2_000)
-        assertStarted(PdfOperationKind.REORDER)
         runner.finish(null)
         operations.onState(runner.state.value)
-        elapse(RETRY_MS)
-        assertStarted(PdfOperationKind.REORDER, PdfOperationKind.LAYOUT)
-        assertTrue(work.started.last().layout.isLandscape)
+        elapse(2_000)
+        assertStarted(PdfOperationKind.REORDER)
     }
 
     @Test
-    fun aProfileLoadedWhileAPageIsHeldReadsNothingUntilTheDrop() {
-        operations.dragStarted()
+    fun aFingerDownOnAFreeScreenHoldsItUntilItLiftsAndThenTheDeferredRecreationRuns() {
+        state.fingerDown()
+        assertTrue(state.isHeld)
+        operations.rotate(0)
         fields.loadProfile(SettingsProfile.ONE)
+        fields.saveProfile(SettingsProfile.TWO)
+        state.signatures.open()
+        state.dialogs.openTimestamp()
+        assertFalse(state.works.start(MainWorkKind.READING_FILE) { calls += "read" })
+        assertTrue(work.started.isEmpty())
+        assertTrue(state.dialogs.shown.isEmpty())
+        assertFalse(operations.busy().takesIncoming)
+        assertTrue(operations.defersRecreation)
+        assertBack(MainBack.Ignore)
+        state.fingerUp()
+        assertFalse(state.isHeld)
+        assertFalse(operations.defersRecreation)
+        assertTrue(calls.isEmpty())
+        listShell.runLater()
+        assertEquals(listOf("maybeRecreate"), calls)
         elapse(2_000)
+        assertTrue(work.started.isEmpty())
         assertEquals(0, profiles.reads)
-        assertTrue(fields.isProfileBusy)
+        assertBack(MainBack.Exit)
+    }
+
+    @Test
+    fun aFingerOnAnOpenWindowHoldsSoTheBackButtonAndAWaitingResultWaitUntilItLifts() {
+        state.dialogs.openTimestamp()
+        state.fingerDown()
+        assertBack(MainBack.Ignore)
+        state.works.startWhenFree(MainWorkKind.SETTINGS_LOAD) { calls += "settings" }
+        elapse(2_000)
+        assertFalse("settings" in calls)
+        state.fingerUp()
+        elapse(RETRY_MS)
+        assertTrue("settings" in calls)
+        assertBack(MainBack.Close(MainDialog.TIMESTAMP))
+    }
+
+    @Test
+    fun aFingerDownDuringAWorkOrAnOperationIsNoHoldSoTheWorkGoesOnToItsOwnWindow() {
+        val reading = CompletableDeferred<Unit>()
+        state.works.start(MainWorkKind.READING_FILE) { work ->
+            reading.await()
+            calls += "password ${work.askInputPassword("file.pdf", wrong = false)}"
+        }
+        state.fingerDown()
+        assertFalse(state.isHeld)
+        reading.complete(Unit)
+        settle()
+        assertEquals(listOf(MainDialog.PASSWORD), state.dialogs.shown.map { it.kind })
+        (state.dialogs.shown.single() as MainScreenDialog.Password).enter("secret")
+        state.dialogs.acceptPassword()
+        settle()
+        assertTrue("password secret" in calls)
+        assertFalse(state.works.isWorking)
+        state.fingerUp()
+        operations.rotate(0)
+        assertStarted(PdfOperationKind.ROTATION)
+        calls.clear()
+        state.fingerDown()
+        assertFalse(state.isHeld)
+        state.fingerUp()
+        listShell.runLater()
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
+    fun aPageLiftsUnderItsOwnFingerAndHoldsUntilTheReorderOfItsDrop() {
+        state.fingerDown()
+        assertTrue(operations.mayLift())
+        operations.dragStarted()
+        assertFalse(operations.mayLift())
+        state.fingerUp()
+        assertTrue(state.isHeld)
+        list.dragMoved(0, 2)
+        assertTrue(list.dragEnded())
+        assertTrue(state.isHeld)
+        operations.dropped(changed = true)
+        assertStarted(PdfOperationKind.REORDER)
+        assertFalse(state.isHeld)
+    }
+
+    @Test
+    fun theScreenStoppingEndsTheFingerHold() {
+        state.fingerDown()
+        state.stopped()
+        assertFalse(state.isHeld)
+        state.started()
+        operations.rotate(0)
+        assertStarted(PdfOperationKind.ROTATION)
+    }
+
+    @Test
+    fun theControlsAreRefusedWhileAFingerHoldsAndNothingRunsAfterItLifts() {
+        state.fingerDown()
+        assertInputRefused()
+        state.fingerUp()
+        assertNothingRunsAfterwards()
+        assertInputTaken()
+    }
+
+    @Test
+    fun theControlsAreRefusedWhileAPageIsHeldAndNothingRunsAfterTheDrop() {
+        operations.dragStarted()
+        assertInputRefused()
         assertFalse(list.dragEnded())
         operations.dropped(changed = false)
+        assertNothingRunsAfterwards()
+        assertInputTaken()
+    }
+
+    @Test
+    fun theControlsAreRefusedDuringAWorkAndNothingRunsAfterIt() {
+        val reading = CompletableDeferred<Unit>()
+        state.works.start(MainWorkKind.READING_FILE) { reading.await() }
+        assertInputRefused()
+        reading.complete(Unit)
+        settle()
+        assertNothingRunsAfterwards()
+        assertInputTaken()
+    }
+
+    @Test
+    fun aRefusedFocusTakesTheShownTextSoItsDropStartsNothingEvenAfterTheTextChangedUnfocused() {
+        fields.onFocus(MainField.ROWS, true)
+        fields.onFocus(MainField.ROWS, false)
+        fields.onText(MainField.ROWS, "3")
+        state.fingerDown()
+        fields.onFocus(MainField.ROWS, true)
+        fields.onFocus(MainField.ROWS, false)
+        state.fingerUp()
+        assertNothingRunsAfterwards()
+    }
+
+    @Test
+    fun theHoldingFingerKeepsTheFocusOfTheFieldItPressesAndItsEditRebuildsWhenTheFingerLifts() {
+        state.fingerDown()
+        fields.onFocus(MainField.ROWS, true, pressed = true)
+        assertFalse("dropFocus ROWS" in calls)
+        fields.onText(MainField.ROWS, "3")
+        fields.onFocus(MainField.ROWS, false)
+        elapse(2_000)
+        assertTrue(work.started.isEmpty())
+        state.fingerUp()
         elapse(RETRY_MS)
-        assertEquals(1, profiles.reads)
-        assertFalse(fields.isProfileBusy)
+        assertStarted(PdfOperationKind.LAYOUT)
+        assertEquals(3, work.started.single().layout.rows)
+    }
+
+    @Test
+    fun theHoldingFingerKeepsNoFocusOfAFieldItDoesNotPress() {
+        state.fingerDown()
+        fields.onFocus(MainField.ROWS, true, pressed = true)
+        fields.onFocus(MainField.ROWS, false)
+        fields.onFocus(MainField.COLUMNS, true)
+        assertTrue("dropFocus COLUMNS" in calls)
+        assertFalse("dropFocus ROWS" in calls)
+        fields.onFocus(MainField.COLUMNS, false)
+        state.fingerUp()
+        assertNothingRunsAfterwards()
+    }
+
+    @Test
+    fun aPressedFieldKeepsNoFocusWhileAPageIsHeldOrDuringAWork() {
+        operations.dragStarted()
+        fields.onFocus(MainField.ROWS, true, pressed = true)
+        assertTrue("dropFocus ROWS" in calls)
+        fields.onFocus(MainField.ROWS, false)
+        assertFalse(list.dragEnded())
+        operations.dropped(changed = false)
+        val reading = CompletableDeferred<Unit>()
+        assertTrue(state.works.start(MainWorkKind.READING_FILE) { reading.await() })
+        calls.clear()
+        fields.onFocus(MainField.ROWS, true, pressed = true)
+        assertTrue("dropFocus ROWS" in calls)
+        fields.onFocus(MainField.ROWS, false)
+        reading.complete(Unit)
+        settle()
+        assertNothingRunsAfterwards()
+    }
+
+    @Test
+    fun aFieldLeftAsTheFingerComesDownStillStartsItsRebuildAndTheFingerIsNoHold() {
+        fields.onFocus(MainField.COLUMNS, true)
+        fields.onText(MainField.COLUMNS, "2")
+        fields.onFocus(MainField.COLUMNS, false)
+        state.fingerDown()
+        assertStarted(PdfOperationKind.LAYOUT)
+        assertEquals(2, work.started.single().layout.cols)
+        assertFalse(state.isHeld)
+    }
+
+    @Test
+    fun theProfileButtonsDoNothingWhileAPageIsHeld() {
+        operations.dragStarted()
+        fields.loadProfile(SettingsProfile.ONE)
+        fields.saveProfile(SettingsProfile.TWO)
+        elapse(2_000)
+        assertEquals(0, profiles.reads)
+        assertFalse(state.works.isWorking)
+        assertFalse(list.dragEnded())
+        operations.dropped(changed = false)
+        elapse(2_000)
+        assertEquals(0, profiles.reads)
+        assertFalse("tell ProfileSaved" in calls)
     }
 
     @Test
@@ -157,58 +355,48 @@ class MainScreenHoldTest {
     }
 
     @Test
-    fun aChooserAskedForJustBeforeTheLiftOpensAfterTheDrop() {
+    fun noPageLiftsWhileTheChooserIsListedAndTheChooserOpensRightAfterTheList() {
         list.select(1, checked = true)
         signatureShell.listing = CompletableDeferred()
         state.signatures.open()
         settle()
-        operations.dragStarted()
+        assertEquals(MainWorkKind.MOMENTARY, state.works.current?.kind)
+        assertFalse(operations.mayLift())
         signatureShell.listing?.complete(Unit)
-        elapse(2_000)
-        assertTrue(state.dialogs.shown.isEmpty())
-        assertFalse(list.dragEnded())
-        operations.dropped(changed = false)
-        elapse(RETRY_MS)
+        settle()
         assertEquals(listOf(MainDialog.SIGNATURE_CHOOSER), state.dialogs.shown.map { it.kind })
+        assertFalse(state.works.isWorking)
     }
 
     @Test
-    fun aChooserAskedForJustBeforeTheLiftOpensOnlyAfterTheReorderOfTheDrop() {
+    fun theSignatureButtonDoesNothingDuringTheReorderOfADrop() {
         list.select(1, checked = true)
-        signatureShell.listing = CompletableDeferred()
-        state.signatures.open()
-        settle()
         operations.dragStarted()
         list.dragMoved(1, 3)
-        signatureShell.listing?.complete(Unit)
         assertTrue(list.dragEnded())
         operations.dropped(changed = true)
         assertStarted(PdfOperationKind.REORDER)
+        state.signatures.open()
         elapse(2_000)
-        assertTrue(state.dialogs.shown.isEmpty())
         runner.finish(null)
         operations.onState(runner.state.value)
-        elapse(RETRY_MS)
-        assertEquals(listOf(MainDialog.SIGNATURE_CHOOSER), state.dialogs.shown.map { it.kind })
+        elapse(2_000)
+        assertTrue(state.dialogs.shown.isEmpty())
+        assertFalse("list" in calls)
     }
 
     @Test
-    fun aChooserThatWaitedForADeleteTellsToSelectAPageWhenNoneIsLeft() {
+    fun noDeleteStartsWhileTheChooserIsListed() {
         list.selectAll(checked = true)
         signatureShell.listing = CompletableDeferred()
         state.signatures.open()
         settle()
         operations.deleteSelected()
-        assertStarted(PdfOperationKind.DELETE_SELECTED)
+        assertTrue(work.started.isEmpty())
         signatureShell.listing?.complete(Unit)
-        elapse(2_000)
-        assertTrue(state.dialogs.shown.isEmpty())
-        runner.finish(FakeResult(MainApplied(PageArrays(IntArray(0), IntArray(0), emptyMap()), 5, null, emptyList(), cleared = true, pageSizes = null)))
-        operations.onState(runner.state.value)
-        elapse(RETRY_MS)
-        assertEquals(0, list.selectedCount)
-        assertTrue(state.dialogs.shown.isEmpty())
-        assertTrue("tell SelectAPage" in calls)
+        settle()
+        assertEquals(listOf(MainDialog.SIGNATURE_CHOOSER), state.dialogs.shown.map { it.kind })
+        assertEquals(4, list.selectedCount)
     }
 
     @Test
@@ -253,7 +441,7 @@ class MainScreenHoldTest {
     fun aChooserComingBackFromTheImagePickerOrThePlacerOpensOnlyAfterTheDrop() {
         list.select(1, checked = true)
         operations.dragStarted()
-        state.signatures.reopen()
+        state.works.startWhenFree(MainWorkKind.SIGNATURE_IMAGE) { state.signatures.reopen(it) }
         elapse(2_000)
         assertTrue(state.dialogs.shown.isEmpty())
         assertFalse(list.dragEnded())
@@ -261,11 +449,8 @@ class MainScreenHoldTest {
         elapse(RETRY_MS)
         assertEquals(listOf(MainDialog.SIGNATURE_CHOOSER), state.dialogs.shown.map { it.kind })
         state.dialogs.close(MainDialog.SIGNATURE_CHOOSER)
-        signatureShell.listing = CompletableDeferred()
-        state.signatures.placerCancelled(SIGNATURE)
-        settle()
         operations.dragStarted()
-        signatureShell.listing?.complete(Unit)
+        operations.startWhenFree(MainStarter.RESULT) { state.signatures.placerCancelled(SIGNATURE) }
         elapse(2_000)
         assertTrue(state.dialogs.shown.isEmpty())
         assertFalse(list.dragEnded())
@@ -303,26 +488,81 @@ class MainScreenHoldTest {
     }
 
     @Test
-    fun anIncomingFileWaitsForTheHeldPageAndForTheProfileLoad() {
+    fun anIncomingFileQueuesBehindTheHeldPageAndTheProfileLoadWorkAndThenItsReadingWorkImports() {
         val editor = CompletableDeferred<Unit>()
         profiles.editor = editor
         operations.dragStarted()
-        scope.launch {
-            operations.awaitStart(MainStarter.INCOMING)
-            calls += "import"
-        }
-        elapse(2_000)
+        assertFalse(operations.busy().takesIncoming)
+        assertFalse(state.works.start(MainWorkKind.READING_FILE) { calls += "read" })
         assertFalse(list.dragEnded())
         operations.dropped(changed = false)
         fields.loadProfile(SettingsProfile.ONE)
         settle()
-        assertTrue(fields.isProfileBusy)
+        assertEquals(MainWorkKind.PROFILE_LOAD, state.works.current?.kind)
         elapse(2_000)
-        assertFalse("import" in calls)
+        assertFalse(operations.busy().takesIncoming)
+        assertFalse(state.works.start(MainWorkKind.READING_FILE) { calls += "read" })
         editor.complete(Unit)
-        elapse(RETRY_MS)
+        settle()
+        assertNull(state.works.current)
+        assertTrue(operations.busy().takesIncoming)
+        assertTrue(
+            state.works.start(MainWorkKind.READING_FILE) { reading ->
+                reading.awaitStart(MainStarter.INCOMING)
+                reading.proceed { calls += "import" }
+            }
+        )
+        settle()
+        assertFalse("read" in calls)
         assertTrue("import" in calls)
+        assertNull(state.works.current)
     }
+
+    private fun assertInputRefused() {
+        val shown = switches()
+        calls.clear()
+        turnEverything()
+        assertEquals(shown, switches())
+        assertEquals(listOf("showSwitches", "showSwitches", "showSwitches", "showSwitches", "dropFocus ROWS"), calls)
+    }
+
+    private fun assertInputTaken() {
+        val turned = turned()
+        calls.clear()
+        turnEverything()
+        assertEquals(turned, switches())
+        assertTrue("chooseFile" in calls)
+        assertFalse("showSwitches" in calls)
+        assertFalse("dropFocus ROWS" in calls)
+        assertStarted(PdfOperationKind.LAYOUT)
+    }
+
+    private fun assertNothingRunsAfterwards() {
+        elapse(2_000)
+        listShell.runLater()
+        elapse(2_000)
+        assertTrue(work.started.isEmpty())
+    }
+
+    private fun turnEverything() {
+        val turned = turned()
+        fields.onLandscape(turned.landscape)
+        fields.onFrame(turned.frame)
+        fields.onScale(turned.scale)
+        fields.onPassword(turned.password)
+        fields.chooseFile()
+        fields.onFocus(MainField.ROWS, true)
+        fields.onFocus(MainField.ROWS, false)
+    }
+
+    private fun switches() = Switches(fields.landscape, fields.frame, fields.scale, fields.password)
+
+    private fun turned() = Switches(!fields.landscape, !fields.frame, if (fields.scale == ScaleMode.FIT) ScaleMode.OFF else ScaleMode.FIT, !fields.password)
+
+    private fun assertBack(expected: MainBack) = assertEquals(
+        expected,
+        MainOperations.back(state.dialogs.reachable.asReversed().map { it.kind }, operations.progressShown, state.works.isWorking, state.isHeld)
+    )
 
     private fun openedChooser() {
         state.signatures.open()
@@ -340,17 +580,29 @@ class MainScreenHoldTest {
 
     private fun assertStarted(vararg expected: PdfOperationKind) = assertEquals(expected.toList(), work.started.map { it.kind })
 
+    private data class Switches(val landscape: Boolean, val frame: Boolean, val scale: ScaleMode, val password: Boolean)
+
     private class FakeShell(private val calls: MutableList<String>) : MainScreenShell {
         override val templates = TEMPLATES
         override val hasWorkFile = true
 
         override fun show(texts: List<MainField>) = Unit
 
-        override fun showSwitches() = Unit
+        override fun showSwitches() {
+            calls += "showSwitches"
+        }
 
         override fun refresh(field: MainField) = Unit
 
         override fun clearFocus(fields: List<MainField>) = Unit
+
+        override fun dropFocus(field: MainField) {
+            calls += "dropFocus $field"
+        }
+
+        override fun chooseFile() {
+            calls += "chooseFile"
+        }
 
         override fun tell(message: MainScreenMessage) {
             calls += "tell $message"

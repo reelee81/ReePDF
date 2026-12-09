@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalAutofillManager
 import androidx.compose.ui.platform.LocalDensity
@@ -70,6 +72,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import hu.reelee81.reepdf.core.MainDialog
+import hu.reelee81.reepdf.core.MainOperations
 import hu.reelee81.reepdf.viewer.resources.Res
 import hu.reelee81.reepdf.viewer.resources.about_contact
 import hu.reelee81.reepdf.viewer.resources.about_license
@@ -99,6 +102,7 @@ import hu.reelee81.reepdf.viewer.resources.import_warning_earlier_revision
 import hu.reelee81.reepdf.viewer.resources.import_warning_missing_content
 import hu.reelee81.reepdf.viewer.resources.import_warning_skipped_pages
 import hu.reelee81.reepdf.viewer.resources.import_warnings_title
+import hu.reelee81.reepdf.viewer.resources.in_progress_my
 import hu.reelee81.reepdf.viewer.resources.max_coordinates_x_y_mm
 import hu.reelee81.reepdf.viewer.resources.ok_text
 import hu.reelee81.reepdf.viewer.resources.opt_day_dd
@@ -131,7 +135,14 @@ import hu.reelee81.reepdf.viewer.resources.sign_text
 import hu.reelee81.reepdf.viewer.resources.signature_image_too_large
 import hu.reelee81.reepdf.viewer.resources.signature_position
 import hu.reelee81.reepdf.viewer.resources.toggle_password_visibility
+import hu.reelee81.reepdf.viewer.resources.work_loading_profile
+import hu.reelee81.reepdf.viewer.resources.work_loading_profile_settings
+import hu.reelee81.reepdf.viewer.resources.work_reading_file
+import hu.reelee81.reepdf.viewer.resources.work_reading_signature_image
+import hu.reelee81.reepdf.viewer.resources.work_saving_profile
+import hu.reelee81.reepdf.viewer.resources.work_saving_profile_settings
 import hu.reelee81.reepdf.viewer.resources.wrong_password
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -140,6 +151,7 @@ fun MainDialogLayer(
     dialogs: MainScreenDialogs,
     signatures: MainScreenSignatures,
     operations: MainScreenOperations,
+    works: MainScreenWorks,
     fontFamily: FontFamily,
     mainPanelWidth: Dp
 ) {
@@ -153,7 +165,13 @@ fun MainDialogLayer(
     )
     MainDialogWarmUp(fontFamily)
     ViewerTooltipHost(style.colors, fontFamily) {
+        val work = works.current
+        var blocked = false
         for (dialog in dialogs.shown) {
+            if (work != null && !blocked && dialogs.isOwn(dialog)) {
+                blocked = true
+                TouchBlocker()
+            }
             key(dialog) {
                 when (dialog) {
                     is MainScreenDialog.SignatureChooser -> SignatureChooser(dialog, dialogs, signatures, style)
@@ -169,6 +187,8 @@ fun MainDialogLayer(
                 }
             }
         }
+        if (work != null && !blocked) TouchBlocker()
+        if (work != null && works.windowShown) key(work) { WorkWindow(work, works, style) }
         operations.operationWindow?.let { window -> key(window) { OperationWindow(window, operations, style) } }
         operations.updateWindow?.let { window -> key(window) { UpdateWindow(window, style) } }
     }
@@ -185,6 +205,34 @@ private fun OperationWindow(window: MainProgressWindow, operations: MainScreenOp
             percent = window.percent
         )
     }
+}
+
+@Composable
+private fun TouchBlocker() {
+    Box(Modifier.fillMaxSize().pointerInput(Unit) { blockTouches() })
+}
+
+@Composable
+private fun WorkWindow(work: MainWork, works: MainScreenWorks, style: MainDialogStyle) {
+    ProgressFrame(style, PROGRESS_BUTTON_PADDING) {
+        ViewerProgressContent(
+            caption = stringResource(workText(work.kind)),
+            button = ViewerDialogButton(ViewerIcons.popupCancel, stringResource(Res.string.cancel_text), works::cancelPressed, work.cancelEnabled),
+            colors = style.viewerColors,
+            fontFamily = style.fontFamily,
+            percent = MainOperations.PROGRESS_INDETERMINATE
+        )
+    }
+}
+
+private fun workText(kind: MainWorkKind): StringResource = when (kind) {
+    MainWorkKind.READING_FILE -> Res.string.work_reading_file
+    MainWorkKind.SIGNATURE_IMAGE -> Res.string.work_reading_signature_image
+    MainWorkKind.PROFILE_SAVE -> Res.string.work_saving_profile
+    MainWorkKind.PROFILE_LOAD -> Res.string.work_loading_profile
+    MainWorkKind.SETTINGS_SAVE -> Res.string.work_saving_profile_settings
+    MainWorkKind.SETTINGS_LOAD -> Res.string.work_loading_profile_settings
+    MainWorkKind.MOMENTARY -> Res.string.in_progress_my
 }
 
 @Composable

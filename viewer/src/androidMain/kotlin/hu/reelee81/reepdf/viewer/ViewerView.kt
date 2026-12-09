@@ -99,6 +99,7 @@ fun mainDialogView(
     dialogs: MainScreenDialogs,
     signatures: MainScreenSignatures,
     operations: MainScreenOperations,
+    works: MainScreenWorks,
     regularFont: Int,
     mediumFont: Int,
     mainPanelWidth: Int,
@@ -109,7 +110,7 @@ fun mainDialogView(
         setContent {
             AsInflated(inflated) {
                 AutofillEndsWithTheScreen(dialogs)
-                MainDialogLayer(dialogs, signatures, operations, fontFamily, dimensionResource(mainPanelWidth))
+                MainDialogLayer(dialogs, signatures, operations, works, fontFamily, dimensionResource(mainPanelWidth))
             }
         }
     }

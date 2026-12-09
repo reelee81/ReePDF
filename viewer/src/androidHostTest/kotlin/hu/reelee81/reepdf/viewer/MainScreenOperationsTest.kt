@@ -101,7 +101,7 @@ class MainScreenOperationsTest {
         assertChange(MainChange.AddEmptyPage, 5) { operations.emptyPage() }
         assertChange(MainChange.Reorder(listOf(3, 2, 1, 0)), 5) { operations.reorder(listOf(3, 2, 1, 0)) }
         assertChange(MainChange.Rebuild(1, resetPositions = false), 5) { operations.rebuild(null, MainStarter.FIELDS) }
-        assertChange(MainChange.Rebuild(1, resetPositions = true), 9) { operations.rebuild(9, MainStarter.PROFILE) }
+        assertChange(MainChange.Rebuild(1, resetPositions = true), 9) { operations.rebuild(9, MainStarter.FIELDS) }
         assertEquals(
             listOf(
                 PdfOperationKind.ROTATION,
@@ -313,10 +313,10 @@ class MainScreenOperationsTest {
         operations.showUpdate(null)
         calls.clear()
         operations.rotate(0)
-        assertFalse(operations.rebuild(4, MainStarter.PROFILE))
+        assertFalse(operations.rebuild(4, MainStarter.FIELDS))
         assertCalls()
         operations.hideUpdate()
-        assertTrue(operations.rebuild(4, MainStarter.PROFILE))
+        assertTrue(operations.rebuild(4, MainStarter.FIELDS))
     }
 
     @Test
@@ -332,7 +332,7 @@ class MainScreenOperationsTest {
         operations.crop(1, null, allPages = false)
         operations.sign(MainStarter.RESULT, work::launch)
         assertFalse(operations.rebuild(null, MainStarter.FIELDS))
-        assertFalse(operations.rebuild(9, MainStarter.PROFILE))
+        assertFalse(operations.rebuild(9, MainStarter.FIELDS))
         assertTrue(work.started.isEmpty())
         for (starter in MainStarter.entries) assertEquals("$starter", starter == MainStarter.DRAG, operations.canStart(starter))
         assertTrue(list.dragEnded())
@@ -341,7 +341,7 @@ class MainScreenOperationsTest {
     }
 
     @Test
-    fun aTapDuringAPendingProfileLoadStartsNothing() {
+    fun aTapDuringAProfileLoadWorkStartsNothing() {
         val editor = CompletableDeferred<Unit>()
         profiles.editor = editor
         fields.loadProfile(SettingsProfile.ONE)
@@ -839,6 +839,10 @@ class MainScreenOperationsTest {
         override fun refresh(field: MainField) = Unit
 
         override fun clearFocus(fields: List<MainField>) = Unit
+
+        override fun dropFocus(field: MainField) = Unit
+
+        override fun chooseFile() = Unit
 
         override fun tell(message: MainScreenMessage) {
             calls += "tell $message"

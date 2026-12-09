@@ -5,8 +5,6 @@ import hu.reelee81.reepdf.core.MainPlacerResult
 import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.SignatureGeometry
 import kotlin.math.floor
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 
 class MainSignatureFile(val path: String, val fileName: String) {
     val name: String = fileName.removePrefix(PREFIX).removeSuffix(SUFFIX).replace('_', ' ')
@@ -63,42 +61,44 @@ interface MainSignatureShell {
 }
 
 class MainScreenSignatures internal constructor(
-    private val scope: CoroutineScope,
     private val settings: MainScreenSettings,
     private val shell: MainScreenShell,
     private val files: MainSignatureShell,
     private val screen: MainScreenState
 ) {
     fun open() {
-        if (screen.dialogs.mayOpen) show(null)
+        if (screen.works.mayStart) show(null)
     }
 
-    fun reopen(preselect: String? = null) = show(preselect)
+    suspend fun reopen(work: MainWork) {
+        if (screen.list.selectedCount == 0) {
+            shell.tell(MainScreenMessage.SelectAPage)
+            return
+        }
+        listAndOpen(work, null)
+    }
 
     private fun show(preselect: String?) {
         if (screen.list.selectedCount == 0) {
             shell.tell(MainScreenMessage.SelectAPage)
             return
         }
-        scope.launch {
-            val signatures = listed()
-            screen.dialogs.awaitMayOpen()
-            if (screen.list.selectedCount == 0) {
-                shell.tell(MainScreenMessage.SelectAPage)
-                return@launch
-            }
-            val templates = shell.templates
-            val chooser = settings.locked { store ->
-                MainScreenDialog.SignatureChooser(
-                    signatures = signatures,
-                    dpi = MainSettings.readCurrent(store, MainSettings.SIGNATURE_DPI, templates).coerceIn(0, 1),
-                    scanEffect = MainSettings.readCurrent(store, MainSettings.SCAN_EFFECT, templates),
-                    grayscale = MainSettings.readCurrent(store, MainSettings.GRAYSCALE, templates),
-                    selected = signatures.indexOfFirst { it.path == preselect }.takeIf { it >= 0 }
-                )
-            }
-            screen.dialogs.open(chooser)
+        screen.works.start(MainWorkKind.MOMENTARY) { work -> listAndOpen(work, preselect) }
+    }
+
+    private suspend fun listAndOpen(work: MainWork, preselect: String?) {
+        val signatures = listed()
+        val templates = shell.templates
+        val chooser = settings.locked { store ->
+            MainScreenDialog.SignatureChooser(
+                signatures = signatures,
+                dpi = MainSettings.readCurrent(store, MainSettings.SIGNATURE_DPI, templates).coerceIn(0, 1),
+                scanEffect = MainSettings.readCurrent(store, MainSettings.SCAN_EFFECT, templates),
+                grayscale = MainSettings.readCurrent(store, MainSettings.GRAYSCALE, templates),
+                selected = signatures.indexOfFirst { it.path == preselect }.takeIf { it >= 0 }
+            )
         }
+        work.proceed { screen.dialogs.open(chooser) }
     }
 
     fun selectDpi(index: Int) {
@@ -132,6 +132,7 @@ class MainScreenSignatures internal constructor(
     fun accept() {
         val chooser = chooser() ?: return
         val signature = chooser.selectedSignature ?: return
+        if (!screen.works.mayStart) return
         val x = typedMm(screen.fields.x)
         val y = typedMm(screen.fields.y)
         if (x == null || y == null) {
@@ -141,26 +142,26 @@ class MainScreenSignatures internal constructor(
         val dpi = chooser.dpi
         val scanEffect = chooser.scanEffect
         val grayscale = chooser.grayscale
-        scope.launch {
+        screen.works.start(MainWorkKind.MOMENTARY) { work ->
             val size = files.size(signature.path)
-            screen.operations.awaitStart(MainStarter.USER)
-            if (!isOpen(chooser)) return@launch
-            sign(signature.path, size, x, y, dpi, scanEffect, grayscale, MainStarter.USER)
+            work.awaitStart(MainStarter.USER)
+            if (!isOpen(chooser)) return@start
+            work.proceed { sign(signature.path, size, x, y, dpi, scanEffect, grayscale, MainStarter.USER) }
         }
     }
 
     fun place(index: Int) {
         val chooser = chooser() ?: return
-        if (!canPlace(chooser, index)) return
+        if (!canPlace(chooser, index) || !screen.works.mayStart) return
         val signature = chooser.signatures[index]
         val list = screen.list
         val group = list.selectedSlots().firstOrNull()?.let(list::group) ?: return
-        scope.launch {
+        screen.works.start(MainWorkKind.MOMENTARY) { work ->
             val size = files.size(signature.path)
-            if (!isOpen(chooser)) return@launch
+            if (!isOpen(chooser)) return@start
             if (!size.valid) {
                 shell.tell(MainScreenMessage.SignatureImageInvalid)
-                return@launch
+                return@start
             }
             val fields = screen.fields
             val landscape = fields.landscape
@@ -168,12 +169,12 @@ class MainScreenSignatures internal constructor(
             val refPx = SignatureGeometry.refPxForSignatureDpi(dpi)
             val (maxX, maxY) = SignatureGeometry.maxPositionMm(size.width, size.height, refPx, landscape)
             if (maxX < 0f || maxY < 0f) {
-                screen.dialogs.open(MainScreenDialog.MaxCoordinates(floor(maxX).toInt(), floor(maxY).toInt(), imageTooLarge = true))
-                return@launch
+                work.proceed { screen.dialogs.open(MainScreenDialog.MaxCoordinates(floor(maxX).toInt(), floor(maxY).toInt(), imageTooLarge = true)) }
+                return@start
             }
             if (!shell.hasWorkFile) {
                 shell.tell(MainScreenMessage.TemporaryPdfNotFound)
-                return@launch
+                return@start
             }
             val (width, height) = SignatureGeometry.signatureSizeMm(size.width, size.height, refPx, landscape)
             chooser.placerSignature = signature.path
@@ -197,7 +198,7 @@ class MainScreenSignatures internal constructor(
     }
 
     fun pickNew() {
-        if (chooser() == null) return
+        if (chooser() == null || !screen.works.mayStart) return
         files.pickNew()
         screen.dialogs.close(MainDialog.SIGNATURE_CHOOSER)
     }
@@ -205,15 +206,15 @@ class MainScreenSignatures internal constructor(
     fun remove() {
         val chooser = chooser() ?: return
         val signature = chooser.selectedSignature ?: return
-        scope.launch {
+        screen.works.start(MainWorkKind.MOMENTARY) {
             val deleted = files.delete(signature.path)
-            if (!isOpen(chooser)) return@launch
+            if (!isOpen(chooser)) return@start
             if (!deleted) {
                 shell.tell(MainScreenMessage.SignatureDeleteFailed)
-                return@launch
+                return@start
             }
             val signatures = listed()
-            if (!isOpen(chooser)) return@launch
+            if (!isOpen(chooser)) return@start
             chooser.signatures = signatures
             chooser.selected = null
             chooser.placerSignature = null
@@ -222,15 +223,18 @@ class MainScreenSignatures internal constructor(
     }
 
     internal fun placerCancelled(path: String) {
-        if (!screen.dialogs.isOpen(MainDialog.SIGNATURE_CHOOSER)) reopen(path)
+        if (!screen.dialogs.isOpen(MainDialog.SIGNATURE_CHOOSER)) show(path)
     }
 
-    internal suspend fun placerSaved(result: MainPlacerResult, starting: () -> Unit) {
-        val size = files.size(result.signaturePath)
-        screen.operations.awaitStart(MainStarter.RESULT)
-        starting()
-        sign(result.signaturePath, size, result.xMm, result.yMm, result.dpiIndex, result.scanEffect, result.grayscale, MainStarter.RESULT)
-    }
+    internal fun placerSaved(result: MainPlacerResult, starting: () -> Unit): Boolean =
+        screen.works.start(MainWorkKind.MOMENTARY) { work ->
+            val size = files.size(result.signaturePath)
+            work.awaitStart(MainStarter.RESULT)
+            starting()
+            work.proceed {
+                sign(result.signaturePath, size, result.xMm, result.yMm, result.dpiIndex, result.scanEffect, result.grayscale, MainStarter.RESULT)
+            }
+        }
 
     internal fun reopening(): String? = chooser()?.placerSignature
 

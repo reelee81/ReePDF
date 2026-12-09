@@ -31,7 +31,7 @@
     <string name="settings_saved">Beállítások mentve</string>
     <string name="select_a_page">Válassz egy oldalt.</string>
     <string name="share_pdf_file">PDF fájl megosztása</string>
-    <string name="in_progress_my">Feldolgozás folyamatban\u2026</string>
+    <string name="in_progress_my">Feldolgozás folyamatban…</string>
     <string name="in_progress_opening">Megnyitás\u2026</string>
     <string name="in_progress_adding_empty_page">Üres oldal hozzáadása\u2026</string>
     <string name="in_progress_delete">Törlés\u2026</string>

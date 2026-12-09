@@ -176,6 +176,13 @@
     <string name="rotate_selected_pages_left">Rotate selected pages left</string>
     <string name="delete_selected_pages">Delete selected pages</string>
     <string name="page_size_cm_by_cm">%1$scm x %2$scm</string>
+    <string name="in_progress_my">Processing in progress…</string>
+    <string name="work_reading_file">Reading file…</string>
+    <string name="work_reading_signature_image">Reading signature image…</string>
+    <string name="work_saving_profile">Saving profile…</string>
+    <string name="work_loading_profile">Loading profile…</string>
+    <string name="work_saving_profile_settings">Saving profile settings…</string>
+    <string name="work_loading_profile_settings">Loading profile settings…</string>
     <plurals name="import_warning_skipped_pages">
         <item quantity="one">%1$s: %2$d page could not be repaired and was left out.</item>
         <item quantity="other">%1$s: %2$d pages could not be repaired and were left out.</item>

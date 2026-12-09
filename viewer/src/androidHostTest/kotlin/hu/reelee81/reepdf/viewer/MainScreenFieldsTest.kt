@@ -24,10 +24,10 @@ import org.junit.Test
 
 class MainScreenFieldsTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-    private val store = FakeStore()
-    private val profiles = FakeProfiles(store)
-    private val shell = FakeShell()
     private val calls = mutableListOf<String>()
+    private val store = FakeStore()
+    private val profiles = FakeProfiles(store, calls)
+    private val shell = FakeShell()
     private val runner = FakeRunner(calls)
     private val work = FakeWork(runner, calls)
     private val state = MainScreenState(
@@ -134,6 +134,36 @@ class MainScreenFieldsTest {
     }
 
     @Test
+    fun aRefusedSwitchIsWrittenBackAndItsEchoChangesNothingWhileAFingerHolds() {
+        startAlive()
+        assertSwitchWrites(1)
+        assertEquals(ScaleMode.OFF, fields.scale)
+        state.fingerDown()
+        fields.onLandscape(true)
+        fields.onFrame(true)
+        fields.onScale(ScaleMode.SCALE)
+        fields.onPassword(true)
+        assertSwitchWrites(5)
+        assertFalse(fields.landscape)
+        assertFalse(fields.frame)
+        assertEquals(ScaleMode.OFF, fields.scale)
+        assertFalse(fields.password)
+        fields.onFocus(MainField.COLUMNS, true)
+        assertEquals(listOf(MainField.COLUMNS), shell.dropped)
+        fields.chooseFile()
+        assertEquals(0, shell.chooserOpens)
+        state.fingerUp()
+        assertStarted(0)
+        fields.chooseFile()
+        assertEquals(1, shell.chooserOpens)
+        fields.onFocus(MainField.COLUMNS, true)
+        assertEquals(listOf(MainField.COLUMNS), shell.dropped)
+        fields.onLandscape(true)
+        assertSwitchWrites(5)
+        assertStarted(1)
+    }
+
+    @Test
     fun leavingAFieldRebuildsOnlyAfterARealChange() {
         startAlive()
         leave(MainField.ROWS, "1")
@@ -178,16 +208,50 @@ class MainScreenFieldsTest {
     }
 
     @Test
-    fun savingAProfileWithAChangedFocusedFieldStartsExactlyOneRebuild() {
+    fun savingAProfileWithAChangedFocusedFieldStartsExactlyOneRebuildAfterTheProfileIsWritten() {
         startAlive()
         fields.onFocus(MainField.ROWS, true)
         shell.focused = MainField.ROWS
-        fields.onText(MainField.ROWS, "2")
+        fields.onText(MainField.ROWS, "3")
         fields.saveProfile(SettingsProfile.TWO)
         assertStarted(1)
-        assertProfileTwoRows("2")
-        assertStored(MainSettings.ROWS, "2")
+        assertEquals(listOf("profile save", "launch LAYOUT"), calls.filter { it == "profile save" || it.startsWith("launch") })
+        assertProfileTwoRows("3")
+        assertStored(MainSettings.ROWS, "3")
         assertMessages(listOf(MainScreenMessage.ProfileSaved))
+        assertFalse(state.works.isWorking)
+    }
+
+    @Test
+    fun aSecondProfileSaveDuringTheFirstDoesNothing() {
+        startAlive()
+        val saving = CompletableDeferred<Unit>()
+        profiles.saving = saving
+        fields.saveProfile(SettingsProfile.ONE)
+        assertTrue(state.works.isWorking)
+        fields.saveProfile(SettingsProfile.TWO)
+        fields.loadProfile(SettingsProfile.TWO)
+        saving.complete(Unit)
+        assertEquals(listOf("profile save"), calls.filter { it == "profile save" })
+        assertMessages(listOf(MainScreenMessage.ProfileSaved))
+        assertStarted(0)
+        assertFalse(state.works.isWorking)
+    }
+
+    @Test
+    fun aProfileSaveThatEndsInTheBackgroundRebuildsOnlyAfterTheScreenIsStartedAgain() {
+        startAlive()
+        val saving = CompletableDeferred<Unit>()
+        profiles.saving = saving
+        fields.onText(MainField.ROWS, "2")
+        fields.saveProfile(SettingsProfile.ONE)
+        state.stopped()
+        saving.complete(Unit)
+        assertStarted(0)
+        assertTrue(state.works.isWorking)
+        state.started()
+        assertStartedRows(listOf(2))
+        assertFalse(state.works.isWorking)
     }
 
     @Test
@@ -244,24 +308,24 @@ class MainScreenFieldsTest {
     }
 
     @Test
-    fun theProfileLoadIsBusyUntilItsRebuildStarts() {
+    fun theProfileLoadIsAWorkUntilItsRebuildStarts() {
         current(MainSettings.ROWS, "3")
         startAlive()
         val editor = CompletableDeferred<Unit>()
         profiles.editor = editor
         fields.loadProfile(SettingsProfile.ONE)
-        assertTrue(state.fields.isProfileBusy)
+        assertEquals(MainWorkKind.PROFILE_LOAD, state.works.current?.kind)
         fields.onFrame(true)
         leave(MainField.COLUMNS, "2")
         assertStarted(0)
         editor.complete(Unit)
-        assertFalse(state.fields.isProfileBusy)
+        assertFalse(state.works.isWorking)
         assertStarted(1)
         assertProfilePositions(listOf(5))
     }
 
     @Test
-    fun aSecondProfileLoadWaitsUntilTheFirstRebuildHasLanded() {
+    fun aSecondProfileLoadDuringTheFirstDoesNothing() {
         current(MainSettings.ROWS, "3")
         startAlive()
         val editor = CompletableDeferred<Unit>()
@@ -271,29 +335,42 @@ class MainScreenFieldsTest {
         editor.complete(Unit)
         assertText(MainField.ROWS, "1")
         assertStarted(1)
-        assertTrue(state.fields.isProfileBusy)
+        assertFalse(state.works.isWorking)
         finish()
-        assertText(MainField.ROWS, "2")
-        assertFalse(state.fields.isProfileBusy)
-        assertStartedRows(listOf(1, 2))
+        assertText(MainField.ROWS, "1")
+        assertStartedRows(listOf(1))
     }
 
     @Test
-    fun aSaveTappedDuringALoadSavesTheLoadedValues() {
+    fun aSaveTappedDuringALoadDoesNothing() {
         current(MainSettings.ROWS, "3")
         startAlive()
         val editor = CompletableDeferred<Unit>()
         profiles.editor = editor
         fields.loadProfile(SettingsProfile.ONE)
         fields.saveProfile(SettingsProfile.TWO)
-        assertProfileTwoRows("2")
         editor.complete(Unit)
-        assertProfileTwoRows("2")
         assertStarted(1)
         finish()
-        assertProfileTwoRows("1")
+        assertFalse("profile save" in calls)
+        assertProfileTwoRows("2")
         assertStarted(1)
-        assertMessages(listOf(MainScreenMessage.ProfileSaved))
+        assertMessages(emptyList())
+    }
+
+    @Test
+    fun aProfileLoadInsideAnotherWorkRebuildsAsThatWorksContinuation() {
+        current(MainSettings.ROWS, "3")
+        startAlive()
+        state.works.start(MainWorkKind.SETTINGS_LOAD) { work ->
+            fields.loadProfile(SettingsProfile.ONE, work)
+            calls += "after load"
+        }
+        assertText(MainField.ROWS, "1")
+        assertStartedRows(listOf(1))
+        assertProfilePositions(listOf(5))
+        assertEquals(listOf("launch LAYOUT", "after load"), calls.filter { it == "after load" || it.startsWith("launch") })
+        assertFalse(state.works.isWorking)
     }
 
     @Test
@@ -350,11 +427,11 @@ class MainScreenFieldsTest {
         editor.complete(Unit)
         assertText(MainField.ROWS, "1")
         assertStarted(0)
-        assertTrue(state.fields.isProfileBusy)
+        assertTrue(state.works.isWorking)
         state.started()
         assertStartedRows(listOf(1))
         assertProfilePositions(listOf(5))
-        assertFalse(state.fields.isProfileBusy)
+        assertFalse(state.works.isWorking)
     }
 
     @Test
@@ -464,8 +541,9 @@ class MainScreenFieldsTest {
         override fun <T> locked(block: (SettingsStore) -> T): T = block(store)
     }
 
-    private class FakeProfiles(private val store: SettingsStore) : MainScreenProfiles {
+    private class FakeProfiles(private val store: SettingsStore, private val calls: MutableList<String>) : MainScreenProfiles {
         var editor: CompletableDeferred<Unit>? = null
+        var saving: CompletableDeferred<Unit>? = null
         var editorFailure: Exception? = null
         var saveFailure: Exception? = null
 
@@ -477,6 +555,8 @@ class MainScreenFieldsTest {
         override suspend fun read(profile: SettingsProfile): MainValues = MainSettings.readProfile(store, profile, TEMPLATES)
 
         override suspend fun save(values: Map<String, EditorTransfer.Value>) {
+            calls += "profile save"
+            saving?.await()
             saveFailure?.let { throw it }
             store.write(values)
         }
@@ -492,6 +572,8 @@ class MainScreenFieldsTest {
         val refreshed = mutableListOf<MainField>()
         val messages = mutableListOf<MainScreenMessage>()
         var buttonWrites = 0
+        val dropped = mutableListOf<MainField>()
+        var chooserOpens = 0
 
         override fun show(texts: List<MainField>) {
             writes += texts
@@ -514,6 +596,16 @@ class MainScreenFieldsTest {
             val field = focused?.takeIf { it in fields } ?: return
             focused = null
             screen.onFocus(field, false)
+        }
+
+        override fun dropFocus(field: MainField) {
+            dropped += field
+            focused = null
+            screen.onFocus(field, false)
+        }
+
+        override fun chooseFile() {
+            chooserOpens++
         }
 
         override fun tell(message: MainScreenMessage) {

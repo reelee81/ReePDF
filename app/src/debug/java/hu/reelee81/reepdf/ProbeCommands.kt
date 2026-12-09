@@ -2,6 +2,7 @@ package hu.reelee81.reepdf
 
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
@@ -12,7 +13,13 @@ import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainScreenSaved
 import hu.reelee81.reepdf.core.PdfOperationScreen
 import hu.reelee81.reepdf.core.PdfOperationState
+import hu.reelee81.reepdf.viewer.MainScreenWorks
+import hu.reelee81.reepdf.viewer.MainWork
+import hu.reelee81.reepdf.viewer.MainWorkKind
 import java.io.File
+import java.lang.ref.WeakReference
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
 
 class ProbeCommands(private val screen: MainActivity) {
     fun run(intent: Intent): String {
@@ -25,6 +32,7 @@ class ProbeCommands(private val screen: MainActivity) {
             "done" -> done(first)
             "hold" -> ProbeHold.hold(screen)
             "release" -> ProbeHold.release()
+            "workHold" -> workHold(first, intent.getStringExtra(SECOND))
             "recreate", "recreateMain" -> recreate()
             "back" -> {
                 back()
@@ -73,6 +81,7 @@ class ProbeCommands(private val screen: MainActivity) {
         val progressText = (progress ?: updating)?.let { clean(it.text) } ?: "-"
         val cancel = progress?.let { flag(it.cancelEnabled) } ?: "-"
         val dialogs = ProbeDialogs(screen).openNames()
+        val works = screen.screen.works
         val keepAwake = (screen.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
         val operations = listOf(
             "op=${operationName(operation)}",
@@ -81,6 +90,10 @@ class ProbeCommands(private val screen: MainActivity) {
             "overlay=${(if (progress != null) 1 else 0) + (if (updating != null) 2 else 0)}",
             "overlayText=$progressText",
             "cancelOn=$cancel",
+            "work=${works.current?.kind?.name ?: "-"}",
+            "workShown=${flag(works.windowShown)}",
+            "workAge=${workAge(works)}",
+            "workCancel=${works.current?.let { flag(it.cancelEnabled) } ?: "-"}",
             "lock=${flag(screen.orientationLocked)}",
             "awake=${flag(keepAwake)}",
             "dialogs=$dialogs"
@@ -88,7 +101,9 @@ class ProbeCommands(private val screen: MainActivity) {
         val list = listOf(
             "allChecked=${flag(listButtons.allSelected)}",
             "posIcon=${brain.mainMark}",
-            "dragging=${flag(brain.dragging)}"
+            "dragging=${flag(brain.dragging)}",
+            "finger=${flag(screen.hasFinger)}",
+            "held=${flag(screen.screen.isHeld)}"
         ) + ProbeDialogs(screen).positionState()
         return (listOf(
             "main=1",
@@ -219,7 +234,7 @@ class ProbeCommands(private val screen: MainActivity) {
         val id = FIELDS[name] ?: return "error=field"
         val edit = screen.findViewById<EditText>(id)
         if (!edit.isShown || !edit.isEnabled) return "error=disabled"
-        edit.requestFocus()
+        if (!focus(edit)) return "error=focus"
         edit.setText(value)
         edit.setSelection(edit.length())
         edit.onEditorAction(EditorInfo.IME_ACTION_DONE)
@@ -230,7 +245,7 @@ class ProbeCommands(private val screen: MainActivity) {
         val id = FIELDS[name] ?: return "error=field"
         val edit = screen.findViewById<EditText>(id)
         if (!edit.isShown || !edit.isEnabled) return "error=disabled"
-        edit.requestFocus()
+        if (!focus(edit)) return "error=focus"
         edit.setText(value)
         edit.setSelection(edit.length())
         return "ok=1|text=${clean(edit.text)}|cursor=${edit.selectionStart}"
@@ -244,10 +259,15 @@ class ProbeCommands(private val screen: MainActivity) {
         val from = start?.toIntOrNull() ?: return "error=range"
         val to = end?.toIntOrNull() ?: return "error=range"
         if (from < 0 || to !in from..text.length) return "error=range"
-        edit.requestFocus()
+        if (!focus(edit)) return "error=focus"
         edit.setSelection(to)
         text.replace(from, to, value)
         return "ok=1|text=${clean(edit.text)}|cursor=${edit.selectionStart}"
+    }
+
+    private fun focus(edit: EditText): Boolean {
+        edit.requestFocus()
+        return edit.isFocused
     }
 
     private fun done(name: String?): String {
@@ -256,6 +276,22 @@ class ProbeCommands(private val screen: MainActivity) {
         if (!edit.isFocused) return "error=focus"
         edit.onEditorAction(EditorInfo.IME_ACTION_DONE)
         return "ok=1|text=${clean(edit.text)}"
+    }
+
+    private fun workHold(kind: String?, ms: String?): String {
+        val work = MainWorkKind.entries.firstOrNull { it.name == kind } ?: return "error=kind"
+        val duration = ms?.toLongOrNull()?.takeIf { it >= 0 } ?: return "error=ms"
+        val held = duration.coerceAtMost(WORK_LIMIT_MS).milliseconds
+        val works = screen.screen.works
+        if (!works.start(work) { delay(held) }) return "error=busy"
+        heldWork = WeakReference(works.current)
+        heldAt = SystemClock.uptimeMillis()
+        return "ok=1"
+    }
+
+    private fun workAge(works: MainScreenWorks): String {
+        val current = works.current ?: return "-"
+        return if (current === heldWork?.get()) "${SystemClock.uptimeMillis() - heldAt}" else "-"
     }
 
     private fun recreate(): String {
@@ -300,6 +336,10 @@ class ProbeCommands(private val screen: MainActivity) {
         const val START = "c"
         const val END = "d"
         const val OPEN = "open"
+        const val WORK_LIMIT_MS = 30_000L
+
+        var heldWork: WeakReference<MainWork>? = null
+        var heldAt = 0L
 
         val FIELDS = mapOf(
             "rows" to R.id.number_of_rows,

@@ -1,7 +1,6 @@
 package hu.reelee81.reepdf.viewer
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import hu.reelee81.reepdf.core.FileNameTemplates
@@ -18,13 +17,9 @@ import hu.reelee81.reepdf.core.ProfileLoadRebuild
 import hu.reelee81.reepdf.core.ScaleMode
 import hu.reelee81.reepdf.core.SettingsProfile
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class MainScreenFields internal constructor(
@@ -33,15 +28,15 @@ class MainScreenFields internal constructor(
     private val profiles: MainScreenProfiles,
     private val shell: MainScreenShell,
     private val operations: MainScreenOperations,
+    private val works: MainScreenWorks,
     private val list: MainScreenList,
+    private val refuses: () -> Boolean,
+    private val refusesFocus: (Boolean) -> Boolean,
     private val isAlive: () -> Boolean
 ) {
     private val entered = HashMap<MainField, String>()
-    private val profileActions = Mutex()
-    private var loading = false
-    private var rebuildRequested = false
+    private var inProfile = false
     private var rebuildWaiting = false
-    private var pendingLoads by mutableIntStateOf(0)
     private var focused: MainField? = null
     private var restoredLeave: Pair<MainField, String?>? = null
 
@@ -65,9 +60,6 @@ class MainScreenFields internal constructor(
         private set
     var password by mutableStateOf(false)
         private set
-
-    val isProfileBusy: Boolean
-        get() = pendingLoads > 0
 
     val hint: String
         get() = MainFields.fileNameHint(rows, columns, shell.templates)
@@ -110,9 +102,13 @@ class MainScreenFields internal constructor(
         shell.refresh(field)
     }
 
-    fun onFocus(field: MainField, focused: Boolean) {
+    fun onFocus(field: MainField, focused: Boolean, pressed: Boolean = false) {
         if (focused) {
             entered[field] = text(field)
+            if (refusesFocus(pressed)) {
+                shell.dropFocus(field)
+                return
+            }
             this.focused = field
             return
         }
@@ -162,7 +158,7 @@ class MainScreenFields internal constructor(
     }
 
     fun onLandscape(checked: Boolean) {
-        if (checked == landscape) return
+        if (checked == landscape || refused()) return
         landscape = checked
         swapSignaturePosition()
         shell.show(SIGNATURE_FIELDS)
@@ -170,43 +166,35 @@ class MainScreenFields internal constructor(
     }
 
     fun onFrame(checked: Boolean) {
-        if (checked == frame) return
+        if (checked == frame || refused()) return
         frame = checked
         settingChanged()
     }
 
     fun onScale(mode: ScaleMode) {
-        if (mode == scale) return
+        if (mode == scale || refused()) return
         scale = mode
         settingChanged()
     }
 
     fun onPassword(checked: Boolean) {
+        if (checked == password || refused()) return
         password = checked
     }
 
+    fun chooseFile() {
+        if (!refuses()) shell.chooseFile()
+    }
+
     fun saveProfile(profile: SettingsProfile) {
-        scope.launch {
-            profileActions.withLock {
-                operations.awaitStart(MainStarter.PROFILE)
-                save(profile)
-            }
-        }
+        works.start(MainWorkKind.PROFILE_SAVE) { work -> profileStep { save(profile, work) } }
     }
 
     fun loadProfile(profile: SettingsProfile) {
-        pendingLoads++
-        scope.launch {
-            try {
-                profileActions.withLock {
-                    operations.awaitStart(MainStarter.PROFILE)
-                    load(profile)
-                }
-            } finally {
-                pendingLoads--
-            }
-        }
+        works.start(MainWorkKind.PROFILE_LOAD) { work -> loadProfile(profile, work) }
     }
+
+    suspend fun loadProfile(profile: SettingsProfile, work: MainWork) = profileStep { load(profile, work) }
 
     fun restore(rows: String, columns: String, margin: String, landscape: Boolean, frame: Boolean, scale: ScaleMode) {
         assign(MainField.ROWS, rows)
@@ -223,7 +211,17 @@ class MainScreenFields internal constructor(
         shell.showSwitches()
     }
 
-    private suspend fun save(profile: SettingsProfile) {
+    private suspend fun <T> profileStep(step: suspend () -> T): T {
+        val outer = inProfile
+        inProfile = true
+        try {
+            return step()
+        } finally {
+            inProfile = outer
+        }
+    }
+
+    private suspend fun save(profile: SettingsProfile, work: MainWork) {
         val shown = shown(bothOrientations = true)
         val templates = shell.templates
         val values = settings.locked { store ->
@@ -233,7 +231,6 @@ class MainScreenFields internal constructor(
             MainSettings.profileValues(profile, shown)
         }
         shell.clearFocus(NUMBER_FIELDS)
-        if (layoutChanged()) settingChanged()
         try {
             withContext(NonCancellable) { profiles.save(values) }
             shell.tell(MainScreenMessage.ProfileSaved)
@@ -242,21 +239,28 @@ class MainScreenFields internal constructor(
         } catch (e: Exception) {
             shell.tell(MainScreenMessage.ProfileSaveFailed(e.message))
         }
+        if (isAlive() && shell.hasWorkFile && layoutChanged()) rebuildAfter(work, null)
     }
 
-    private suspend fun load(profile: SettingsProfile) {
-        rebuildRequested = isAlive() && shell.hasWorkFile
-        loading = true
-        val profilePosition = try {
-            readAndShow(profile)
-        } finally {
-            loading = false
-        }
-        if (rebuildRequested && shell.hasWorkFile) operations.awaitStart(MainStarter.PROFILE)
-        val rebuilt = rebuildRequested && shell.hasWorkFile &&
+    private suspend fun load(profile: SettingsProfile, work: MainWork) {
+        val rebuilds = isAlive() && shell.hasWorkFile
+        val profilePosition = readAndShow(profile)
+        if (rebuilds && shell.hasWorkFile) work.awaitStart(MainStarter.FIELDS)
+        val rebuilt = rebuilds && shell.hasWorkFile &&
             ProfileLoadRebuild.isNeeded(list.built, layout(), list.positions, list.defaultPosition, profilePosition) &&
-            operations.rebuild(profilePosition, MainStarter.PROFILE)
+            rebuildNow(work, profilePosition)
         if (!rebuilt) list.resetPositions(profilePosition)
+    }
+
+    private suspend fun rebuildAfter(work: MainWork, profilePosition: Int?) {
+        work.awaitStart(MainStarter.FIELDS)
+        rebuildNow(work, profilePosition)
+    }
+
+    private fun rebuildNow(work: MainWork, profilePosition: Int?): Boolean {
+        var started = false
+        work.proceed { started = operations.rebuild(profilePosition, MainStarter.FIELDS) }
+        return started
     }
 
     private suspend fun readAndShow(profile: SettingsProfile): Int {
@@ -342,15 +346,18 @@ class MainScreenFields internal constructor(
 
     private fun layoutChanged(): Boolean = list.built != layout()
 
+    private fun refused(): Boolean {
+        if (!refuses()) return false
+        shell.showSwitches()
+        return true
+    }
+
     private fun settingChanged() {
         if (isAlive() && shell.hasWorkFile) rebuild()
     }
 
     private fun rebuild() {
-        if (loading) {
-            rebuildRequested = true
-            return
-        }
+        if (inProfile) return
         if (!operations.rebuild(null, MainStarter.FIELDS)) rebuildLater()
     }
 
@@ -359,11 +366,7 @@ class MainScreenFields internal constructor(
         rebuildWaiting = true
         scope.launch {
             try {
-                while (true) {
-                    operations.awaitStart(MainStarter.FIELDS)
-                    if (!isProfileBusy) break
-                    delay(RETRY_MS.milliseconds)
-                }
+                operations.awaitStart(MainStarter.FIELDS)
             } finally {
                 rebuildWaiting = false
             }
@@ -385,7 +388,6 @@ class MainScreenFields internal constructor(
     }
 
     private companion object {
-        const val RETRY_MS = 500L
         val LAYOUT_FIELDS = listOf(MainField.ROWS, MainField.COLUMNS, MainField.MARGIN)
         val SIGNATURE_FIELDS = listOf(MainField.X, MainField.Y)
         val NUMBER_FIELDS = LAYOUT_FIELDS + SIGNATURE_FIELDS

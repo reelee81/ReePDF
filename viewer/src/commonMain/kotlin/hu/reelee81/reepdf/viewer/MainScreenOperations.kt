@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import hu.reelee81.reepdf.core.MainBusy
-import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainEnding
 import hu.reelee81.reepdf.core.MainOperations
 import hu.reelee81.reepdf.core.MainPages
@@ -39,13 +38,12 @@ interface MainScreenRunner {
     fun abandon(id: Long)
 }
 
-enum class MainStarter(val waitsForScreen: Boolean, val releasesHold: Boolean = false) {
-    USER(true),
-    INCOMING(true),
-    FIELDS(false),
-    PROFILE(false),
-    DRAG(false, releasesHold = true),
-    RESULT(false)
+enum class MainStarter(val releasesHold: Boolean = false) {
+    USER,
+    INCOMING,
+    FIELDS,
+    DRAG(releasesHold = true),
+    RESULT
 }
 
 sealed interface MainChange {
@@ -109,7 +107,6 @@ class MainProgressWindow internal constructor(val text: String) {
 
 interface MainOperationShell {
     val hasSourceParts: Boolean
-    val backgroundWork: Boolean
     val workingText: String
     val updatingText: String
     fun text(text: MainProgressText): String
@@ -197,28 +194,30 @@ class MainScreenOperations internal constructor(
         get() = incoming.isNotEmpty()
 
     val defersRecreation: Boolean
-        get() = blocked || screen.isHeld
+        get() = blocked || screen.isHeld || screen.works.isWorking || hasIncoming
 
     fun busy(): MainBusy = MainBusy(
         operationShown,
         updateShown,
         blocked,
-        screen.dialogs.isOpen(MainDialog.PASSWORD),
-        work.backgroundWork || screen.loader.reading,
-        screen.fields.isProfileBusy,
+        screen.loader.reading,
         screen.isHeld,
+        screen.works.isWorking,
         runner.state.value
     )
 
     fun canStart(starter: MainStarter): Boolean =
-        !screen.isEnded && !screen.isStopped && busy().startsOperation(starter.waitsForScreen, starter.releasesHold)
+        !screen.isEnded && !screen.isStopped &&
+            busy().startsOperation(starter.releasesHold, continuesWork = screen.works.continues)
 
-    suspend fun awaitStart(starter: MainStarter) {
+    suspend fun awaitStart(starter: MainStarter) = awaitStart { canStart(starter) }
+
+    internal suspend fun awaitStart(mayStart: () -> Boolean) {
         while (true) {
             runner.state.first { it is PdfOperationState.Idle }
             screen.awaitStarted()
             yield()
-            if (canStart(starter)) return
+            if (mayStart()) return
             delay(RETRY_MS.milliseconds)
         }
     }
@@ -234,7 +233,7 @@ class MainScreenOperations internal constructor(
         }
     }
 
-    fun mayLift(): Boolean = canStart(MainStarter.DRAG) && !screen.isHeld && !screen.list.reloading && screen.dialogs.shown.isEmpty()
+    fun mayLift(): Boolean = canStart(MainStarter.DRAG) && !screen.list.dragging && !screen.list.reloading && screen.dialogs.shown.isEmpty()
 
     fun freshStart() {
         when (val start = PdfOperationScreen.onFreshStart(runner.state.value)) {

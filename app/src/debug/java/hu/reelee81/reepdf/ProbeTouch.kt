@@ -60,7 +60,8 @@ object ProbeTouch {
         val fingers: List<Finger>,
         val startHoldMs: Long,
         val moveMs: Long,
-        val endHoldMs: Long
+        val endHoldMs: Long,
+        val second: LongRange? = null
     ) {
         val totalMs: Long
             get() = startHoldMs + moveMs + endHoldMs
@@ -78,28 +79,44 @@ object ProbeTouch {
         private var frame = 0
         private var arrived = false
         private var handled = false
+        private var pointers = 1
+        private var secondLifted = false
 
         fun start() {
             downTime = SystemClock.uptimeMillis()
             since = downTime
             handled = send(MotionEvent.ACTION_DOWN, downTime, 1, 0f) ?: return
-            if (gesture.fingers.size > 1) send(secondFinger(MotionEvent.ACTION_POINTER_DOWN), downTime, 2, 0f) ?: return
+            if (gesture.fingers.size > 1 && gesture.second == null) {
+                send(secondFinger(MotionEvent.ACTION_POINTER_DOWN), downTime, 2, 0f) ?: return
+                pointers = 2
+            }
             schedule()
         }
 
         override fun run() {
             val now = SystemClock.uptimeMillis()
             val elapsed = now - downTime
+            val span = gesture.second
+            if (span != null && pointers == 1 && !secondLifted && elapsed >= span.first) {
+                send(secondFinger(MotionEvent.ACTION_POINTER_DOWN), now, 2, 0f) ?: return
+                pointers = 2
+            } else if (span != null && pointers == 2 && elapsed >= span.last) {
+                send(secondFinger(MotionEvent.ACTION_POINTER_UP), now, 2, 0f) ?: return
+                pointers = 1
+                secondLifted = true
+            }
             if (gesture.moveMs > 0 && elapsed >= gesture.startHoldMs && !(still && arrived)) {
                 val share = ((elapsed - gesture.startHoldMs).toFloat() / gesture.moveMs).coerceAtMost(1f)
-                send(MotionEvent.ACTION_MOVE, now, gesture.fingers.size, share) ?: return
+                send(MotionEvent.ACTION_MOVE, now, pointers, share) ?: return
                 arrived = share >= 1f
+            } else if (span != null && !still) {
+                send(MotionEvent.ACTION_MOVE, now, pointers, 0f) ?: return
             }
             if (elapsed < gesture.totalMs) {
                 schedule()
                 return
             }
-            if (gesture.fingers.size > 1) send(secondFinger(MotionEvent.ACTION_POINTER_UP), now, 2, 1f) ?: return
+            if (pointers > 1) send(secondFinger(MotionEvent.ACTION_POINTER_UP), now, 2, 1f) ?: return
             send(MotionEvent.ACTION_UP, now, 1, 1f) ?: return
             done("ok=1|down=${ProbeWindow.flag(handled)}|ms=$elapsed")
         }
@@ -152,6 +169,16 @@ object ProbeTouch {
                 val back = values.getOrNull(7) ?: 0f
                 if (move <= 0 || press <= 0 || hold < 0 || back < 0f || back > MAX_BACK) null
                 else Gesture(listOf(Finger(values[0], values[1], values[2], values[3], back)), press, move, hold)
+            }
+            "two" -> numbers.takeIf { it.size in 6..7 }?.let { values ->
+                val wait = values[4].toLong()
+                val press = values[5].toLong()
+                val after = values.getOrNull(6)?.toLong() ?: 0
+                if (wait < 0 || press <= 0 || after < 0) null
+                else Gesture(
+                    listOf(Finger(values[0], values[1], values[0], values[1]), Finger(values[2], values[3], values[2], values[3])),
+                    0, 0, wait + press + after, wait..wait + press
+                )
             }
             "pinch" -> numbers.takeIf { it.size in 9..10 }?.let { values ->
                 val move = values[8].toLong()

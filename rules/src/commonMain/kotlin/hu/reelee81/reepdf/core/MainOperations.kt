@@ -67,20 +67,25 @@ class MainBusy(
     val operationShown: Boolean,
     val updateShown: Boolean,
     val blocked: Boolean,
-    val passwordShown: Boolean,
-    val backgroundWork: Boolean,
-    val screenBusy: Boolean,
+    val reloading: Boolean,
     val held: Boolean,
+    val working: Boolean,
     val operation: PdfOperationState
 ) {
     val takesIncoming: Boolean
-        get() = !(operationShown || updateShown || passwordShown || backgroundWork || screenBusy || held || PdfOperationScreen.isPending(operation))
+        get() = !(operationShown || updateShown || reloading || held || working || PdfOperationScreen.isPending(operation))
 
     val isFree: Boolean
         get() = operation is PdfOperationState.Idle && !blocked
 
-    fun startsOperation(waitsForScreen: Boolean, releasesHold: Boolean): Boolean =
-        isFree && (releasesHold || !held) && !(waitsForScreen && screenBusy)
+    val startsWork: Boolean
+        get() = isFree && !held && !working
+
+    val holdsFinger: Boolean
+        get() = isFree && !working
+
+    fun startsOperation(releasesHold: Boolean, continuesWork: Boolean): Boolean =
+        isFree && (releasesHold || !held) && (continuesWork || !working)
 }
 
 object MainOperations {
@@ -147,9 +152,9 @@ object MainOperations {
             is PdfOperationScreen.Step.Discarded -> MainEnding.DISCARDED
         }
 
-    fun back(openTopFirst: List<MainDialog>, progressShown: Boolean): MainBack {
-        if (progressShown) return MainBack.Ignore
-        val dialog = openTopFirst.firstOrNull() ?: return MainBack.Exit
+    fun back(openTopFirst: List<MainDialog>, progressShown: Boolean, working: Boolean, held: Boolean): MainBack {
+        if (progressShown || held) return MainBack.Ignore
+        val dialog = openTopFirst.firstOrNull() ?: return if (working) MainBack.Ignore else MainBack.Exit
         return MainBack.Close(dialog)
     }
 

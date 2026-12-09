@@ -22,7 +22,6 @@ class MainScreenDialogsTest {
     private val calls = mutableListOf<String>()
     private var current: Int? = 5
     private var held = false
-    private var free = true
     private val shell = FakeDialogShell(calls)
     private val dialogs: MainScreenDialogs = MainScreenDialogs(
         "3.35",
@@ -34,7 +33,9 @@ class MainScreenDialogsTest {
         { slots, position, fromMainWindow -> calls += "position $slots $position $fromMainWindow" },
         { shell.showLayer(dialogs.shown.isNotEmpty()) },
         { held },
-        { free }
+        { null },
+        { null },
+        { _, _ -> }
     )
 
     @After
@@ -653,28 +654,14 @@ class MainScreenDialogsTest {
     }
 
     @Test
-    fun theInputPasswordIsAskedOnlyAfterTheHoldEnds() {
+    fun theInputPasswordAnswersNothingAtOnceWhileAControlIsHeld() {
         held = true
         ask { askInputPassword("locked.pdf", wrong = false) }
-        elapse(2_000)
-        assertShown(emptyList())
+        assertAnswers(null)
         held = false
         elapse(RETRY_MS)
-        assertPassword(MainPasswordTitle.ENTER, "locked.pdf", null)
-        typeAndAccept("secret")
-        assertAnswers("secret")
-        assertCalls("password true", "layer true", "layer false", "password false")
-    }
-
-    @Test
-    fun theInputPasswordIsAskedOnlyOnAFreeScreen() {
-        free = false
-        ask { askInputPassword("locked.pdf", wrong = false) }
-        elapse(2_000)
         assertShown(emptyList())
-        free = true
-        elapse(RETRY_MS)
-        assertPassword(MainPasswordTitle.ENTER, "locked.pdf", null)
+        assertCalls()
     }
 
     @Test
