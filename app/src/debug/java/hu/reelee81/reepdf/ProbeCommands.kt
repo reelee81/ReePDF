@@ -2,12 +2,17 @@ package hu.reelee81.reepdf
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.view.inspector.WindowInspector
 import android.widget.CompoundButton
 import android.widget.EditText
+import android.widget.TextView
+import androidx.appcompat.widget.SwitchCompat
 import androidx.appcompat.widget.Toolbar
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainScreenSaved
@@ -28,7 +33,12 @@ class ProbeCommands(private val screen: MainActivity) {
             "state", "stateBehind" -> state()
             "field" -> field(first, intent.getStringExtra(SECOND).orEmpty())
             "type" -> type(first, intent.getStringExtra(SECOND).orEmpty())
-            "edit" -> edit(first, intent.getStringExtra(SECOND).orEmpty(), intent.getStringExtra(START), intent.getStringExtra(END))
+            "edit" -> edit(first, intent.getStringExtra(SECOND).orEmpty(), intent.getStringExtra(START), intent.getStringExtra(END), encoded = false)
+            "editEnc" -> edit(first, Uri.decode(intent.getStringExtra(SECOND).orEmpty()), intent.getStringExtra(START), intent.getStringExtra(END), encoded = true)
+            "fieldInfo" -> fieldInfo(first)
+            "errorBubble" -> errorBubble()
+            "scrollRoot" -> scrollRoot(first)
+            "thumbBox" -> thumbBox(first)
             "done" -> done(first)
             "hold" -> ProbeHold.hold(screen)
             "release" -> ProbeHold.release()
@@ -251,7 +261,7 @@ class ProbeCommands(private val screen: MainActivity) {
         return "ok=1|text=${clean(edit.text)}|cursor=${edit.selectionStart}"
     }
 
-    private fun edit(name: String?, value: String, start: String?, end: String?): String {
+    private fun edit(name: String?, value: String, start: String?, end: String?, encoded: Boolean): String {
         val id = FIELDS[name] ?: return "error=field"
         val edit = screen.findViewById<EditText>(id)
         if (!edit.isShown || !edit.isEnabled) return "error=disabled"
@@ -262,7 +272,83 @@ class ProbeCommands(private val screen: MainActivity) {
         if (!focus(edit)) return "error=focus"
         edit.setSelection(to)
         text.replace(from, to, value)
-        return "ok=1|text=${clean(edit.text)}|cursor=${edit.selectionStart}"
+        val reply = "ok=1|text=${clean(edit.text)}|cursor=${edit.selectionStart}"
+        return if (encoded) "$reply|enc=${Uri.encode(edit.text.toString())}|selEnd=${edit.selectionEnd}" else reply
+    }
+
+    private fun fieldInfo(name: String?): String {
+        val id = FIELDS[name] ?: return "error=field"
+        val edit = screen.findViewById<EditText>(id)
+        return listOf(
+            "ok=1",
+            "text=${clean(edit.text)}",
+            "enc=${Uri.encode(edit.text.toString())}",
+            "hint=${clean(edit.hint)}",
+            "selStart=${edit.selectionStart}",
+            "selEnd=${edit.selectionEnd}",
+            "focused=${flag(edit.isFocused)}",
+            "error=${clean(edit.error)}",
+            "lines=${edit.lineCount}",
+            "textSpan=${textSpan(edit)}",
+            ProbeViews.describe(edit).removePrefix("ok=1|")
+        ).joinToString("|")
+    }
+
+    private fun textSpan(edit: EditText): String {
+        val layout = edit.layout ?: return "-"
+        if (edit.text.isEmpty()) return "-"
+        val at = IntArray(2).also(edit::getLocationOnScreen)
+        val left = at[0] + edit.totalPaddingLeft - edit.scrollX
+        return "${left + layout.getLineLeft(0).toInt()},${left + layout.getLineRight(0).toInt()}"
+    }
+
+    private fun errorBubble(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "error=api"
+        val edits = FIELDS.mapValues { (_, id) -> screen.findViewById<EditText>(id) }
+        val errors = edits.values.mapNotNull { it.error?.toString() }.toSet()
+        if (errors.isEmpty()) return "ok=1|shown=0"
+        val decor = screen.window.decorView
+        val bubble = WindowInspector.getGlobalWindowViews()
+            .filter { it !== decor }
+            .firstNotNullOfOrNull { shownText(it, errors) } ?: return "ok=1|shown=0"
+        val at = IntArray(2).also(bubble::getLocationOnScreen)
+        val root = bubble.rootView
+        val window = IntArray(2).also(root::getLocationOnScreen)
+        return listOf(
+            "ok=1",
+            "shown=1",
+            "focused=${edits.entries.firstOrNull { it.value.isFocused }?.key ?: "-"}",
+            "text=${clean(bubble.text)}",
+            "box=${at[0]},${at[1]},${at[0] + bubble.width},${at[1] + bubble.height}",
+            "window=${window[0]},${window[1]},${window[0] + root.width},${window[1] + root.height}"
+        ).joinToString("|")
+    }
+
+    private fun shownText(view: View, texts: Set<String>): TextView? = when (view) {
+        is TextView -> view.takeIf { it.isShown && it.text.toString() in texts }
+        is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { shownText(view.getChildAt(it), texts) }
+        else -> null
+    }
+
+    private fun scrollRoot(value: String?): String {
+        val y = value?.toIntOrNull()?.takeIf { it >= 0 } ?: return "error=value"
+        val root = screen.findViewById<View>(R.id.root_scroll)
+        root.scrollTo(0, y)
+        return "ok=1|rootScroll=${root.scrollY}"
+    }
+
+    private fun thumbBox(name: String?): String {
+        val id = SWITCHES[name] ?: return "error=switch"
+        val switch = screen.findViewById<SwitchCompat>(id)
+        val thumb = switch.thumbDrawable?.bounds ?: return "error=thumb"
+        val track = switch.trackDrawable?.bounds ?: return "error=track"
+        val at = IntArray(2).also(switch::getLocationOnScreen)
+        return listOf(
+            "ok=1",
+            "thumb=${at[0] + thumb.left},${at[1] + thumb.top},${at[0] + thumb.right},${at[1] + thumb.bottom}",
+            "track=${at[0] + track.left},${at[1] + track.top},${at[0] + track.right},${at[1] + track.bottom}",
+            "checked=${flag(switch.isChecked)}"
+        ).joinToString("|")
     }
 
     private fun focus(edit: EditText): Boolean {
@@ -348,6 +434,11 @@ class ProbeCommands(private val screen: MainActivity) {
             "x" to R.id.signature_position_x,
             "y" to R.id.signature_position_y,
             "name" to R.id.file_name
+        )
+
+        val SWITCHES = mapOf(
+            "landscape" to R.id.landscape,
+            "frame" to R.id.drawframe
         )
 
         val TAPS = mapOf(

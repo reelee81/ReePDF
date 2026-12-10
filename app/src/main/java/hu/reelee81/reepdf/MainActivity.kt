@@ -70,8 +70,6 @@ import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.window.layout.FoldingFeature
-import androidx.window.layout.WindowInfoTracker
 import androidx.window.layout.WindowMetricsCalculator
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.checkbox.MaterialCheckBox
@@ -97,6 +95,7 @@ import hu.reelee81.reepdf.core.MainFailure
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainFieldError
 import hu.reelee81.reepdf.core.MainFields
+import hu.reelee81.reepdf.core.MainListHeight
 import hu.reelee81.reepdf.core.MainOperations
 import hu.reelee81.reepdf.core.MainPages
 import hu.reelee81.reepdf.core.MainPlacerResult
@@ -181,14 +180,12 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
-import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -259,8 +256,6 @@ class MainActivity : AppCompatActivity() {
     private var restoreImeAfterBackground = false
     private var restoreImeAfterBackgroundEditTextId = View.NO_ID
     private var restoreImeAfterBackgroundWasActive = false
-    private var foldableInfoJob: Job? = null
-    private var isTabletLikeDevice: Boolean = false
     private var suppressRootScrollLayoutCallback: Boolean = false
     private var lastRootW: Int = -1
     private var lastRootH: Int = -1
@@ -285,7 +280,6 @@ class MainActivity : AppCompatActivity() {
     private var uiModeRecreateScheduled: Boolean = false
     private var lastConfigSnapshotForDiff: Configuration? = null
 
-    @Volatile private var isFoldableDevice: Boolean = false
     @Volatile private var deferOrientationUnlockUntilThumbnailsReady: Boolean = false
     @Volatile private var deferredOrientationUnlockRequested: Boolean = false
 
@@ -854,14 +848,6 @@ class MainActivity : AppCompatActivity() {
 
         lastNightMask = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
 
-        val maxMetrics = WindowMetricsCalculator.getOrCreate().computeMaximumWindowMetrics(this)
-        val density = resources.displayMetrics.density
-        val wDp = maxMetrics.bounds.width() / density
-        val hDp = maxMetrics.bounds.height() / density
-        val maxSmallestDp = min(wDp, hDp)
-
-        isTabletLikeDevice = (maxSmallestDp >= 600f)
-
         binding.rootScroll.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
             if (suppressRootScrollLayoutCallback) return@addOnLayoutChangeListener
 
@@ -1164,15 +1150,6 @@ class MainActivity : AppCompatActivity() {
         scheduleUiModeRecreate()
     }
 
-    private fun recomputeTabletLikeFlag() {
-        val maxMetrics = WindowMetricsCalculator.getOrCreate().computeMaximumWindowMetrics(this)
-        val density = resources.displayMetrics.density
-        val wDp = maxMetrics.bounds.width() / density
-        val hDp = maxMetrics.bounds.height() / density
-        val maxSmallestDp = min(wDp, hDp)
-        isTabletLikeDevice = (maxSmallestDp >= 600f)
-    }
-
     private fun reapplyPanelsMaxWidthFromResources() {
         val maxPxMain = resources.getDimensionPixelSize(R.dimen.dp_9999_main)
 
@@ -1214,8 +1191,6 @@ class MainActivity : AppCompatActivity() {
         lastConfigSnapshotForDiff = Configuration(newConfig)
 
         super.onConfigurationChanged(newConfig)
-
-        recomputeTabletLikeFlag()
 
         reapplyPanelsMaxWidthFromResources()
 
@@ -2660,88 +2635,32 @@ class MainActivity : AppCompatActivity() {
         screen.started()
 
         lastConfigSnapshotForDiff = Configuration(resources.configuration)
-
-        startFoldableLayoutTracking()
-    }
-
-    private fun startFoldableLayoutTracking() {
-        if (foldableInfoJob != null) return
-
-        foldableInfoJob = lifecycleScope.launch {
-            try {
-                WindowInfoTracker.getOrCreate(this@MainActivity)
-                    .windowLayoutInfo(this@MainActivity)
-                    .collect { info ->
-                        val foldableNow = info.displayFeatures.any { it is FoldingFeature }
-                        isFoldableDevice = isFoldableDevice || foldableNow
-                        requestListHeightUpdate()
-                    }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-            }
-        }
     }
 
     private fun applyListHeight() {
         if (!::binding.isInitialized) return
         if (isFinishing || isDestroyed) return
 
-        val c = resources.configuration
-        val portrait = (c.screenHeightDp >= c.screenWidthDp)
-
-        val shouldFillLikeTabletPortrait =
-            (!isFoldableDevice) && portrait && isTabletLikeDevice
-
-        val minPx = resources.getDimensionPixelSize(R.dimen.dp_420)
-
-        if (!shouldFillLikeTabletPortrait) {
-            setListHeightSafely(minPx)
-            return
-        }
-
         binding.rootScroll.post {
             if (!::binding.isInitialized) return@post
             if (isFinishing || isDestroyed) return@post
 
-            val card = binding.listCard
             val scroll = binding.rootScroll
-
-            val bottom = bottomPanelView
-
-            val locCard = IntArray(2)
             val locScroll = IntArray(2)
-            card.getLocationInWindow(locCard)
+            val locCard = IntArray(2)
+            val locPanel = IntArray(2)
             scroll.getLocationInWindow(locScroll)
+            binding.listCard.getLocationInWindow(locCard)
+            binding.bottomPanel.getLocationInWindow(locPanel)
 
-            val bottomShown = (bottom != null && bottom.isShown && bottom.height > 0)
-            val reservedForBottomPanel = if (bottomShown) bottom.height else 0
-
-            val extraPaddingBottom = max(0, scroll.paddingBottom - reservedForBottomPanel)
-
-            val scrollBottomInWindow = locScroll[1] + scroll.height - extraPaddingBottom
-
-            var effectiveBottomInWindow = scrollBottomInWindow
-            if (bottomShown) {
-                val locBottom = IntArray(2)
-                bottom.getLocationInWindow(locBottom)
-                effectiveBottomInWindow = min(effectiveBottomInWindow, locBottom[1])
-            }
-
-            val scrollTopInWindow = locScroll[1] + scroll.paddingTop
-            val listTopInWindow = max(locCard[1] + resources.getDimensionPixelSize(R.dimen.dp_32), scrollTopInWindow)
-
-            var availablePx = effectiveBottomInWindow - listTopInWindow
-            if (availablePx < 0) availablePx = 0
-
-            val cardLp = card.layoutParams as? ViewGroup.MarginLayoutParams
-            if (cardLp != null && !bottomShown) {
-                availablePx -= cardLp.bottomMargin
-                if (availablePx < 0) availablePx = 0
-            }
-
-            val targetPx = max(minPx, availablePx)
-            setListHeightSafely(targetPx)
+            setListHeightSafely(
+                MainListHeight.of(
+                    minimum = resources.getDimensionPixelSize(R.dimen.dp_420),
+                    listTop = locCard[1] + resources.getDimensionPixelSize(R.dimen.dp_32) - locScroll[1],
+                    scrolled = scroll.scrollY,
+                    panelTop = locPanel[1] - locScroll[1]
+                )
+            )
         }
     }
 
@@ -2757,9 +2676,6 @@ class MainActivity : AppCompatActivity() {
 
         pendingListHeightUpdate = false
         hasWindowFocusFlag = false
-
-        foldableInfoJob?.cancel()
-        foldableInfoJob = null
 
         PdfOperations.runner(this).screenStopped()
         serviceScreen.hide()
