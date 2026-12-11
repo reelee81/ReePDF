@@ -56,6 +56,7 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
     val viewerColors = if (dark) ViewerColors.dark else ViewerColors.light
     val waiting = state.isWaiting
     val focusManager = LocalFocusManager.current
+    val hideKeyboard = rememberKeyboardHide()
     val scope = rememberCoroutineScope()
     val tooLarge = stringResource(Res.string.selection_too_large)
     var copying by remember { mutableStateOf(false) }
@@ -111,9 +112,9 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                     ViewerPages(
                         state = state,
                         colors = viewerColors,
-                        reeColors = colors,
                         fontFamily = fontFamily,
                         onTap = {
+                            hideKeyboard()
                             focusManager.clearFocus()
                             state.selection.clear()
                         },
@@ -208,7 +209,6 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                             stringResource(if (leaves) Res.string.back_to_main_screen else Res.string.cancel_text),
                             if (saving) state::cancelSave else actions::onCancelWait
                         ),
-                        colors = colors,
                         viewerColors = viewerColors,
                         overlayColor = palette.dialogOverlayBackgroundColor,
                         fontFamily = fontFamily,

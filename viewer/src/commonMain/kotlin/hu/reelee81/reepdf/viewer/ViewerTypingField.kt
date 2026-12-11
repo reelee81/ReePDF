@@ -9,7 +9,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -65,14 +64,12 @@ internal fun ViewerTypingField(editor: ViewerEditor, focusRequests: Int, fontFam
         focus.requestFocus()
         keyboard?.show()
     }
-    DisposableEffect(Unit) {
-        onDispose { keyboard?.hide() }
-    }
+    KeyboardClosesFirst { editor.isActive && editor.typing != null }
 
     Box(Modifier.offset(-OFFSCREEN, -OFFSCREEN).size(0.dp)) {
         BasicTextField(
             state = field,
-            modifier = Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).focusRequester(focus),
+            modifier = Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).focusRequester(focus).fieldKeys(null),
             inputTransformation = typed,
             textStyle = TextStyle(color = Color.Transparent, fontFamily = fontFamily, fontWeight = FontWeight(mark.weight)),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),

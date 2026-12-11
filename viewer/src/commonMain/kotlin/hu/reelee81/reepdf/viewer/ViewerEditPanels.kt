@@ -160,11 +160,11 @@ internal fun ViewerEditPanels(
                     when (panel) {
                         ViewerEditPanel.COLORS -> Palette(editor, tool, palette, colors, viewerColors, cell)
                         ViewerEditPanel.WIDTH -> if (tool == ViewerEditTool.TEXT) {
-                            Weights(editor, tool, palette, colors, fontFamily, cell * COLUMNS)
+                            Weights(editor, tool, palette, colors, viewerColors, fontFamily, cell * COLUMNS)
                         } else {
-                            Widths(state, tool, palette, colors, fontFamily, cell * COLUMNS)
+                            Widths(state, tool, palette, colors, viewerColors, fontFamily, cell * COLUMNS)
                         }
-                        ViewerEditPanel.STYLE -> Styles(editor, colors)
+                        ViewerEditPanel.STYLE -> Styles(editor, colors, viewerColors)
                         ViewerEditPanel.SIGNATURES -> Signatures(editor, colors, viewerColors, cell * COLUMNS)
                         ViewerEditPanel.MARKS -> FormMarks(state, palette, colors, viewerColors, fontFamily, cell * COLUMNS)
                     }
@@ -275,17 +275,26 @@ private fun Widths(
     tool: ViewerEditTool,
     palette: ViewerEditPalette,
     colors: ReeColors,
+    viewerColors: ViewerColors,
     fontFamily: FontFamily,
     width: Dp
 ) {
     val editor = state.editor
     val window = LocalWindowInfo.current.containerSize
     val fitZoom = fitZoom(state, minOf(window.width, window.height))
-    ViewerWidthSlider(palette.widths, editor.settings.widthIndex(tool), { it * fitZoom }, colors, fontFamily, editor::chooseWidth, Modifier.width(width))
+    ViewerWidthSlider(palette.widths, editor.settings.widthIndex(tool), { it * fitZoom }, colors, viewerColors, fontFamily, editor::chooseWidth, Modifier.width(width))
 }
 
 @Composable
-private fun Weights(editor: ViewerEditor, tool: ViewerEditTool, palette: ViewerEditPalette, colors: ReeColors, fontFamily: FontFamily, width: Dp) {
+private fun Weights(
+    editor: ViewerEditor,
+    tool: ViewerEditTool,
+    palette: ViewerEditPalette,
+    colors: ReeColors,
+    viewerColors: ViewerColors,
+    fontFamily: FontFamily,
+    width: Dp
+) {
     val density = LocalDensity.current
     val index = editor.shownWidthIndex(tool)
     val weight = palette.widths[index].roundToInt()
@@ -304,7 +313,7 @@ private fun Weights(editor: ViewerEditor, tool: ViewerEditTool, palette: ViewerE
             index,
             stringResource(Res.string.edit_text_weight),
             name,
-            colors,
+            viewerColors,
             editor::chooseWidth,
             Modifier.fillMaxWidth(),
             onStart = editor::beginWidthChoice,
@@ -359,6 +368,7 @@ private fun FormMarks(
             index = editor.shownWidthIndex(ViewerEditTool.FORM_MARK),
             thickness = { it * fitZoom },
             colors = colors,
+            viewerColors = viewerColors,
             fontFamily = fontFamily,
             onChoose = editor::chooseWidth,
             modifier = Modifier.fillMaxWidth(),
@@ -374,6 +384,7 @@ internal fun ViewerWidthSlider(
     index: Int,
     thickness: (Float) -> Float,
     colors: ReeColors,
+    viewerColors: ViewerColors,
     fontFamily: FontFamily,
     onChoose: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -402,7 +413,7 @@ internal fun ViewerWidthSlider(
             val inset = SIDE_INSET.toPx()
             drawLine(sample, Offset(inset, size.height / 2), Offset(size.width - inset, size.height / 2), line, StrokeCap.Butt)
         }
-        StopSlider(values.size, index, label, text, colors, onChoose, Modifier.weight(1f), onStart = onStart, onEnd = onEnd)
+        StopSlider(values.size, index, label, text, viewerColors, onChoose, Modifier.weight(1f), onStart = onStart, onEnd = onEnd)
         BasicText(
             text = text,
             modifier = Modifier.padding(horizontal = SIDE_INSET).width(valueWidth),
@@ -418,15 +429,15 @@ private fun StopSlider(
     index: Int,
     label: String,
     stateText: String?,
-    colors: ReeColors,
+    viewerColors: ViewerColors,
     onChoose: (Int) -> Unit,
     modifier: Modifier = Modifier,
     onStart: () -> Unit = {},
     onEnd: () -> Unit = {}
 ) {
-    val thumb = colors.switchThumbColor.of(ReeColorState.CHECKED)
-    val filled = colors.switchTrackColor.of(ReeColorState.CHECKED)
-    val empty = colors.switchTrackColor.default
+    val thumb = viewerColors.switchThumb.of(ReeColorState.CHECKED)
+    val filled = viewerColors.switchTrack.of(ReeColorState.CHECKED)
+    val empty = viewerColors.switchTrack.default
     Canvas(
         modifier
             .height(ROW_HEIGHT)
@@ -462,10 +473,10 @@ private fun StopSlider(
 }
 
 @Composable
-private fun Styles(editor: ViewerEditor, colors: ReeColors) {
+private fun Styles(editor: ViewerEditor, colors: ReeColors, viewerColors: ViewerColors) {
     val chosen = editor.settings.underlineStyle
     val sample = colors.normalTextColor.default
-    val check = colors.icCheckboxPasswordColor
+    val check = viewerColors.check
     Row(Modifier.height(ROW_HEIGHT).padding(horizontal = SIDE_INSET), verticalAlignment = Alignment.CenterVertically) {
         for ((index, entry) in UNDERLINE_STYLES.withIndex()) {
             val (option, label) = entry

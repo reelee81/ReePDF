@@ -31,7 +31,7 @@ class MainListLoaderTest {
     private val renderer = FakeRenderer(calls)
     private val backup = MainOperationBackup()
     private val state = MainScreenState(
-        scope, FakeSettings(), FakeProfiles(), FakeShell(calls), runner, work, startupShell, backup, FakeDialogShell(calls),
+        scope, FakeSettings(), FakeProfiles(), FakeShell(), runner, work, startupShell, backup, FakeDialogShell(calls),
         FakeSignatureShell(calls), listShell, renderer, "3.35"
     )
     private val operations = state.operations
@@ -64,7 +64,7 @@ class MainListLoaderTest {
         work.releaseReload()
         assertTrue(operations.busy().takesIncoming)
         assertFalse(list.reloading)
-        assertCalls("list removedAll 4", "reload", "showButtons", "started")
+        assertCalls("list removedAll 4", "reload", "started")
     }
 
     @Test
@@ -74,10 +74,10 @@ class MainListLoaderTest {
         reload()
         calls.clear()
         work.releaseReload()
-        assertCalls("showButtons", "endUnlockHold", "unlockIfAsked", "started")
+        assertCalls("endUnlockHold", "unlockIfAsked", "started")
         assertEquals(emptySet<Int>(), backup.read(defaultPosition = 0).selected)
         listShell.runLater()
-        assertCalls("showButtons", "endUnlockHold", "unlockIfAsked", "started", "dropCancelCopies", "maybeRecreate")
+        assertCalls("endUnlockHold", "unlockIfAsked", "started", "dropCancelCopies", "maybeRecreate")
     }
 
     @Test
@@ -250,7 +250,7 @@ class MainListLoaderTest {
         assertEquals(0, list.count)
         assertCalls()
         work.releaseReload()
-        assertCalls("showButtons", "second")
+        assertCalls("second")
         reload("third")
         state.loader.drop()
         calls.clear()
@@ -264,9 +264,9 @@ class MainListLoaderTest {
         operations.reload(MainReload(6, -20, restorePrevious = false, selected = setOf(1, 5, 9))) { calls += "started" }
         calls.clear()
         work.releaseReload(cells(8))
-        assertCalls("list inserted 8", "showButtons")
+        assertCalls("list inserted 8")
         listShell.runLater()
-        assertCalls("list inserted 8", "showButtons", "list scrollTo 6 -20", "list changed 1..5", "showButtons")
+        assertCalls("list inserted 8", "list scrollTo 6 -20", "list changed 1..5")
         assertEquals(listOf(1, 5), list.selectedSlots())
         val live = MainScreenSaved.Spot(2, -3, 0)
         assertSame(live, list.savedSpot(live))
@@ -565,27 +565,15 @@ class MainListLoaderTest {
 
     private fun assertCalls(vararg expected: String) = assertEquals(expected.toList(), calls)
 
-    private class FakeShell(private val calls: MutableList<String>) : MainScreenShell {
+    private class FakeShell : MainScreenShell {
         override val templates = FileNameTemplates("First_[YYYY]", "Second_[YYYY]")
         override val hasWorkFile = true
 
-        override fun show(texts: List<MainField>) = Unit
-
-        override fun showSwitches() = Unit
-
-        override fun refresh(field: MainField) = Unit
-
         override fun clearFocus(fields: List<MainField>) = Unit
-
-        override fun dropFocus(field: MainField) = Unit
 
         override fun chooseFile() = Unit
 
         override fun tell(message: MainScreenMessage) = Unit
-
-        override fun showButtons() {
-            calls += "showButtons"
-        }
     }
 
     private class FakeStore : SettingsStore {

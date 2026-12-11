@@ -16,28 +16,13 @@ internal class MainListBox(val index: Int, val left: Int, val top: Int, val widt
 
 internal class MainListTarget(val index: Int, val offset: Int)
 
-internal class MainListSpan(val left: Int, val right: Int) {
-    val width: Int
-        get() = right - left
-}
-
 internal class MainListThumb(val left: Int, val top: Int, val width: Int, val height: Int)
 
-internal class MainListTrack(val margin: Int, val side: Int, val width: Int, val height: Int)
+internal class MainListTrack(val margin: Int, val side: Int, val thumbWidth: Int, val thumbHeight: Int, val height: Int)
 
 internal object MainListGeometry {
     const val MOVE_THRESHOLD = 0.5f
     const val SCROLL_RAMP_MS = 2000L
-    private const val HEADER_SPANS = 4
-
-    fun headerSpans(width: Int, box: Int, gap: Int): List<MainListSpan> {
-        val each = (width - 2 * box - (HEADER_SPANS + 1) * gap) / HEADER_SPANS.toFloat()
-        return List(HEADER_SPANS) { i ->
-            val left = box + gap + i * (each + gap)
-            val start = (left + 0.5f).toInt()
-            MainListSpan(start, max(start, (left + each + 0.5f).toInt()))
-        }
-    }
 
     fun visible(boxes: List<MainListBox>, end: Int): IntRange? {
         var first = -1
@@ -74,9 +59,9 @@ internal object MainListGeometry {
         return max(0, before + lines * lineHeight + after - viewport)
     }
 
-    fun thumbSize(track: MainListTrack, aspect: Float): Pair<Int, Int> {
-        var width = track.width
-        var height = max(1, (width * aspect).roundToInt())
+    fun thumbSize(track: MainListTrack): Pair<Int, Int> {
+        var width = track.thumbWidth
+        var height = track.thumbHeight
         val length = max(0, track.height - 2 * track.margin)
         if (length in 1 until height) {
             val scale = length.toFloat() / height.toFloat()
@@ -86,31 +71,30 @@ internal object MainListGeometry {
         return width to height
     }
 
-    fun thumb(track: MainListTrack, aspect: Float, viewWidth: Int, center: Int): MainListThumb {
-        val (width, height) = thumbSize(track, aspect)
+    fun thumb(track: MainListTrack, viewWidth: Int, top: Int): MainListThumb {
+        val (width, height) = thumbSize(track)
         val right = viewWidth - track.side
-        val top = (center - height / 2).coerceAtLeast(track.margin)
-        val bottom = (top + height).coerceAtMost(track.height - track.margin)
-        return MainListThumb(right - width, top, width, bottom - top)
+        val shown = top.coerceAtLeast(track.margin)
+        val bottom = (shown + height).coerceAtMost(track.height - track.margin)
+        return MainListThumb(right - width, shown, width, bottom - shown)
     }
 
-    fun thumbCenter(track: MainListTrack, aspect: Float, scrolled: Int, maxScroll: Int): Int {
-        val height = thumbSize(track, aspect).second
+    fun thumbTop(track: MainListTrack, scrolled: Int, maxScroll: Int): Int {
+        val height = thumbSize(track).second
         val length = max(0, track.height - 2 * track.margin)
         val proportion = if (maxScroll <= 0) 0f else scrolled.toFloat() / maxScroll.toFloat()
         val available = (length - height).coerceAtLeast(0)
-        return track.margin + height / 2 + (available * proportion).toInt()
+        return track.margin + (available * proportion).roundToInt()
     }
 
-    fun onThumb(track: MainListTrack, aspect: Float, viewWidth: Int, center: Int, x: Float, y: Float): Boolean {
-        val (width, height) = thumbSize(track, aspect)
+    fun onThumb(track: MainListTrack, viewWidth: Int, top: Int, x: Float, y: Float): Boolean {
+        val (width, height) = thumbSize(track)
         val right = (viewWidth - track.side).toFloat()
-        val top = (center - height / 2).toFloat()
-        return x in (right - width)..right && y in top..(top + height)
+        return x in (right - width)..right && y in top.toFloat()..(top + height).toFloat()
     }
 
-    fun dragTarget(track: MainListTrack, aspect: Float, y: Float, maxScroll: Int, columns: Int, lineHeight: Int, count: Int): Pair<Int, MainListTarget> {
-        val half = thumbSize(track, aspect).second / 2f
+    fun dragTarget(track: MainListTrack, y: Float, maxScroll: Int, columns: Int, lineHeight: Int, count: Int): Pair<Int, MainListTarget> {
+        val half = thumbSize(track).second / 2f
         val start = track.margin + half
         val end = track.height - track.margin - half
         val clamped = min(max(y, start), end)
@@ -118,7 +102,7 @@ internal object MainListGeometry {
         val scroll = (proportion * maxScroll).toInt()
         val lines = max(1, (count + columns - 1) / columns)
         val line = (scroll / lineHeight).coerceIn(0, lines - 1)
-        return clamped.toInt() to MainListTarget(line * columns, scroll - line * lineHeight)
+        return (clamped - half).roundToInt() to MainListTarget(line * columns, scroll - line * lineHeight)
     }
 
     fun moved(selected: MainListBox, x: Int, y: Int): Boolean =

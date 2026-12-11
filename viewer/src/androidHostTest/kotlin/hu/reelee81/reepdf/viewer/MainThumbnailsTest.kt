@@ -260,21 +260,11 @@ class MainThumbnailsTest {
         override val templates = FileNameTemplates("First_[YYYY]", "Second_[YYYY]")
         override val hasWorkFile = true
 
-        override fun show(texts: List<MainField>) = Unit
-
-        override fun showSwitches() = Unit
-
-        override fun refresh(field: MainField) = Unit
-
         override fun clearFocus(fields: List<MainField>) = Unit
-
-        override fun dropFocus(field: MainField) = Unit
 
         override fun chooseFile() = Unit
 
         override fun tell(message: MainScreenMessage) = Unit
-
-        override fun showButtons() = Unit
     }
 
     private class FakeStore : SettingsStore {

@@ -3,7 +3,6 @@ package hu.reelee81.reepdf.viewer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -82,7 +81,7 @@ internal fun ViewerSelectionBubble(
 @Composable
 private fun BubbleButton(text: String, colors: ViewerColors, fontFamily: FontFamily, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val pressed by interaction.collectPressedLookAsState()
     val textColor = colors.textButton.let { if (pressed) it.of(ReeColorState.PRESSED) else it.default }
     val density = LocalDensity.current
     Box(

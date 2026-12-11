@@ -35,7 +35,8 @@ class MainScreenDialogsTest {
         { held },
         { null },
         { null },
-        { _, _ -> }
+        { _, _ -> },
+        { text -> calls += "name $text" }
     )
 
     @After

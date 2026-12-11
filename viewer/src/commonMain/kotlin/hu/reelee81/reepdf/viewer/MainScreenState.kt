@@ -42,14 +42,9 @@ sealed interface MainScreenMessage {
 interface MainScreenShell {
     val templates: FileNameTemplates
     val hasWorkFile: Boolean
-    fun show(texts: List<MainField>)
-    fun showSwitches()
-    fun refresh(field: MainField)
     fun clearFocus(fields: List<MainField>)
-    fun dropFocus(field: MainField)
     fun chooseFile()
     fun tell(message: MainScreenMessage)
-    fun showButtons()
 }
 
 class MainScreenState(
@@ -83,11 +78,11 @@ class MainScreenState(
 
     private var fingerHeld = false
 
-    val list: MainScreenList = MainScreenList(shell, ::isHeld) { fields.layout() }
+    val list: MainScreenList = MainScreenList(::isHeld) { fields.layout() }
 
     val thumbnails: MainThumbnails = MainThumbnails(list, renderer, listShell)
 
-    internal val loader: MainListLoader = MainListLoader(scope, this, work, shell, listShell, backup) { startupShell.ending }
+    internal val loader: MainListLoader = MainListLoader(scope, this, work, listShell, backup) { startupShell.ending }
 
     val operations: MainScreenOperations = MainScreenOperations(scope, runner, work, shell, listShell, backup, this)
 
@@ -99,7 +94,7 @@ class MainScreenState(
 
     val dialogs: MainScreenDialogs = MainScreenDialogs(
         version, dialogShell, list::currentPosition, operations::position, ::showLayer, ::isHeld, works::current, works::opening,
-        works::ownWindowsChanged
+        works::ownWindowsChanged, fields::insertIntoName
     )
 
     val signatures: MainScreenSignatures = MainScreenSignatures(settings, shell, signatureShell, this)

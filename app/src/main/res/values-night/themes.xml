@@ -7,22 +7,12 @@
     <style name="Theme.ReePDF.PdfViewer" parent="Base.Theme.ReePDF">
         <item name="android:colorBackground">@color/pdf_viewer_sb_bg_color</item>
         <item name="android:statusBarColor">@color/pdf_viewer_sb_bg_color</item>
-
-        <item name="toolbarStyle">@style/Widget.ReePDF.Toolbar.PdfViewer</item>
-    </style>
-
-    <!-- TOOLBAR PDF VIEWER -->
-    <style name="Widget.ReePDF.Toolbar.PdfViewer" parent="Widget.ReePDF.Toolbar">
-        <item name="android:backgroundTint">@color/pdf_viewer_sb_bg_color</item>
     </style>
 
     <!-- BASE THEME -->
     <style name="Base.Theme.ReePDF" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:colorBackground">@color/app_background_color</item>
         <item name="actionBarSize">@dimen/dp_56</item>
-        <item name="colorControlNormal">@color/app_control_normal_color</item>
-        <item name="colorControlActivated">@color/app_control_activated_other_color</item>
-        <item name="android:textColorHighlight">@color/app_control_activated_bg_color</item>
         <item name="android:statusBarColor">@color/app_background_color</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="fontFamily">@font/roboto</item>
@@ -32,11 +22,7 @@
         <item name="toolbarStyle">@style/Widget.ReePDF.Toolbar</item>
         <item name="actionOverflowButtonStyle">@style/ReePDFOverflowButton</item>
         <item name="actionOverflowMenuStyle">@style/ReePDFOverflowMenu</item>
-        <item name="materialButtonStyle">@style/Widget.ReePDF.Button</item>
         <item name="android:textViewStyle">@style/Widget.ReePDF.TextView</item>
-        <item name="editTextStyle">@style/Widget.ReePDF.EditText</item>
-        <item name="switchStyle">@style/Widget.ReePDF.Switch.M2</item>
-        <item name="checkboxStyle">@style/Widget.ReePDF.CheckBox</item>
     </style>
 
     <!-- APPBAR -->
@@ -102,46 +88,6 @@
         <item name="titleTextAppearance">@style/TextAppearance.ReePDF.ToolbarTitle.NoScale</item>
     </style>
 
-    <!-- BUTTON -->
-    <style name="TextAppearance.ReePDF.Button.NoScale" parent="TextAppearance.Material3.LabelMedium">
-        <item name="android:textSize">@dimen/dp_13</item>
-        <item name="lineHeight">@dimen/dp_17</item>
-        <item name="fontFamily">@font/roboto</item>
-        <item name="android:fontFamily">@font/roboto</item>
-    </style>
-
-    <style name="Widget.ReePDF.Button.Compact" parent="Widget.Material3.Button">
-        <item name="android:minHeight">@dimen/dp_0</item>
-        <item name="ensureMinTouchTargetSize">false</item>
-        <item name="android:includeFontPadding">false</item>
-        <item name="android:gravity">center</item>
-        <item name="android:paddingStart">@dimen/dp_4</item>
-        <item name="android:paddingEnd">@dimen/dp_4</item>
-        <item name="android:paddingTop">@dimen/dp_4</item>
-        <item name="android:paddingBottom">@dimen/dp_4</item>
-        <item name="iconPadding">@dimen/dp_0</item>
-        <item name="cornerRadius">@dimen/dp_8</item>
-        <item name="android:windowElevation">@dimen/dp_0</item>
-        <item name="elevation">@dimen/dp_0</item>
-        <item name="android:stateListAnimator">@null</item>
-
-        <item name="android:textAppearance">@style/TextAppearance.ReePDF.Button.NoScale</item>
-    </style>
-
-    <style name="Widget.ReePDF.Button" parent="Widget.ReePDF.Button.Compact">
-        <item name="backgroundTint">@color/material_button_bg_color</item>
-        <item name="android:textColor">@color/material_button_text_color</item>
-        <item name="iconTint">@color/material_button_text_color</item>
-        <item name="iconTintMode">src_in</item>
-        <item name="rippleColor">@color/material_button_ripple_color</item>
-        <item name="textAllCaps">false</item>
-    </style>
-
-    <style name="Widget.ReePDF.Button.Icon" parent="Widget.ReePDF.Button">
-        <item name="iconGravity">textStart</item>
-        <item name="iconSize">@dimen/dp_0</item>
-    </style>
-
     <!-- NORMAL TEXT -->
     <style name="TextAppearance.ReePDF.Text.Normal" parent="TextAppearance.Material3.BodyMedium">
         <item name="android:textSize">@dimen/dp_13</item>
@@ -155,117 +101,5 @@
         <item name="android:textColor">@color/normal_text_color</item>
 
         <item name="android:textAppearance">@style/TextAppearance.ReePDF.Text.Normal</item>
-    </style>
-
-    <!-- NORMAL EDIT TEXT -->
-    <style name="TextAppearance.ReePDF.EditText.Normal" parent="TextAppearance.Material3.BodyMedium">
-        <item name="android:textSize">@dimen/dp_17</item>
-        <item name="fontFamily">@font/roboto</item>
-        <item name="android:fontFamily">@font/roboto</item>
-    </style>
-
-    <style name="Widget.ReePDF.EditText" parent="Widget.AppCompat.EditText">
-        <item name="android:textColor">@color/edittext_text_color</item>
-        <item name="android:textColorHint">@color/edittext_hint_text_color</item>
-        <item name="android:backgroundTint">@color/edittext_bg_color</item>
-        <item name="android:gravity">bottom|center_horizontal</item>
-        <item name="android:includeFontPadding">false</item>
-
-        <item name="android:textAppearance">@style/TextAppearance.ReePDF.EditText.Normal</item>
-    </style>
-
-    <style name="TextAppearance.ReePDF.EditText.Label" parent="TextAppearance.Material3.BodySmall">
-        <item name="android:textSize">@dimen/dp_12</item>
-        <item name="fontFamily">@font/roboto</item>
-        <item name="android:fontFamily">@font/roboto</item>
-    </style>
-
-    <style name="Widget.ReePDF.TextInputLayout" parent="Widget.Material3.TextInputLayout.OutlinedBox">
-        <item name="materialThemeOverlay">@style/ThemeOverlay.ReePDF.TextInputEditText</item>
-        <item name="android:minWidth">@dimen/dp_0</item>
-        <item name="boxStrokeColor">@color/edittext_bg_color</item>
-        <item name="hintTextColor">@color/edittext_bg_color</item>
-        <item name="android:textColorHint">@color/edittext_bg_color</item>
-        <item name="hintTextAppearance">@style/TextAppearance.ReePDF.EditText.Label</item>
-        <item name="expandedHintEnabled">false</item>
-        <item name="boxCornerRadiusTopStart">@dimen/dp_8</item>
-        <item name="boxCornerRadiusTopEnd">@dimen/dp_8</item>
-        <item name="boxCornerRadiusBottomStart">@dimen/dp_8</item>
-        <item name="boxCornerRadiusBottomEnd">@dimen/dp_8</item>
-    </style>
-
-    <style name="ThemeOverlay.ReePDF.TextInputEditText" parent="">
-        <item name="editTextStyle">@style/Widget.ReePDF.TextInputEditText</item>
-    </style>
-
-    <style name="Widget.ReePDF.TextInputEditText" parent="Widget.Material3.TextInputEditText.OutlinedBox">
-        <item name="android:textColor">@color/edittext_text_color</item>
-        <item name="android:textColorHint">@color/edittext_hint_text_color</item>
-        <item name="android:gravity">center</item>
-        <item name="android:includeFontPadding">false</item>
-        <item name="android:paddingStart">@dimen/dp_4</item>
-        <item name="android:paddingEnd">@dimen/dp_4</item>
-        <item name="android:paddingLeft">@dimen/dp_4</item>
-        <item name="android:paddingRight">@dimen/dp_4</item>
-        <item name="android:paddingTop">@dimen/dp_0</item>
-        <item name="android:paddingBottom">@dimen/dp_0</item>
-
-        <item name="android:textAppearance">@style/TextAppearance.ReePDF.EditText.Normal</item>
-    </style>
-
-    <!-- FILENAME EDIT TEXT -->
-    <style name="TextAppearance.ReePDF.EditText.Filename" parent="TextAppearance.Material3.BodyMedium">
-        <item name="android:textSize">@dimen/dp_12</item>
-        <item name="fontFamily">@font/roboto</item>
-        <item name="android:fontFamily">@font/roboto</item>
-    </style>
-
-    <style name="ReePDF.EditText.Filename" parent="Widget.AppCompat.EditText">
-        <item name="android:textColor">@color/edittext_text_color</item>
-        <item name="android:textColorHint">@color/edittext_hint_text_color</item>
-        <item name="android:backgroundTint">@color/edittext_bg_color</item>
-        <item name="android:gravity">bottom|center_horizontal</item>
-        <item name="android:includeFontPadding">false</item>
-
-        <item name="android:textAppearance">@style/TextAppearance.ReePDF.EditText.Filename</item>
-    </style>
-
-    <!-- CHECKBOX BUTTON -->
-    <style name="TextAppearance.ReePDF.Check.NoScale" parent="TextAppearance.Material3.BodyMedium">
-        <item name="android:textSize">@dimen/dp_13</item>
-        <item name="fontFamily">@font/roboto</item>
-        <item name="android:fontFamily">@font/roboto</item>
-    </style>
-
-    <style name="Widget.ReePDF.CheckBox" parent="Widget.Material3.CompoundButton.CheckBox">
-        <item name="useMaterialThemeColors">false</item>
-        <item name="android:button">@drawable/ic_checkbox</item>
-        <item name="buttonTint">@color/ic_checkbox_custom_color</item>
-        <item name="android:background">@null</item>
-        <item name="android:windowElevation">@dimen/dp_0</item>
-        <item name="elevation">@dimen/dp_0</item>
-        <item name="android:stateListAnimator">@null</item>
-
-        <item name="android:textAppearance">@style/TextAppearance.ReePDF.Check.NoScale</item>
-    </style>
-
-    <!-- SWITCH BUTTON -->
-    <style name="TextAppearance.ReePDF.Switch.M2.NoScale" parent="TextAppearance.Material3.BodyMedium">
-        <item name="android:textSize">@dimen/dp_13</item>
-        <item name="fontFamily">@font/roboto</item>
-        <item name="android:fontFamily">@font/roboto</item>
-    </style>
-
-    <style name="Widget.ReePDF.Switch.M2" parent="Widget.MaterialComponents.CompoundButton.Switch">
-        <item name="android:textColor">@color/radio_switch_text_color</item>
-        <item name="android:background">@android:color/transparent</item>
-        <item name="useMaterialThemeColors">false</item>
-        <item name="thumbTint">@color/switch_thumb_color</item>
-        <item name="trackTint">@color/switch_track_color</item>
-        <item name="android:windowElevation">@dimen/dp_0</item>
-        <item name="elevation">@dimen/dp_0</item>
-        <item name="android:stateListAnimator">@null</item>
-
-        <item name="android:textAppearance">@style/TextAppearance.ReePDF.Switch.M2.NoScale</item>
     </style>
 </resources>

@@ -19,7 +19,6 @@ interface MainDialogShell {
     fun openNotificationSettings()
     fun openLink(url: String)
     fun writeEmail(address: String)
-    fun insertIntoName(text: String)
 }
 
 enum class MainPasswordTitle {
@@ -174,7 +173,8 @@ class MainScreenDialogs internal constructor(
     private val held: () -> Boolean,
     private val work: () -> MainWork?,
     private val opening: () -> MainWork?,
-    private val ownWindows: (MainWork, Boolean) -> Unit
+    private val ownWindows: (MainWork, Boolean) -> Unit,
+    private val insertIntoName: (String) -> Unit
 ) {
     var shown: List<MainScreenDialog> by mutableStateOf(emptyList())
         private set
@@ -269,7 +269,7 @@ class MainScreenDialogs internal constructor(
 
     fun acceptTimestamp() {
         val dialog = timestamp()?.takeIf { it.accepted } ?: return
-        shell.insertIntoName(dialog.insertion)
+        insertIntoName(dialog.insertion)
         close(MainDialog.TIMESTAMP)
     }
 

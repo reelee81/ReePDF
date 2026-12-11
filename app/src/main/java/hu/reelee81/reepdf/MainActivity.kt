@@ -19,7 +19,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Build.VERSION_CODES
 import android.os.Bundle
-import android.os.IBinder
 import android.os.Looper
 import android.os.StrictMode
 import android.os.SystemClock
@@ -28,23 +27,16 @@ import android.print.PrintManager
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.Settings
-import android.text.Editable
-import android.text.InputFilter
 import android.text.SpannableString
 import android.text.Spanned
-import android.text.style.AbsoluteSizeSpan
 import android.util.Log
-import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.widget.Button
-import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -57,6 +49,8 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.ActionMenuView
 import androidx.appcompat.widget.TooltipCompat
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntRect
 import androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -65,16 +59,13 @@ import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import androidx.core.view.isVisible
 import androidx.core.view.MenuCompat
-import androidx.core.widget.doAfterTextChanged
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.window.layout.WindowMetricsCalculator
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.checkbox.MaterialCheckBox
-import com.google.android.material.switchmaterial.SwitchMaterial
-import com.google.android.material.textfield.TextInputEditText
 import com.itextpdf.io.image.ImageDataFactory
 import com.itextpdf.kernel.geom.PageSize
 import com.itextpdf.kernel.geom.Rectangle
@@ -83,7 +74,6 @@ import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.WriterProperties
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import hu.reelee81.reepdf.core.EditorTransfer
-import hu.reelee81.reepdf.core.FieldEdit
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.IncomingFileKind
 import hu.reelee81.reepdf.core.IncomingFileKind.isSupportedImageFileName
@@ -93,8 +83,6 @@ import hu.reelee81.reepdf.core.MainCropResult
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainFailure
 import hu.reelee81.reepdf.core.MainField
-import hu.reelee81.reepdf.core.MainFieldError
-import hu.reelee81.reepdf.core.MainFields
 import hu.reelee81.reepdf.core.MainListHeight
 import hu.reelee81.reepdf.core.MainOperations
 import hu.reelee81.reepdf.core.MainPages
@@ -115,7 +103,6 @@ import hu.reelee81.reepdf.core.PdfOperationRunner
 import hu.reelee81.reepdf.core.PdfOperationState
 import hu.reelee81.reepdf.core.PrefsXmlFile
 import hu.reelee81.reepdf.core.ProgressMath
-import hu.reelee81.reepdf.core.ScaleMode
 import hu.reelee81.reepdf.core.SettingsProfile
 import hu.reelee81.reepdf.core.SettingsStore
 import hu.reelee81.reepdf.core.SettingsXml
@@ -169,7 +156,10 @@ import hu.reelee81.reepdf.viewer.ViewerEditSettings
 import hu.reelee81.reepdf.viewer.ViewerEditSettingsFormat
 import hu.reelee81.reepdf.viewer.ViewerSignatureFormat
 import hu.reelee81.reepdf.viewer.mainDialogView
+import hu.reelee81.reepdf.viewer.MainPanelActions
+import hu.reelee81.reepdf.viewer.MainPanelPlaces
 import hu.reelee81.reepdf.viewer.showMainList
+import hu.reelee81.reepdf.viewer.showMainPanels
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -181,6 +171,7 @@ import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -207,7 +198,6 @@ class MainActivity : AppCompatActivity() {
         private const val PENDING_INTENT_RETRY_MS = 500L
         private const val STATE_ORIENTATION_PREVIOUS = "state_orientation_previous"
         private const val STATE_ORIENTATION_FIXED = "state_orientation_fixed"
-        private val NUMBER_FIELDS = listOf(MainField.ROWS, MainField.COLUMNS, MainField.MARGIN, MainField.X, MainField.Y)
 
         private val pendingIncomingFiles = HashSet<String>()
         private var incomingSequence = 0L
@@ -236,30 +226,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var signaturePlacerLauncher: ActivityResultLauncher<Intent>
     private lateinit var pageCropperLauncher: ActivityResultLauncher<Intent>
     private var pageCropperOpen = false
-    private lateinit var numberOfRows: TextInputEditText
-    private lateinit var numberOfColumns: TextInputEditText
-    private lateinit var margin: TextInputEditText
-    private lateinit var signaturePosX: TextInputEditText
-    private lateinit var signaturePosY: TextInputEditText
-    private lateinit var emptyPage: MaterialButton
-    private lateinit var printPdf: MaterialButton
-    private lateinit var savePdf: MaterialButton
-    private lateinit var sendPdf: MaterialButton
-    private lateinit var addSignature: MaterialButton
-    private lateinit var landscape: SwitchMaterial
-    private lateinit var drawFrameSwitch: SwitchMaterial
-    private lateinit var scaleSwitch: TriStateSwitch
     private lateinit var saveDocumentLauncher: ActivityResultLauncher<Intent>
-    private lateinit var passwordOutCb: MaterialCheckBox
 
-    private lateinit var fileNameField: TextInputEditText
-    private var restoreImeAfterBackground = false
-    private var restoreImeAfterBackgroundEditTextId = View.NO_ID
-    private var restoreImeAfterBackgroundWasActive = false
+    private var restoreKeyboardField: MainField? = null
     private var suppressRootScrollLayoutCallback: Boolean = false
     private var lastRootW: Int = -1
     private var lastRootH: Int = -1
-    private var bottomPanelView: View? = null
+    internal val panelPlaces = MainPanelPlaces()
     private val labelTooltip = LabelTooltip { if (::binding.isInitialized) binding.topPanel else null }
 
     private val touches = MainTouchFilter({ screen.list.dragging }, { screen.fingerUp() }, ::dispatchOwnerTouch)
@@ -328,23 +301,13 @@ class MainActivity : AppCompatActivity() {
         override val hasWorkFile: Boolean
             get() = hasNupTemp()
 
-        override fun show(texts: List<MainField>) = showFields(texts)
-
-        override fun showSwitches() = showFieldSwitches()
-
-        override fun refresh(field: MainField) {
-            if (field == MainField.NAME) showFieldError(fileNameField, screen.fields.error(field)) else showFieldChecks()
-        }
-
         override fun clearFocus(fields: List<MainField>) {
-            for (field in fields) fieldView(field).clearFocus()
+            if (panelPlaces.focused !in fields) return
+            hideKeyboard()
+            leavePanelField()
         }
-
-        override fun dropFocus(field: MainField) = closeEditingAndHideKeyboardNoJump(fieldView(field))
 
         override fun chooseFile() = launchSelectPdf()
-
-        override fun showButtons() = updateButtonsState()
 
         override fun tell(message: MainScreenMessage) {
             when (message) {
@@ -478,8 +441,6 @@ class MainActivity : AppCompatActivity() {
             PdfOperations.cleaner.delete({ app.cacheDir }, listOf(SOURCE_TEMP_COPY_NAME, NUP_TEMP_COPY_NAME, PageArraysFile.COPY_NAME))
         }
 
-        override fun refreshChecks() = showFieldChecks()
-
         override fun clearWorkspace() = clearCacheDir()
 
         override fun cleanupAfterSave() {
@@ -596,14 +557,6 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this@MainActivity, getString(R.string.no_email_app), Toast.LENGTH_SHORT).show()
             }
         }
-
-        override fun insertIntoName(text: String) {
-            val editable = fileNameField.text ?: Editable.Factory.getInstance().newEditable("")
-            val start = fileNameField.selectionStart.coerceAtLeast(0).coerceAtMost(editable.length)
-            editable.insert(start, text)
-            fileNameField.text = editable
-            fileNameField.setSelection((start + text.length).coerceAtMost(editable.length))
-        }
     }
 
     private val screenSignatures: MainSignatureShell = object : MainSignatureShell {
@@ -677,6 +630,18 @@ class MainActivity : AppCompatActivity() {
         override fun open(slot: Int) = openNupPdf(screen.list.group(slot))
 
         override fun crop(slot: Int) = openPageCropper(slot)
+    }
+
+    private val panelActions = object : MainPanelActions {
+        override fun print() = printNupPdf()
+
+        override fun save() = saveNupPdf()
+
+        override fun share() = shareNupPdf()
+
+        override fun focused(field: MainField) {
+            binding.rootScroll.post { keepFocusedFieldAbovePanel() }
+        }
     }
 
     private val thumbnailRenderer = AndroidThumbnails({ nupTempFile().absolutePath }, { resources.displayMetrics.density }) { key, image ->
@@ -861,11 +826,8 @@ class MainActivity : AppCompatActivity() {
             binding.rootScroll.post { keepFocusedFieldAbovePanel() }
         }
 
-        binding.rootScroll.viewTreeObserver.addOnGlobalFocusChangeListener { _, focused ->
-            if (focused is EditText) binding.rootScroll.post { keepFocusedFieldAbovePanel() }
-        }
-
         requestListHeightUpdate()
+        watchFreeArea()
 
 
         run {
@@ -882,67 +844,7 @@ class MainActivity : AppCompatActivity() {
 
         signaturesDir = File(File(applicationInfo.dataDir, "files"), "Signatures")
 
-        numberOfRows = findViewById(R.id.number_of_rows)
-        numberOfColumns = findViewById(R.id.number_of_columns)
-        margin = findViewById(R.id.margin)
-        passwordOutCb = findViewById(R.id.password_out)
-        emptyPage = findViewById(R.id.empty_page)
-        val selectPdf: Button = findViewById(R.id.select_pdf)
-        printPdf = findViewById(R.id.print_pdf)
-        savePdf = findViewById(R.id.save_pdf_file)
-        sendPdf = findViewById(R.id.send_pdf)
-        addSignature = findViewById(R.id.add_signature)
-        landscape = findViewById(R.id.landscape)
-        drawFrameSwitch = findViewById(R.id.drawframe)
-
-        bottomPanelView = findViewById(R.id.bottom_panel)
-
-        scaleSwitch = findViewById(R.id.scale)
-        scaleSwitch.lastPosition = ScaleMode.FIT.ordinal
-
-        signaturePosX = findViewById(R.id.signature_position_x)
-        signaturePosY = findViewById(R.id.signature_position_y)
-        fileNameField = findViewById(R.id.file_name)
-
-        val savedByScreen = listOf(
-            numberOfRows, numberOfColumns, margin, signaturePosX, signaturePosY, fileNameField,
-            landscape, drawFrameSwitch, scaleSwitch, passwordOutCb
-        )
-        for (view in savedByScreen) view.isSaveEnabled = false
-
-        labelTooltip.attach(
-            listOf(
-                R.id.save_reeprofile1_pages, R.id.add_signature, R.id.load_reeprofile1_pages,
-                R.id.save_reeprofile2_pages, R.id.load_reeprofile2_pages,
-                R.id.row_simple_text, R.id.landscape, R.id.column_simple_text,
-                R.id.scale, R.id.drawframe, R.id.border_simple_text,
-                R.id.empty_page, R.id.select_pdf,
-                R.id.password_out_text, R.id.print_pdf, R.id.save_pdf_file, R.id.send_pdf,
-                R.id.add_time
-            ).map { findViewById(it) }
-        )
-
-        val addTimeBtn: ImageButton = findViewById(R.id.add_time)
-
-        setupNumberField(numberOfRows, MainField.ROWS)
-        setupNumberField(numberOfColumns, MainField.COLUMNS)
-        setupNumberField(margin, MainField.MARGIN)
-        setupNumberField(signaturePosX, MainField.X)
-        setupNumberField(signaturePosY, MainField.Y)
-        setupField(fileNameField, MainField.NAME)
-
-        landscape.setOnCheckedChangeListener { _, checked -> screen.fields.onLandscape(checked) }
-        drawFrameSwitch.setOnCheckedChangeListener { _, checked -> screen.fields.onFrame(checked) }
-        scaleSwitch.onPositionChanged = { screen.fields.onScale(ScaleMode.at(it)) }
-        passwordOutCb.setOnCheckedChangeListener { _, checked -> screen.fields.onPassword(checked) }
-
-
         localizeDefaultFileNameTemplatesInPrefs()
-        setupEnterClosesEditTextAndHidesKeyboard(numberOfRows)
-        setupEnterClosesEditTextAndHidesKeyboard(numberOfColumns)
-        setupEnterClosesEditTextAndHidesKeyboard(margin)
-        setupEnterClosesEditTextAndHidesKeyboard(signaturePosX)
-        setupEnterClosesEditTextAndHidesKeyboard(signaturePosY)
         screen.fields.loadCurrent()
 
         timeStamp = System.currentTimeMillis().toString()
@@ -1004,24 +906,12 @@ class MainActivity : AppCompatActivity() {
         }
         listCard.post { screen.thumbnails.requestFirst() }
 
-        emptyPage.setOnClickListener { screen.operations.emptyPage() }
-        selectPdf.setOnClickListener { screen.fields.chooseFile() }
-        printPdf.setOnClickListener { printNupPdf() }
-        savePdf.setOnClickListener { saveNupPdf() }
-        sendPdf.setOnClickListener { shareNupPdf() }
-        addSignature.setOnClickListener { screen.signatures.open() }
-
-        addTimeBtn.setOnClickListener { screen.dialogs.openTimestamp() }
-
-        val saveReeProfile1Pages: Button = findViewById(R.id.save_reeprofile1_pages)
-        val saveReeProfile2Pages: Button = findViewById(R.id.save_reeprofile2_pages)
-        saveReeProfile1Pages.setOnClickListener { screen.fields.saveProfile(SettingsProfile.ONE) }
-        saveReeProfile2Pages.setOnClickListener { screen.fields.saveProfile(SettingsProfile.TWO) }
-
-        val reeProfile1Pages: Button = findViewById(R.id.load_reeprofile1_pages)
-        val reeProfile2Pages: Button = findViewById(R.id.load_reeprofile2_pages)
-        reeProfile1Pages.setOnClickListener { screen.fields.loadProfile(SettingsProfile.ONE) }
-        reeProfile2Pages.setOnClickListener { screen.fields.loadProfile(SettingsProfile.TWO) }
+        showMainPanels(
+            binding.topControls, binding.bottomControls, screen, panelPlaces, panelActions, R.font.roboto_regular, R.font.roboto_medium,
+            R.dimen.dp_9999_main_gap, inflatedConfiguration
+        ) { view, text, area ->
+            labelTooltip.show(view, text, Rect(area.left, area.top, area.right, area.bottom))
+        }
 
         val intent = intent
         val launchedFromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
@@ -1034,8 +924,6 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null) removeObsoleteSettings()
         savedInstanceState?.let(::adoptOrientationLock)
         screen.startup.restore(savedInstanceState?.mainScreen())
-
-        updateButtonsState()
 
         if (savedInstanceState == null) {
             requestNotificationPermissionIfNeeded()
@@ -1167,24 +1055,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun reapplyMainButtonGapsFromResources() {
-        val gapPx = resources.getDimensionPixelSize(R.dimen.dp_9999_main_gap)
-
-        listOf(binding.addSignature, binding.xyPair, binding.addRowMiddle, binding.savePdfFile)
-            .forEach { updateHorizontalMargins(it, gapPx) }
-    }
-
-    private fun updateHorizontalMargins(view: View, marginPx: Int) {
-        val lp = view.layoutParams as? LayoutParams
-            ?: return
-
-        if (lp.leftMargin != marginPx || lp.rightMargin != marginPx) {
-            lp.leftMargin = marginPx
-            lp.rightMargin = marginPx
-            view.layoutParams = lp
-        }
-    }
-
     override fun onConfigurationChanged(newConfig: Configuration) {
         labelTooltip.dismiss()
         val prevConfig = lastConfigSnapshotForDiff?.let { Configuration(it) } ?: Configuration(newConfig)
@@ -1193,8 +1063,6 @@ class MainActivity : AppCompatActivity() {
         super.onConfigurationChanged(newConfig)
 
         reapplyPanelsMaxWidthFromResources()
-
-        reapplyMainButtonGapsFromResources()
 
         requestListHeightUpdate()
 
@@ -1488,49 +1356,12 @@ class MainActivity : AppCompatActivity() {
         return if (looksImageByMime) IncomingShare.UnsupportedImage else IncomingShare.Ignored
     }
 
-    private fun isTouchInsideView(ev: MotionEvent, view: View): Boolean {
-        val location = IntArray(2)
-        view.getLocationOnScreen(location)
-        return TouchHit.isInside(ev.rawX, ev.rawY, location[0], location[1], view.width, view.height)
-    }
-
     private fun leaveFocusedField(ev: MotionEvent): Boolean {
-        val view = currentFocus
-        if (view is EditText) {
-            val blockingIds = setOf(
-                R.id.number_of_rows,
-                R.id.number_of_columns,
-                R.id.margin,
-                R.id.signature_position_x,
-                R.id.signature_position_y,
-                R.id.file_name
-            )
-            if (view.id in blockingIds) {
-                if (!isTouchInsideView(ev, view)) {
-                    view.clearFocus()
-
-                    run {
-                        val root = findViewById<View>(android.R.id.content)
-                        if (root != null) {
-                            val prevFocusable = root.isFocusableInTouchMode
-                            root.isFocusableInTouchMode = true
-                            root.requestFocus()
-                            root.post {
-                                try {
-                                    root.isFocusableInTouchMode = prevFocusable
-                                } catch (_: Exception) { }
-                            }
-                        }
-                    }
-
-                    val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
-                    imm.hideSoftInputFromWindow(view.windowToken, 0)
-
-                    return true
-                }
-            }
-        }
-        return false
+        val box = panelPlaces.focused?.let(panelPlaces::fieldOnScreen) ?: return false
+        if (box.contains(Offset(ev.rawX, ev.rawY))) return false
+        hideKeyboard()
+        leavePanelField()
+        return true
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean = touches.dispatch(ev)
@@ -1548,200 +1379,62 @@ class MainActivity : AppCompatActivity() {
             if (left) return true
         }
 
-        var shouldHideKeyboard = false
-        var targetWindowToken: IBinder? = null
-
-        var focusedBefore: View? = null
-
-        if (ev.action == MotionEvent.ACTION_UP) {
-            currentFocus?.let { focusedView ->
-                if (focusedView is EditText) {
-                    if (!isTouchInsideView(ev, focusedView)) {
-                        shouldHideKeyboard = true
-                        targetWindowToken = focusedView.windowToken
-                        focusedBefore = focusedView
-                    }
-                }
-            }
+        val leaving = if (ev.action == MotionEvent.ACTION_UP) {
+            panelPlaces.focused?.takeIf { field -> panelPlaces.fieldOnScreen(field)?.contains(Offset(ev.rawX, ev.rawY)) == false }
+        } else {
+            null
         }
 
         val handled = super.dispatchTouchEvent(ev)
 
-        if (shouldHideKeyboard) {
+        leaving?.let { field ->
             window?.decorView?.post {
-                try {
-                    focusedBefore?.let { fv ->
-                        if (fv.isFocused) {
-                            fv.clearFocus()
-                        }
-                    }
-
-                    run {
-                        val root = findViewById<View>(android.R.id.content)
-                        if (root != null) {
-                            val prevFocusable = root.isFocusableInTouchMode
-                            root.isFocusableInTouchMode = true
-                            root.requestFocus()
-                            root.post {
-                                try {
-                                    root.isFocusableInTouchMode = prevFocusable
-                                } catch (_: Exception) { }
-                            }
-                        }
-                    }
-
-                    val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
-                    val token = targetWindowToken ?: window?.decorView?.windowToken
-                    if (token != null) {
-                        imm.hideSoftInputFromWindow(token, 0)
-                    }
-                } catch (_: Exception) { }
+                hideKeyboard()
+                if (panelPlaces.focused == field) leavePanelField()
             }
         }
 
         return handled
     }
 
-    private fun closeEditingAndHideKeyboardNoJump(et: EditText) {
-        try {
-            if (et.isFocused) {
-                et.clearFocus()
-            }
-
-            run {
-                val root = findViewById<View>(android.R.id.content)
-                if (root != null) {
-                    val prevFocusable = root.isFocusableInTouchMode
-                    root.isFocusableInTouchMode = true
-                    root.requestFocus()
-                    root.post {
-                        try {
-                            root.isFocusableInTouchMode = prevFocusable
-                        } catch (_: Exception) { }
-                    }
-                }
-            }
-
-            window?.decorView?.post {
-                try {
-                    val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
-                    val token = et.windowToken ?: window?.decorView?.windowToken
-                    if (token != null) {
-                        imm.hideSoftInputFromWindow(token, 0)
-                    }
-                } catch (_: Exception) { }
-            }
-        } catch (_: Exception) { }
+    private fun leavePanelField() {
+        val root = findViewById<View>(android.R.id.content) ?: return
+        val focusable = root.isFocusableInTouchMode
+        root.isFocusableInTouchMode = true
+        root.requestFocus()
+        root.post { root.isFocusableInTouchMode = focusable }
     }
 
-    private fun setupEnterClosesEditTextAndHidesKeyboard(et: EditText) {
-        et.setOnEditorActionListener { _, actionId, event ->
-            val isEnter = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
-
-            if (actionId == EditorInfo.IME_ACTION_DONE ||
-                actionId == EditorInfo.IME_ACTION_NEXT ||
-                isEnter
-            ) {
-                closeEditingAndHideKeyboardNoJump(et)
-                true
-            } else {
-                false
-            }
-        }
-    }
-
-    private fun clearAnyEditTextFocusAfterRecreate() {
-        try {
-            var token: IBinder? = null
-
-            val focused = currentFocus
-            if (focused is EditText) {
-                token = focused.windowToken
-                if (focused.isFocused) {
-                    focused.clearFocus()
-                }
-            }
-
-            run {
-                val root = findViewById<View>(android.R.id.content)
-                if (root != null) {
-                    val prevFocusable = root.isFocusableInTouchMode
-                    root.isFocusableInTouchMode = true
-                    root.requestFocus()
-                    root.post {
-                        try {
-                            root.isFocusableInTouchMode = prevFocusable
-                        } catch (_: Exception) { }
-                    }
-                }
-            }
-
-            val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
-            val t = token ?: window?.decorView?.windowToken
-            if (t != null) {
-                imm.hideSoftInputFromWindow(t, 0)
-            }
-        } catch (_: Exception) { }
+    private fun hideKeyboard() {
+        val token = window?.decorView?.windowToken ?: return
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(token, 0)
     }
 
     override fun onRestoreInstanceState(savedInstanceState: Bundle) {
         super.onRestoreInstanceState(savedInstanceState)
 
         window?.decorView?.post {
-            try {
-                clearAnyEditTextFocusAfterRecreate()
-            } catch (_: Exception) { }
+            hideKeyboard()
+            leavePanelField()
         }
     }
 
-    private fun setupNumberField(et: EditText, field: MainField) {
-        et.filters = arrayOf(InputFilter { source, start, end, dest, dStart, dEnd ->
-            when (val edit = MainFields.typed(field, dest, dStart, dEnd, source.subSequence(start, end))) {
-                FieldEdit.Kept -> null
-                is FieldEdit.Cut -> source.subSequence(start, start + edit.length)
-                FieldEdit.Refused -> dest.subSequence(dStart, dEnd)
-            }
-        })
-        et.doAfterTextChanged { text ->
-            val zeros = text?.let { MainFields.leadingZeros(field, it) } ?: 0
-            if (zeros > 0) text?.delete(0, zeros)
+    private fun watchFreeArea() {
+        val decor = window.decorView
+        ViewCompat.setOnApplyWindowInsetsListener(decor) { view, insets ->
+            val applied = ViewCompat.onApplyWindowInsets(view, insets)
+            showFreeArea(insets)
+            applied
         }
-        setupField(et, field)
+        decor.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ -> showFreeArea(ViewCompat.getRootWindowInsets(view)) }
     }
 
-    private fun setupField(et: EditText, field: MainField) {
-        et.doAfterTextChanged { screen.fields.onText(field, it?.toString().orEmpty()) }
-        et.setOnFocusChangeListener { _, hasFocus -> screen.fields.onFocus(field, hasFocus, et.isPressed) }
-    }
-
-    private fun fieldView(field: MainField): EditText = when (field) {
-        MainField.ROWS -> numberOfRows
-        MainField.COLUMNS -> numberOfColumns
-        MainField.MARGIN -> margin
-        MainField.X -> signaturePosX
-        MainField.Y -> signaturePosY
-        MainField.NAME -> fileNameField
-    }
-
-    private fun showFields(texts: List<MainField>) {
-        val fields = screen.fields
-        for (field in texts) fieldView(field).setText(fields.text(field))
-        showFieldChecks()
-    }
-
-    private fun showFieldSwitches() {
-        val fields = screen.fields
-        landscape.isChecked = fields.landscape
-        drawFrameSwitch.isChecked = fields.frame
-        scaleSwitch.position = fields.scale.ordinal
-        passwordOutCb.isChecked = fields.password
-    }
-
-    private fun showFieldChecks() {
-        val fields = screen.fields
-        for (field in NUMBER_FIELDS) showFieldError(fieldView(field), fields.error(field))
-        fileNameField.hint = fields.hint
-        updateButtonsState()
+    private fun showFreeArea(insets: WindowInsetsCompat?) {
+        val decor = window?.decorView ?: return
+        insets ?: return
+        val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+        val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
+        panelPlaces.free = IntRect(bars.left, bars.top, decor.width - bars.right, decor.height - maxOf(bars.bottom, keyboard.bottom))
     }
 
     private fun fileNameTemplates(): FileNameTemplates =
@@ -1828,30 +1521,8 @@ class MainActivity : AppCompatActivity() {
             currentFixedOrientation()?.let { orientationLockFixed = it }
         }
 
-        try {
-            if (!isChangingConfigurations) {
-                val v = currentFocus
-                if (v is EditText && v.isFocused) {
-                    restoreImeAfterBackground = true
-                    restoreImeAfterBackgroundEditTextId = v.id
-
-                    restoreImeAfterBackgroundWasActive = try {
-                        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
-                        imm.isActive(v)
-                    } catch (_: Exception) {
-                        true
-                    }
-                } else {
-                    restoreImeAfterBackground = false
-                    restoreImeAfterBackgroundEditTextId = View.NO_ID
-                    restoreImeAfterBackgroundWasActive = false
-                }
-            } else {
-                restoreImeAfterBackground = false
-                restoreImeAfterBackgroundEditTextId = View.NO_ID
-                restoreImeAfterBackgroundWasActive = false
-            }
-        } catch (_: Exception) { }
+        val keyboard = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+        restoreKeyboardField = panelPlaces.focused?.takeIf { !isChangingConfigurations && currentFocus?.let(keyboard::isActive) == true }
 
         screen.paused()
 
@@ -1873,23 +1544,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (hasFocus) {
-            try {
-                if (restoreImeAfterBackground && restoreImeAfterBackgroundWasActive) {
-                    val v = findViewById<View>(restoreImeAfterBackgroundEditTextId)
-                    if (v is EditText && v.isFocused) {
-                        window?.decorView?.post {
-                            try {
-                                val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
-                                imm.showSoftInput(v, 0)
-                            } catch (_: Exception) { }
-                        }
-                    }
-                }
-            } catch (_: Exception) { }
-
-            restoreImeAfterBackground = false
-            restoreImeAfterBackgroundEditTextId = View.NO_ID
-            restoreImeAfterBackgroundWasActive = false
+            restoreKeyboardField?.takeIf { it == panelPlaces.focused }?.let { field ->
+                window?.decorView?.post { panelPlaces.showKeyboard(field) }
+            }
+            restoreKeyboardField = null
 
             if (pendingListHeightUpdate) {
                 pendingListHeightUpdate = false
@@ -1940,35 +1598,6 @@ class MainActivity : AppCompatActivity() {
             val changes = MainSettings.localizedTemplates(settings, languages, current)
             if (changes.isNotEmpty()) settings.write(changes)
         }
-    }
-
-    private fun showFieldError(et: EditText, error: MainFieldError?) {
-        et.error = error?.let {
-            SpannableString(getString(errorText(it))).apply {
-                setSpan(AbsoluteSizeSpan(resources.getDimensionPixelSize(R.dimen.dp_14)), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-        }
-    }
-
-    private fun errorText(error: MainFieldError): Int = when (error) {
-        MainFieldError.RANGE_1_100 -> R.string.enter_value_1_100
-        MainFieldError.RANGE_0_100 -> R.string.enter_value_0_100
-        MainFieldError.RANGE_0_209 -> R.string.enter_value_0_209
-        MainFieldError.RANGE_0_296 -> R.string.enter_value_0_296
-        MainFieldError.NO_FILE_NAME -> R.string.file_name_optional
-    }
-
-    private fun updateButtonsState() {
-        val buttons = screen.list.buttons
-        val hasPages = buttons.hasPages
-
-        emptyPage.isEnabled = hasPages
-
-        addSignature.isEnabled = buttons.selectionActions
-
-        printPdf.isEnabled = hasPages
-        savePdf.isEnabled = hasPages
-        sendPdf.isEnabled  = hasPages
     }
 
     private fun hideUpdatePanel() {
@@ -2325,14 +1954,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun keepFocusedFieldAbovePanel() {
         if (!::binding.isInitialized || isFinishing || isDestroyed) return
-        val scroll = binding.rootScroll
-        val field = currentFocus as? EditText ?: return
-        if (generateSequence(field.parent) { it.parent }.none { it === scroll }) return
-        val panel = bottomPanelView?.takeIf { it.isShown && it.height > 0 } ?: return
-        val fieldAt = IntArray(2).also(field::getLocationInWindow)
+        val field = panelPlaces.focused?.takeIf { it != MainField.NAME } ?: return
+        val box = panelPlaces.fieldInWindow(field) ?: return
+        val panel = binding.bottomPanel.takeIf { it.isShown && it.height > 0 } ?: return
         val panelAt = IntArray(2).also(panel::getLocationInWindow)
-        val step = FieldAbovePanel.scrollFor(fieldAt[1], fieldAt[1] + field.height, panelAt[1], panelAt[1] + panel.height)
-        if (step > 0) scroll.smoothScrollBy(0, step)
+        val step = FieldAbovePanel.scrollFor(box.top.roundToInt(), box.bottom.roundToInt(), panelAt[1], panelAt[1] + panel.height)
+        if (step <= 0) return
+        binding.rootScroll.scrollBy(0, step)
+        binding.rootScroll.requestLayout()
     }
 
     private fun applySoftInputModeForPasswordOverlay() {

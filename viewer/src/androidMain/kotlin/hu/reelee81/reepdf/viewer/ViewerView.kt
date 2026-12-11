@@ -142,6 +142,33 @@ fun showMainList(
     }
 }
 
+fun showMainPanels(
+    top: ComposeView,
+    bottom: ComposeView,
+    screen: MainScreenState,
+    places: MainPanelPlaces,
+    actions: MainPanelActions,
+    regularFont: Int,
+    mediumFont: Int,
+    gap: Int,
+    inflated: Configuration,
+    tooltip: (View, String, IntRect) -> Unit
+) {
+    val fontFamily = fontFamily(regularFont, mediumFont)
+    val topTooltip: (String, IntRect) -> Unit = { text, area -> tooltip(top, text, area) }
+    val bottomTooltip: (String, IntRect) -> Unit = { text, area -> tooltip(bottom, text, area) }
+    top.setContent {
+        AsInflated(inflated) {
+            MainTopPanel(screen, places, actions, fontFamily, dimensionResource(gap), topTooltip)
+        }
+    }
+    bottom.setContent {
+        AsInflated(inflated) {
+            MainBottomPanel(screen, places, actions, fontFamily, dimensionResource(gap), bottomTooltip)
+        }
+    }
+}
+
 @Composable
 private fun AsInflated(inflated: Configuration, content: @Composable () -> Unit) {
     val live = LocalConfiguration.current

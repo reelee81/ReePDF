@@ -10,7 +10,6 @@ internal class MainListLoader(
     private val scope: CoroutineScope,
     private val screen: MainScreenState,
     private val work: MainOperationShell,
-    private val shell: MainScreenShell,
     private val listShell: MainListShell,
     private val backup: MainOperationBackup,
     private val ending: () -> Boolean
@@ -88,13 +87,11 @@ internal class MainListLoader(
             }
             if (cells.groups == 0) {
                 list.reached(heading)
-                shell.showButtons()
                 release()
                 return
             }
             listShell.inserted(cells.groups)
             listShell.later(::show)
-            shell.showButtons()
         }
 
         fun stop() {
@@ -109,7 +106,6 @@ internal class MainListLoader(
             heading.selected?.let { selected ->
                 val restored = list.restoreSelection(selected)
                 if (restored.isNotEmpty()) listShell.changed(restored.min()..restored.max())
-                shell.showButtons()
             }
             list.reached(heading)
             if (screen.isStopped) {

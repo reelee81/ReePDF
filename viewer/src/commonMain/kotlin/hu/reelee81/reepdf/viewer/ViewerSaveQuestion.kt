@@ -27,7 +27,7 @@ internal fun ViewerSaveQuestion(
     modifier: Modifier = Modifier,
     secondButton: StringResource = Res.string.viewer_save
 ) {
-    ViewerDialog(colors, viewerColors, overlayColor, mainPanelWidth, onOutside = onDismiss, modifier = modifier) {
+    ViewerDialog(viewerColors, overlayColor, mainPanelWidth, onOutside = onDismiss, modifier = modifier) {
         ViewerDialogText(text, TEXT_SIZE, colors.normalTextColor.default, fontFamily, TEXT_PADDING)
         ViewerDialogButtons(
             listOf(

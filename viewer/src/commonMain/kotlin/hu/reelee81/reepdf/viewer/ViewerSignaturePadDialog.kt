@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -65,43 +66,47 @@ internal fun ViewerSignaturePadDialog(
             val padWidth = minOf(panelWidth - SIDE_PADDING * 2, byHeight).coerceAtLeast(MIN_PAD_WIDTH)
             val padPixels = with(density) { padWidth.toPx() }
             ViewerDialogPanel(
-                colors = colors,
                 viewerColors = viewerColors,
                 mainPanelWidth = mainPanelWidth,
                 padding = PaddingValues(start = SIDE_PADDING, top = TOP_PADDING, end = SIDE_PADDING),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                scroll = rememberDialogScroll()
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Box(Modifier.fillMaxWidth().height(TITLE_HEIGHT), contentAlignment = Alignment.Center) {
-                    BasicText(
-                        text = title,
-                        style = TextStyle(
-                            color = colors.normalTextColor.default,
-                            fontSize = with(density) { TITLE_SIZE.toSp() },
-                            fontFamily = fontFamily,
-                            textAlign = TextAlign.Center
-                        ),
-                        maxLines = 1
+                Column(
+                    Modifier.weight(1f, fill = false).dialogScroll(rememberDialogScroll(), colors.normalTextColor.default),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(Modifier.fillMaxWidth().height(TITLE_HEIGHT), contentAlignment = Alignment.Center) {
+                        BasicText(
+                            text = title,
+                            style = TextStyle(
+                                color = colors.normalTextColor.default,
+                                fontSize = with(density) { TITLE_SIZE.toSp() },
+                                fontFamily = fontFamily,
+                                textAlign = TextAlign.Center
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                    ViewerWidthSlider(
+                        values = ViewerSignature.WIDTHS,
+                        index = pad.widthIndex,
+                        thickness = { it * padPixels / ViewerSignature.PAD_WIDTH_ON_PAGE },
+                        colors = colors,
+                        viewerColors = viewerColors,
+                        fontFamily = fontFamily,
+                        onChoose = editor::chooseSignatureWidth,
+                        modifier = Modifier.fillMaxWidth()
                     )
+                    SignaturePad(
+                        pad = pad,
+                        drawing = drawing,
+                        description = title,
+                        ink = colors.normalTextColor.default,
+                        viewerColors = viewerColors,
+                        modifier = Modifier.size(padWidth, padWidth * ViewerSignature.HEIGHT)
+                    )
+                    Spacer(Modifier.height(PAD_GAP))
                 }
-                ViewerWidthSlider(
-                    values = ViewerSignature.WIDTHS,
-                    index = pad.widthIndex,
-                    thickness = { it * padPixels / ViewerSignature.PAD_WIDTH_ON_PAGE },
-                    colors = colors,
-                    fontFamily = fontFamily,
-                    onChoose = editor::chooseSignatureWidth,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                SignaturePad(
-                    pad = pad,
-                    drawing = drawing,
-                    description = title,
-                    ink = colors.normalTextColor.default,
-                    viewerColors = viewerColors,
-                    modifier = Modifier.size(padWidth, padWidth * ViewerSignature.HEIGHT)
-                )
-                Spacer(Modifier.height(PAD_GAP))
                 ViewerDialogButtons(
                     listOf(
                         ViewerDialogButton(ViewerIcons.popupCancel, stringResource(Res.string.cancel_text), editor.signatures::cancelPad),

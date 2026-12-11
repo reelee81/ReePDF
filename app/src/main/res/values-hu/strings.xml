@@ -1,33 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">ReePDF</string>
-    <string name="save_reeprofile1">Profil 1 mentése</string>
-    <string name="load_reeprofile1">Profil 1 betöltése</string>
-    <string name="save_reeprofile2">Profil 2 mentése</string>
-    <string name="load_reeprofile2">Profil 2 betöltése</string>
-    <string name="select_signature">PNG képaláírás vagy bélyegző</string>
-    <string name="empty_page">Üres oldal hozzáadása</string>
-    <string name="select_file">PDF vagy kép hozzáadása</string>
-    <string name="print">Nyomtatás</string>
-    <string name="save_pdf_file">Mentés</string>
-    <string name="share">Megosztás</string>
-    <string name="row">Sorok száma</string>
-    <string name="column">Oszlopok száma</string>
-    <string name="margin">Margó</string>
-    <string name="file_type_text">.pdf</string>
-    <string name="password_out_text">Jelszavas mentés</string>
-    <string name="row_column_hint_text">1</string>
-    <string name="margin_xy_hint_text">0</string>
     <string name="theme_light">Világos téma</string>
     <string name="theme_dark">Sötét téma</string>
     <string name="theme_phone">Telefon témája</string>
-    <string name="add_timestamp">Időbélyeg hozzáadása</string>
-    <string name="landscape">Fekvő tájolás be/ki kapcsolása</string>
-    <string name="print_page_scale">Tartalom skálázása</string>
-    <string name="print_page_scale_off">Ki</string>
-    <string name="print_page_scale_cell">Oldal a cellához skálázva</string>
-    <string name="print_page_scale_content">Tartalom a cellához skálázva</string>
-    <string name="print_page_border">Keret</string>
     <string name="settings_saved">Beállítások mentve</string>
     <string name="select_a_page">Válassz egy oldalt.</string>
     <string name="share_pdf_file">PDF fájl megosztása</string>
@@ -65,7 +41,6 @@
     <string name="failed_to_delete_signature">Az aláírás törlése sikertelen</string>
     <string name="signature_image_invalid">Az aláírás képe nem található/érvénytelen</string>
     <string name="enter_value_0_100">Adj meg 0 és 100 közötti értéket (mm)</string>
-    <string name="enter_value_1_100">Adj meg 1 és 100 közötti értéket</string>
     <string name="editor_open_error">Hiba történt a szerkesztő megnyitásakor.</string>
     <string name="default_tmpl_reeprofile1" tools:ignore="Typos">Profil_1_[YYYY][MM][DD][hh][mm][ss]</string>
     <string name="default_tmpl_reeprofile2">Profil_2_[YYYY][MM][DD][hh][mm][ss]</string>
@@ -77,9 +52,6 @@
     <string name="temporary_pdf_not_found">Átmeneti PDF nem található</string>
     <string name="pdf_clipboard_label">Tartalom másolva PDF-ből</string>
     <string name="no_source_pages">Nincsenek forrásoldalak</string>
-    <string name="file_name_optional">A fájlnév megadása nem kötelező</string>
-    <string name="enter_value_0_209">Adj meg 0 és 209 közötti értéket (mm)</string>
-    <string name="enter_value_0_296">Adj meg 0 és 296 közötti értéket (mm)</string>
     <string name="unsupported_image">Nem támogatott képformátum</string>
     <string name="large_image">Max. 8411 x 8411 px</string>
     <string name="image_decode_failed">Kép dekódolása sikertelen</string>
@@ -105,7 +77,6 @@
     <string name="allow_notifications">Értesítések engedélyezése</string>
     <string name="allow_notifications_turned_off">Értesítések engedélyezése – kikapcsolva</string>
     <string name="pdf_edits_save_failed">A PDF-módosítások mentése sikertelen: %1$s</string>
-    <string name="pdf_edits_erasing">Szerkesztések törlése</string>
     <string name="about_app">Alkalmazás névjegye</string>
     <string name="no_app_can_open_link">Nincs olyan alkalmazás, ami meg tudja nyitni a linket</string>
     <string name="no_email_app">Nincs e-mail-küldő alkalmazás</string>

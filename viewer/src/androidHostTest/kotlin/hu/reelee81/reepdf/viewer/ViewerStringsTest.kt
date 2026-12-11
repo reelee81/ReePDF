@@ -19,7 +19,8 @@ class ViewerStringsTest {
         for (folder in listOf("values", "values-hu")) {
             val viewer = viewerStrings(folder)
             val app = appStrings(folder)
-            assertEquals(VIEWER_ONLY, VIEWER_ONLY.filter { it in viewer }.toSet())
+            val present = if (folder == "values") VIEWER_ONLY else VIEWER_ONLY - UNTRANSLATED
+            assertEquals(present, VIEWER_ONLY.filter { it in viewer }.toSet())
             assertEquals(emptySet<String>(), VIEWER_ONLY.filter { it in app }.toSet())
         }
     }
@@ -235,8 +236,39 @@ class ViewerStringsTest {
             "add_signature_image",
             "delete_signature_image",
             "sign_text",
-            "ok_text"
+            "ok_text",
+            "add_timestamp",
+            "position_x",
+            "position_y",
+            "save_reeprofile1",
+            "select_signature",
+            "load_reeprofile1",
+            "save_reeprofile2",
+            "load_reeprofile2",
+            "margin_xy_hint_text",
+            "row_column_hint_text",
+            "row",
+            "column",
+            "landscape",
+            "print_page_scale",
+            "print_page_scale_off",
+            "print_page_scale_cell",
+            "print_page_scale_content",
+            "print_page_border",
+            "margin",
+            "empty_page",
+            "select_file",
+            "password_out_text",
+            "file_type_text",
+            "print",
+            "save_pdf_file",
+            "share",
+            "enter_value_1_100",
+            "enter_value_0_209",
+            "enter_value_0_296",
+            "file_name_optional"
         )
+        val UNTRANSLATED = setOf("position_x", "position_y")
         val VIEWER_PLURALS = setOf("import_warning_skipped_pages")
     }
 }

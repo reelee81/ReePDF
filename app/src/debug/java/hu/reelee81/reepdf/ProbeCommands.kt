@@ -2,22 +2,17 @@ package hu.reelee81.reepdf
 
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.SystemClock
 import android.view.View
-import android.view.ViewGroup
 import android.view.WindowManager
-import android.view.inputmethod.EditorInfo
-import android.view.inspector.WindowInspector
-import android.widget.CompoundButton
-import android.widget.EditText
-import android.widget.TextView
-import androidx.appcompat.widget.SwitchCompat
 import androidx.appcompat.widget.Toolbar
 import hu.reelee81.reepdf.core.MainDialog
+import hu.reelee81.reepdf.core.MainField
+import hu.reelee81.reepdf.core.MainFields
 import hu.reelee81.reepdf.core.MainScreenSaved
 import hu.reelee81.reepdf.core.PdfOperationScreen
 import hu.reelee81.reepdf.core.PdfOperationState
+import hu.reelee81.reepdf.viewer.MainPanelTags
 import hu.reelee81.reepdf.viewer.MainScreenWorks
 import hu.reelee81.reepdf.viewer.MainWork
 import hu.reelee81.reepdf.viewer.MainWorkKind
@@ -36,7 +31,7 @@ class ProbeCommands(private val screen: MainActivity) {
             "edit" -> edit(first, intent.getStringExtra(SECOND).orEmpty(), intent.getStringExtra(START), intent.getStringExtra(END), encoded = false)
             "editEnc" -> edit(first, Uri.decode(intent.getStringExtra(SECOND).orEmpty()), intent.getStringExtra(START), intent.getStringExtra(END), encoded = true)
             "fieldInfo" -> fieldInfo(first)
-            "errorBubble" -> errorBubble()
+            "errorBubble" -> ProbePanels(screen).errorBubble()
             "scrollRoot" -> scrollRoot(first)
             "thumbBox" -> thumbBox(first)
             "done" -> done(first)
@@ -73,15 +68,17 @@ class ProbeCommands(private val screen: MainActivity) {
         val chooserRows = ProbeDialogs(screen).chooserRows()
         val windows = screen.screen.operations
         val busy = windows.progressShown || PdfOperationScreen.isPending(PdfOperations.runner(screen).state.value)
-        val focus = ProbeDialogs(screen).focus() ?: screen.currentFocus?.id?.takeIf { it != View.NO_ID }?.let(screen.resources::getResourceEntryName)
-        val cursor = (screen.currentFocus as? EditText)?.selectionStart ?: -1
-        val errors = FIELDS.map { (name, id) -> "${name}Err=${clean(screen.findViewById<EditText>(id).error)}" }
+        val panels = ProbePanels(screen)
+        val focus = ProbeDialogs(screen).focus() ?: panels.focused()?.let(MainPanelTags::field) ?:
+            screen.currentFocus?.id?.takeIf { it != View.NO_ID }?.let(screen.resources::getResourceEntryName)
+        val cursor = panels.cursor()
+        val errors = ProbePanels.FIELDS.map { (name, field) -> "${name}Err=${clean(panels.error(field))}" }
         val listButtons = brain.buttons
-        val buttons = BUTTONS.map { (name, id) ->
+        val buttons = BUTTONS.map { (name, tag) ->
             val flags = when (name) {
                 in LIST_PAGE_BUTTONS -> flag(listButtons.hasPages) + flag(false)
                 in LIST_SELECTION_BUTTONS -> flag(listButtons.selectionActions) + flag(listButtons.hasSelection)
-                else -> button(id)
+                else -> flag(panels.enabled(tag)) + flag(false)
             }
             "$name=$flags"
         }
@@ -122,17 +119,17 @@ class ProbeCommands(private val screen: MainActivity) {
             "busy=${flag(busy)}",
             "chooser=${flag(chooser)}",
             "chooserRows=$chooserRows",
-            "rows=${text(R.id.number_of_rows)}",
-            "columns=${text(R.id.number_of_columns)}",
-            "margin=${text(R.id.margin)}",
-            "x=${text(R.id.signature_position_x)}",
-            "y=${text(R.id.signature_position_y)}",
-            "name=${text(R.id.file_name)}",
-            "nameHint=${clean(screen.findViewById<EditText>(R.id.file_name).hint)}",
-            "landscape=${checked(R.id.landscape)}",
-            "frame=${checked(R.id.drawframe)}",
-            "password=${checked(R.id.password_out)}",
-            "scale=${screen.findViewById<TriStateSwitch>(R.id.scale).position}",
+            "rows=${clean(panels.text(MainField.ROWS))}",
+            "columns=${clean(panels.text(MainField.COLUMNS))}",
+            "margin=${clean(panels.text(MainField.MARGIN))}",
+            "x=${clean(panels.text(MainField.X))}",
+            "y=${clean(panels.text(MainField.Y))}",
+            "name=${clean(panels.text(MainField.NAME))}",
+            "nameHint=${clean(screen.screen.fields.hint)}",
+            "landscape=${flag(panels.checked(MainPanelTags.LANDSCAPE))}",
+            "frame=${flag(panels.checked(MainPanelTags.FRAME))}",
+            "password=${flag(panels.checked(MainPanelTags.PASSWORD))}",
+            "scale=${screen.screen.fields.scale.ordinal}",
             "focus=${focus ?: "none"}",
             "cursor=$cursor",
             "hold=${flag(ProbeHold.held)}",
@@ -216,7 +213,8 @@ class ProbeCommands(private val screen: MainActivity) {
         if (name.isNullOrEmpty()) return "error=name"
         ProbeViews.named(screen.window.decorView, name)?.let { return ProbeViews.describe(it) }
         val probe = ProbeList(screen)
-        return probe.named(name)?.let(probe::describe) ?: "error=missing"
+        val hit = probe.named(name) ?: return "error=missing"
+        return probe.describe(hit)
     }
 
     private fun menuClose(): String {
@@ -224,11 +222,6 @@ class ProbeCommands(private val screen: MainActivity) {
         val shown = toolbar.isOverflowMenuShowing
         toolbar.hideOverflowMenu()
         return "ok=1|was=${flag(shown)}"
-    }
-
-    private fun button(id: Int): String {
-        val view = screen.findViewById<View>(id)
-        return flag(view.isEnabled) + flag(view.isActivated)
     }
 
     private fun iconInfo(target: String?): String {
@@ -241,93 +234,57 @@ class ProbeCommands(private val screen: MainActivity) {
     }
 
     private fun field(name: String?, value: String): String {
-        val id = FIELDS[name] ?: return "error=field"
-        val edit = screen.findViewById<EditText>(id)
-        if (!edit.isShown || !edit.isEnabled) return "error=disabled"
-        if (!focus(edit)) return "error=focus"
-        edit.setText(value)
-        edit.setSelection(edit.length())
-        edit.onEditorAction(EditorInfo.IME_ACTION_DONE)
-        return "ok=1|text=${clean(edit.text)}"
+        val field = ProbePanels.FIELDS[name] ?: return "error=field"
+        val panels = ProbePanels(screen)
+        if (!panels.usable(field)) return "error=disabled"
+        if (!panels.focus(field)) return "error=focus"
+        panels.setText(field, MainFields.set(field, value))
+        val text = panels.text(field)
+        panels.select(field, text.length, text.length)
+        panels.done(field)
+        return "ok=1|text=${clean(panels.text(field))}"
     }
 
     private fun type(name: String?, value: String): String {
-        val id = FIELDS[name] ?: return "error=field"
-        val edit = screen.findViewById<EditText>(id)
-        if (!edit.isShown || !edit.isEnabled) return "error=disabled"
-        if (!focus(edit)) return "error=focus"
-        edit.setText(value)
-        edit.setSelection(edit.length())
-        return "ok=1|text=${clean(edit.text)}|cursor=${edit.selectionStart}"
+        val field = ProbePanels.FIELDS[name] ?: return "error=field"
+        val panels = ProbePanels(screen)
+        if (!panels.usable(field)) return "error=disabled"
+        if (!panels.focus(field)) return "error=focus"
+        panels.setText(field, MainFields.set(field, value))
+        val text = panels.text(field)
+        panels.select(field, text.length, text.length)
+        return "ok=1|text=${clean(panels.text(field))}|cursor=${screen.screen.fields.selection(field).start}"
     }
 
     private fun edit(name: String?, value: String, start: String?, end: String?, encoded: Boolean): String {
-        val id = FIELDS[name] ?: return "error=field"
-        val edit = screen.findViewById<EditText>(id)
-        if (!edit.isShown || !edit.isEnabled) return "error=disabled"
-        val text = edit.text
+        val field = ProbePanels.FIELDS[name] ?: return "error=field"
+        val panels = ProbePanels(screen)
+        if (!panels.usable(field)) return "error=disabled"
+        val length = panels.text(field).length
         val from = start?.toIntOrNull() ?: return "error=range"
         val to = end?.toIntOrNull() ?: return "error=range"
-        if (from < 0 || to !in from..text.length) return "error=range"
-        if (!focus(edit)) return "error=focus"
-        edit.setSelection(to)
-        text.replace(from, to, value)
-        val reply = "ok=1|text=${clean(edit.text)}|cursor=${edit.selectionStart}"
-        return if (encoded) "$reply|enc=${Uri.encode(edit.text.toString())}|selEnd=${edit.selectionEnd}" else reply
+        if (from < 0 || to !in from..length) return "error=range"
+        if (!panels.focus(field)) return "error=focus"
+        if (value.isEmpty()) {
+            panels.select(field, to, to)
+            while (screen.screen.fields.selection(field).start > from) {
+                val before = panels.text(field)
+                panels.deleteBack()
+                if (panels.text(field) == before) break
+            }
+        } else {
+            panels.select(field, from, to)
+            panels.insert(field, value)
+        }
+        val text = panels.text(field)
+        val selection = screen.screen.fields.selection(field)
+        val reply = "ok=1|text=${clean(text)}|cursor=${selection.start}"
+        return if (encoded) "$reply|enc=${Uri.encode(text)}|selEnd=${selection.end}" else reply
     }
 
     private fun fieldInfo(name: String?): String {
-        val id = FIELDS[name] ?: return "error=field"
-        val edit = screen.findViewById<EditText>(id)
-        return listOf(
-            "ok=1",
-            "text=${clean(edit.text)}",
-            "enc=${Uri.encode(edit.text.toString())}",
-            "hint=${clean(edit.hint)}",
-            "selStart=${edit.selectionStart}",
-            "selEnd=${edit.selectionEnd}",
-            "focused=${flag(edit.isFocused)}",
-            "error=${clean(edit.error)}",
-            "lines=${edit.lineCount}",
-            "textSpan=${textSpan(edit)}",
-            ProbeViews.describe(edit).removePrefix("ok=1|")
-        ).joinToString("|")
-    }
-
-    private fun textSpan(edit: EditText): String {
-        val layout = edit.layout ?: return "-"
-        if (edit.text.isEmpty()) return "-"
-        val at = IntArray(2).also(edit::getLocationOnScreen)
-        val left = at[0] + edit.totalPaddingLeft - edit.scrollX
-        return "${left + layout.getLineLeft(0).toInt()},${left + layout.getLineRight(0).toInt()}"
-    }
-
-    private fun errorBubble(): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "error=api"
-        val edits = FIELDS.mapValues { (_, id) -> screen.findViewById<EditText>(id) }
-        val errors = edits.values.mapNotNull { it.error?.toString() }.toSet()
-        if (errors.isEmpty()) return "ok=1|shown=0"
-        val decor = screen.window.decorView
-        val bubble = WindowInspector.getGlobalWindowViews()
-            .filter { it !== decor }
-            .firstNotNullOfOrNull { shownText(it, errors) } ?: return "ok=1|shown=0"
-        val at = IntArray(2).also(bubble::getLocationOnScreen)
-        val root = bubble.rootView
-        val window = IntArray(2).also(root::getLocationOnScreen)
-        return listOf(
-            "ok=1",
-            "shown=1",
-            "focused=${edits.entries.firstOrNull { it.value.isFocused }?.key ?: "-"}",
-            "text=${clean(bubble.text)}",
-            "box=${at[0]},${at[1]},${at[0] + bubble.width},${at[1] + bubble.height}",
-            "window=${window[0]},${window[1]},${window[0] + root.width},${window[1] + root.height}"
-        ).joinToString("|")
-    }
-
-    private fun shownText(view: View, texts: Set<String>): TextView? = when (view) {
-        is TextView -> view.takeIf { it.isShown && it.text.toString() in texts }
-        is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { shownText(view.getChildAt(it), texts) }
-        else -> null
+        val field = ProbePanels.FIELDS[name] ?: return "error=field"
+        return ProbePanels(screen).info(field)
     }
 
     private fun scrollRoot(value: String?): String {
@@ -338,30 +295,18 @@ class ProbeCommands(private val screen: MainActivity) {
     }
 
     private fun thumbBox(name: String?): String {
-        val id = SWITCHES[name] ?: return "error=switch"
-        val switch = screen.findViewById<SwitchCompat>(id)
-        val thumb = switch.thumbDrawable?.bounds ?: return "error=thumb"
-        val track = switch.trackDrawable?.bounds ?: return "error=track"
-        val at = IntArray(2).also(switch::getLocationOnScreen)
-        return listOf(
-            "ok=1",
-            "thumb=${at[0] + thumb.left},${at[1] + thumb.top},${at[0] + thumb.right},${at[1] + thumb.bottom}",
-            "track=${at[0] + track.left},${at[1] + track.top},${at[0] + track.right},${at[1] + track.bottom}",
-            "checked=${flag(switch.isChecked)}"
-        ).joinToString("|")
-    }
-
-    private fun focus(edit: EditText): Boolean {
-        edit.requestFocus()
-        return edit.isFocused
+        val tag = SWITCHES[name] ?: return "error=switch"
+        val fields = screen.screen.fields
+        val position = if (if (tag == MainPanelTags.LANDSCAPE) fields.landscape else fields.frame) 1 else 0
+        return ProbePanels(screen).thumbBox(tag, position)
     }
 
     private fun done(name: String?): String {
-        val id = FIELDS[name] ?: return "error=field"
-        val edit = screen.findViewById<EditText>(id)
-        if (!edit.isFocused) return "error=focus"
-        edit.onEditorAction(EditorInfo.IME_ACTION_DONE)
-        return "ok=1|text=${clean(edit.text)}"
+        val field = ProbePanels.FIELDS[name] ?: return "error=field"
+        val panels = ProbePanels(screen)
+        if (panels.focused() != field) return "error=focus"
+        panels.done(field)
+        return "ok=1|text=${clean(panels.text(field))}"
     }
 
     private fun workHold(kind: String?, ms: String?): String {
@@ -394,11 +339,8 @@ class ProbeCommands(private val screen: MainActivity) {
     private fun tap(name: String?): String {
         ProbeDialogs(screen).tap(name)?.let { return it }
         LIST_TAPS[name]?.let { tag -> return ProbeList(screen).let { it.click(it.named(tag)) } }
-        val id = TAPS[name] ?: return "error=tap"
-        val view = screen.findViewById<View>(id) ?: return "error=missing"
-        if (!view.isShown || !view.isEnabled) return "error=disabled"
-        view.performClick()
-        return "ok=1"
+        val tag = TAPS[name] ?: return "error=tap"
+        return ProbePanels(screen).click(tag)
     }
 
     private fun file(path: String?, action: (Uri) -> Unit): String {
@@ -406,10 +348,6 @@ class ProbeCommands(private val screen: MainActivity) {
         action(Uri.fromFile(File(path)))
         return "ok=1"
     }
-
-    private fun text(id: Int): String = clean(screen.findViewById<EditText>(id).text)
-
-    private fun checked(id: Int): String = flag(screen.findViewById<CompoundButton>(id).isChecked)
 
     private fun flag(value: Boolean): String = if (value) "1" else "0"
 
@@ -427,35 +365,26 @@ class ProbeCommands(private val screen: MainActivity) {
         var heldWork: WeakReference<MainWork>? = null
         var heldAt = 0L
 
-        val FIELDS = mapOf(
-            "rows" to R.id.number_of_rows,
-            "columns" to R.id.number_of_columns,
-            "margin" to R.id.margin,
-            "x" to R.id.signature_position_x,
-            "y" to R.id.signature_position_y,
-            "name" to R.id.file_name
-        )
-
         val SWITCHES = mapOf(
-            "landscape" to R.id.landscape,
-            "frame" to R.id.drawframe
+            "landscape" to MainPanelTags.LANDSCAPE,
+            "frame" to MainPanelTags.FRAME
         )
 
         val TAPS = mapOf(
-            "landscape" to R.id.landscape,
-            "frame" to R.id.drawframe,
-            "scale" to R.id.scale,
-            "password" to R.id.password_out,
-            "saveOne" to R.id.save_reeprofile1_pages,
-            "saveTwo" to R.id.save_reeprofile2_pages,
-            "loadOne" to R.id.load_reeprofile1_pages,
-            "loadTwo" to R.id.load_reeprofile2_pages,
-            "signature" to R.id.add_signature,
-            "emptyPage" to R.id.empty_page,
-            "print" to R.id.print_pdf,
-            "save" to R.id.save_pdf_file,
-            "send" to R.id.send_pdf,
-            "time" to R.id.add_time
+            "landscape" to MainPanelTags.LANDSCAPE,
+            "frame" to MainPanelTags.FRAME,
+            "scale" to MainPanelTags.SCALE,
+            "password" to MainPanelTags.PASSWORD,
+            "saveOne" to MainPanelTags.SAVE_ONE,
+            "saveTwo" to MainPanelTags.SAVE_TWO,
+            "loadOne" to MainPanelTags.LOAD_ONE,
+            "loadTwo" to MainPanelTags.LOAD_TWO,
+            "signature" to MainPanelTags.SIGNATURE,
+            "emptyPage" to MainPanelTags.EMPTY_PAGE,
+            "print" to MainPanelTags.PRINT,
+            "save" to MainPanelTags.SAVE,
+            "send" to MainPanelTags.SHARE,
+            "time" to MainPanelTags.TIMESTAMP
         )
 
         val LIST_TAPS = mapOf(
@@ -468,17 +397,17 @@ class ProbeCommands(private val screen: MainActivity) {
         )
 
         val BUTTONS = listOf(
-            "bStart" to View.NO_ID,
-            "bBottom" to View.NO_ID,
-            "bEmpty" to R.id.empty_page,
-            "bSign" to R.id.add_signature,
-            "bPrint" to R.id.print_pdf,
-            "bSave" to R.id.save_pdf_file,
-            "bSend" to R.id.send_pdf,
-            "bSelectAll" to View.NO_ID,
-            "bDelete" to View.NO_ID,
-            "bRotate" to View.NO_ID,
-            "bPosition" to View.NO_ID
+            "bStart" to "",
+            "bBottom" to "",
+            "bEmpty" to MainPanelTags.EMPTY_PAGE,
+            "bSign" to MainPanelTags.SIGNATURE,
+            "bPrint" to MainPanelTags.PRINT,
+            "bSave" to MainPanelTags.SAVE,
+            "bSend" to MainPanelTags.SHARE,
+            "bSelectAll" to "",
+            "bDelete" to "",
+            "bRotate" to "",
+            "bPosition" to ""
         )
 
         val LIST_PAGE_BUTTONS = setOf("bStart", "bBottom", "bSelectAll")

@@ -415,17 +415,7 @@ class MainScreenWorksTest {
         override val templates = TEMPLATES
         override val hasWorkFile = true
 
-        override fun show(texts: List<MainField>) = Unit
-
-        override fun showSwitches() = Unit
-
-        override fun refresh(field: MainField) = Unit
-
         override fun clearFocus(fields: List<MainField>) = Unit
-
-        override fun dropFocus(field: MainField) {
-            calls += "dropFocus $field"
-        }
 
         override fun chooseFile() {
             calls += "chooseFile"
@@ -434,8 +424,6 @@ class MainScreenWorksTest {
         override fun tell(message: MainScreenMessage) {
             calls += "tell $message"
         }
-
-        override fun showButtons() = Unit
     }
 
     private class FakeStore : SettingsStore {

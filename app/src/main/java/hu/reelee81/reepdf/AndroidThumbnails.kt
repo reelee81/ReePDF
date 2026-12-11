@@ -10,10 +10,12 @@ import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.Density
 import hu.reelee81.reepdf.pdf.MuPdfViewerEngine
 import hu.reelee81.reepdf.pdf.PdfThumbnailScheduler
 import hu.reelee81.reepdf.pdf.PdfViewerDocument
 import hu.reelee81.reepdf.viewer.MainThumbnailRenderer
+import hu.reelee81.reepdf.viewer.mainThumbnailBox
 
 class AndroidThumbnails(
     path: () -> String,
@@ -43,10 +45,8 @@ class AndroidThumbnails(
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun request(key: String, page: Int) {
-        val density = density()
-        val boxW = (112f * density).toInt().coerceAtLeast(1)
-        val boxH = (158f * density).toInt().coerceAtLeast(1)
-        scheduler.request(key, documentPath, page, boxW, boxH)
+        val box = mainThumbnailBox(Density(density()))
+        scheduler.request(key, documentPath, page, box.width, box.height)
     }
 
     override fun isPending(key: String): Boolean = scheduler.isPending(key)

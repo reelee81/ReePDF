@@ -18,6 +18,10 @@ class ProbeReceiver : BroadcastReceiver() {
             resultData = ProbeTouch.state()
             return
         }
+        if (command == "notifications") {
+            resultData = "ok=1|on=${if (PdfProcessingNotifications.areOn(context)) 1 else 0}"
+            return
+        }
         if (command == "cell") {
             afterNextFrame(goAsync()) { answer(command, intent) }
             return

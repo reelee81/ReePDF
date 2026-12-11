@@ -71,6 +71,13 @@ internal fun ViewerSearchBar(
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val hideKeyboard = rememberKeyboardHide()
+    val closeField = remember(hideKeyboard, focusManager) {
+        {
+            hideKeyboard()
+            focusManager.clearFocus()
+        }
+    }
     val density = LocalDensity.current
     val iconTint = ColorFilter.tint(colors.toolbarNavigationIconColor.default)
     val textStyle = TextStyle(
@@ -87,8 +94,8 @@ internal fun ViewerSearchBar(
         else -> null
     }
     val selectionColors = TextSelectionColors(
-        handleColor = colors.appControlActivatedOtherColor.default,
-        backgroundColor = colors.appControlActivatedBgColor.default
+        handleColor = viewerColors.textCursor,
+        backgroundColor = viewerColors.textSelection
     )
 
     val field = remember { TextFieldState(search.query) }
@@ -99,6 +106,7 @@ internal fun ViewerSearchBar(
         focusRequester.requestFocus()
         keyboard?.show()
     }
+    KeyboardClosesFirst { search.isActive }
     LaunchedEffect(search.query) {
         if (field.text.toString() != search.query) field.setTextAndPlaceCursorAtEnd(search.query)
     }
@@ -124,16 +132,14 @@ internal fun ViewerSearchBar(
                     .fillMaxWidth()
                     .height(BOX_HEIGHT)
                     .background(viewerColors.searchBox, RoundedCornerShape(BOX_RADIUS))
-                    .focusRequester(focusRequester),
+                    .focusRequester(focusRequester)
+                    .fieldKeys(closeField),
                 inputTransformation = typed,
                 textStyle = textStyle,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                onKeyboardAction = {
-                    keyboard?.hide()
-                    focusManager.clearFocus()
-                },
+                onKeyboardAction = { closeField() },
                 lineLimits = TextFieldLineLimits.SingleLine,
-                cursorBrush = SolidColor(colors.appControlActivatedOtherColor.default),
+                cursorBrush = SolidColor(viewerColors.textCursor),
                 decorator = { innerField ->
                     Row(
                         Modifier.fillMaxSize().padding(start = TEXT_START, end = STATUS_END),

@@ -1,35 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">ReePDF</string>
-    <string name="save_reeprofile1">Save profile 1</string>
-    <string name="load_reeprofile1">Load profile 1</string>
-    <string name="save_reeprofile2">Save profile 2</string>
-    <string name="load_reeprofile2">Load profile 2</string>
-    <string name="select_signature">PNG image signature or stamp</string>
-    <string name="empty_page">Add empty page</string>
-    <string name="select_file">Add PDF or image</string>
-    <string name="print">Print</string>
-    <string name="save_pdf_file">Save</string>
-    <string name="share">Share</string>
-    <string name="row">Rows</string>
-    <string name="column">Columns</string>
-    <string name="margin">Margin</string>
-    <string name="file_type_text">.pdf</string>
-    <string name="password_out_text">Password protection</string>
-    <string name="row_column_hint_text">1</string>
-    <string name="margin_xy_hint_text">0</string>
-    <string name="position_x" translatable="false">X</string>
-    <string name="position_y" translatable="false">Y</string>
     <string name="theme_light">Light theme</string>
     <string name="theme_dark">Dark theme</string>
     <string name="theme_phone">Phone theme</string>
-    <string name="add_timestamp">Add a timestamp</string>
-    <string name="landscape">Turn landscape orientation on/off</string>
-    <string name="print_page_scale">Scale content</string>
-    <string name="print_page_scale_off">Off</string>
-    <string name="print_page_scale_cell">Page scaled to the cell</string>
-    <string name="print_page_scale_content">Content scaled to the cell</string>
-    <string name="print_page_border">Border</string>
     <string name="settings_saved">Settings saved</string>
     <string name="select_a_page">Select a page.</string>
     <string name="share_pdf_file">Share PDF file</string>
@@ -68,7 +42,6 @@
     <string name="failed_to_delete_signature">Failed to delete signature</string>
     <string name="signature_image_invalid">Signature image not found/invalid</string>
     <string name="enter_value_0_100">Enter a value between 0 and 100 (mm)</string>
-    <string name="enter_value_1_100">Enter a value between 1 and 100</string>
     <string name="editor_open_error">An error occurred while opening the editor.</string>
     <string name="default_tmpl_reeprofile1" tools:ignore="Typos">Profile_1_[YYYY][MM][DD][hh][mm][ss]</string>
     <string name="default_tmpl_reeprofile2">Profile_2_[YYYY][MM][DD][hh][mm][ss]</string>
@@ -80,9 +53,6 @@
     <string name="temporary_pdf_not_found">Temporary PDF not found</string>
     <string name="pdf_clipboard_label">Content copied from PDF</string>
     <string name="no_source_pages">No source pages</string>
-    <string name="file_name_optional">File name is optional</string>
-    <string name="enter_value_0_209">Enter a value between 0 and 209 (mm)</string>
-    <string name="enter_value_0_296">Enter a value between 0 and 296 (mm)</string>
     <string name="unsupported_image">Not supported image format</string>
     <string name="large_image">Max 8411 x 8411 px</string>
     <string name="image_decode_failed">Image decode failed</string>
@@ -108,7 +78,6 @@
     <string name="allow_notifications">Allow notifications</string>
     <string name="allow_notifications_turned_off">Allow notifications – turned off</string>
     <string name="pdf_edits_save_failed">Saving PDF edits failed: %1$s</string>
-    <string name="pdf_edits_erasing">Removing edits</string>
     <string name="about_app">About the app</string>
     <string name="no_app_can_open_link">No app can open the link</string>
     <string name="no_email_app">No email app found</string>

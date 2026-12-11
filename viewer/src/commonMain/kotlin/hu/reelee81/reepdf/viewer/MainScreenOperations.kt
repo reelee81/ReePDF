@@ -127,7 +127,6 @@ interface MainOperationShell {
     fun unlockIfAsked()
     suspend fun readCells(reload: MainReload, per: Int, layout: NupConfig): MainListCells
     fun dropCancelCopies()
-    fun refreshChecks()
     fun clearWorkspace()
     fun cleanupAfterSave()
     suspend fun readArrays(): MainArraysRead
@@ -333,7 +332,6 @@ class MainScreenOperations internal constructor(
             if (order != null && reorder(order)) list.dragFinished() else list.dragRefused()
         }
         dragSelection = null
-        shell.showButtons()
         work.maybeRecreate()
     }
 
@@ -542,7 +540,6 @@ class MainScreenOperations internal constructor(
                 work.clearWorkspace()
                 hideUpdate()
                 work.unlockOrientation()
-                shell.showButtons()
             }
         }
         if (kind == PdfOperationKind.SAVE_WRITE) work.maybeRecreate()
@@ -574,7 +571,6 @@ class MainScreenOperations internal constructor(
             work.clearWorkspace()
             list.arraysCleared()
             screen.loader.clear()
-            shell.showButtons()
             hideWindows()
             work.unlockOrientation()
             return
@@ -583,7 +579,6 @@ class MainScreenOperations internal constructor(
         list.applied(change.arrays, change.defaultPosition, change.config)
         work.continueProgress(result)
         screen.thumbnails.reset("layoutChange:$kind")
-        if (kind == PdfOperationKind.SIGN) work.refreshChecks()
         if (kind == PdfOperationKind.DELETE_SELECTED) listShell.removed(list.removeSelected())
 
         val warns = kind == PdfOperationKind.IMPORT
@@ -602,7 +597,6 @@ class MainScreenOperations internal constructor(
             finishHandover()
             if (warns) work.showImportWarnings(result)
         }
-        shell.showButtons()
         work.unlockOrientation()
     }
 

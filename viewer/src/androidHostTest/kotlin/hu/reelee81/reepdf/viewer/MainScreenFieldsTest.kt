@@ -1,5 +1,6 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.ui.text.TextRange
 import hu.reelee81.reepdf.core.EditorTransfer
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainField
@@ -19,6 +20,7 @@ import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -57,41 +59,73 @@ class MainScreenFieldsTest {
         assertText(MainField.X, "5")
         assertText(MainField.NAME, TEMPLATES.first)
         assertEquals(3, list.defaultPosition)
-        assertWrites(listOf(MainField.entries.toList()))
+        assertStarted(0)
+    }
+
+    @Test
+    fun aValueSetByTheBrainPutsTheCursorAtTheStartLikeTheOldField() {
+        current(MainSettings.SIGNATURE_PORTRAIT_X, "155")
+        fields.loadCurrent()
+        assertEquals(TextRange(0), fields.state(MainField.X).selection)
+        assertEquals(TextRange(0), fields.state(MainField.NAME).selection)
+    }
+
+    @Test
+    fun aTimestampGoesToTheCursorOfTheNameAndTheCursorFollowsIt() {
+        fields.loadCurrent()
+        val name = fields.state(MainField.NAME)
+        name.edit {
+            replace(0, length, "Sheet_Label")
+            selection = TextRange(6)
+        }
+        fields.insertIntoName("[YYYY]_")
+        assertText(MainField.NAME, "Sheet_[YYYY]_Label")
+        assertEquals(TextRange(13), name.selection)
+        name.edit { selection = TextRange(6, 13) }
+        fields.insertIntoName("[hh]")
+        assertText(MainField.NAME, "Sheet_[hh][YYYY]_Label")
+        assertEquals(TextRange(10), name.selection)
+    }
+
+    @Test
+    fun theKeyboardsDoneAsksTheShellToLeaveOnlyThatField() {
+        startAlive()
+        focus(MainField.MARGIN)
+        fields.done(MainField.MARGIN)
+        assertEquals(listOf(listOf(MainField.MARGIN)), shell.cleared)
+        assertNull(fields.focused)
         assertStarted(0)
     }
 
     @Test
     fun theChecksFollowTheFields() {
         startAlive()
-        shell.refreshed.clear()
         assertHint(TEMPLATES.first)
-        fields.onText(MainField.COLUMNS, "2")
+        fields.enter(MainField.COLUMNS, "2")
         assertHint(TEMPLATES.second)
-        fields.onText(MainField.ROWS, "")
+        fields.enter(MainField.ROWS, "")
         assertError(MainField.ROWS, MainFieldError.RANGE_1_100)
-        fields.onText(MainField.X, "")
+        fields.enter(MainField.X, "")
         assertError(MainField.X, MainFieldError.RANGE_0_209)
-        fields.onText(MainField.NAME, "")
+        fields.onLandscape(true)
+        fields.enter(MainField.X, "")
+        assertError(MainField.X, MainFieldError.RANGE_0_296)
+        fields.enter(MainField.NAME, "")
         assertError(MainField.NAME, MainFieldError.NO_FILE_NAME)
         assertOutput(TEMPLATES.second)
-        assertRefreshed(listOf(MainField.COLUMNS, MainField.ROWS, MainField.X, MainField.NAME))
-        assertWrites(listOf(MainField.entries.toList()))
-        assertStarted(0)
     }
 
     @Test
     fun landscapeSwapsTheSignaturePositionThroughTheCurrentKeys() {
         startAlive()
-        fields.onText(MainField.X, "100")
+        fields.enter(MainField.X, "100")
         fields.onLandscape(true)
         assertText(MainField.X, "235")
         assertText(MainField.Y, "165")
         assertStored(MainSettings.SIGNATURE_PORTRAIT_X, "100")
-        assertWrites(listOf(MainField.entries.toList(), listOf(MainField.X, MainField.Y)))
         assertStarted(1)
         finish()
-        fields.onText(MainField.Y, "50")
+        fields.enter(MainField.Y, "50")
         fields.onLandscape(false)
         assertText(MainField.X, "100")
         assertText(MainField.Y, "245")
@@ -113,53 +147,34 @@ class MainScreenFieldsTest {
         assertStarted(1)
     }
 
-    @Test
-    fun loadsAndTheCancelRestoreWriteTheSwitchesBackEvenUnchangedButAToggleDoesNot() {
-        startAlive()
-        assertSwitchWrites(1)
-        fields.onLandscape(true)
-        fields.onFrame(true)
-        fields.onScale(ScaleMode.SCALE)
-        fields.onPassword(true)
-        assertSwitchWrites(1)
-        finish()
-        assertStarted(2)
-        finish()
-        fields.loadProfile(SettingsProfile.ONE)
-        assertSwitchWrites(2)
-        fields.restore("1", "1", "0", landscape = false, frame = false, scale = ScaleMode.OFF)
-        assertSwitchWrites(3)
-        fields.restore("1", "1", "0", landscape = false, frame = false, scale = ScaleMode.OFF)
-        assertSwitchWrites(4)
-    }
 
     @Test
-    fun aRefusedSwitchIsWrittenBackAndItsEchoChangesNothingWhileAFingerHolds() {
+    fun aRefusedSwitchKeepsTheBrainsStateWhileAFingerHolds() {
         startAlive()
-        assertSwitchWrites(1)
         assertEquals(ScaleMode.OFF, fields.scale)
         state.fingerDown()
         fields.onLandscape(true)
         fields.onFrame(true)
         fields.onScale(ScaleMode.SCALE)
         fields.onPassword(true)
-        assertSwitchWrites(5)
         assertFalse(fields.landscape)
         assertFalse(fields.frame)
         assertEquals(ScaleMode.OFF, fields.scale)
         assertFalse(fields.password)
-        fields.onFocus(MainField.COLUMNS, true)
-        assertEquals(listOf(MainField.COLUMNS), shell.dropped)
+        focus(MainField.COLUMNS)
+        assertEquals(listOf(listOf(MainField.COLUMNS)), shell.cleared)
+        assertNull(fields.focused)
         fields.chooseFile()
         assertEquals(0, shell.chooserOpens)
         state.fingerUp()
         assertStarted(0)
         fields.chooseFile()
         assertEquals(1, shell.chooserOpens)
-        fields.onFocus(MainField.COLUMNS, true)
-        assertEquals(listOf(MainField.COLUMNS), shell.dropped)
+        focus(MainField.COLUMNS)
+        assertEquals(listOf(listOf(MainField.COLUMNS)), shell.cleared)
+        assertEquals(MainField.COLUMNS, fields.focused)
         fields.onLandscape(true)
-        assertSwitchWrites(5)
+        assertTrue(fields.landscape)
         assertStarted(1)
     }
 
@@ -184,7 +199,6 @@ class MainScreenFieldsTest {
         leave(MainField.COLUMNS, "2")
         fields.loadProfile(SettingsProfile.ONE)
         assertStarted(0)
-        assertButtonWrites(1)
         assertEquals(5, list.defaultPosition)
     }
 
@@ -194,25 +208,20 @@ class MainScreenFieldsTest {
         fields.restore("2", "3", "4", landscape = true, frame = true, scale = ScaleMode.FIT)
         assertText(MainField.ROWS, "2")
         assertText(MainField.X, "235")
-        assertWrites(listOf(MainField.entries.toList(), listOf(MainField.ROWS, MainField.COLUMNS, MainField.MARGIN, MainField.X, MainField.Y)))
+        assertTrue(fields.frame)
+        assertEquals(ScaleMode.FIT, fields.scale)
         fields.restore("05", "3", "4", landscape = true, frame = false, scale = ScaleMode.OFF)
         assertText(MainField.ROWS, "5")
-        assertWrites(
-            listOf(
-                MainField.entries.toList(),
-                listOf(MainField.ROWS, MainField.COLUMNS, MainField.MARGIN, MainField.X, MainField.Y),
-                listOf(MainField.ROWS, MainField.COLUMNS, MainField.MARGIN)
-            )
-        )
+        assertText(MainField.X, "235")
+        assertFalse(fields.frame)
         assertStarted(0)
     }
 
     @Test
     fun savingAProfileWithAChangedFocusedFieldStartsExactlyOneRebuildAfterTheProfileIsWritten() {
         startAlive()
-        fields.onFocus(MainField.ROWS, true)
-        shell.focused = MainField.ROWS
-        fields.onText(MainField.ROWS, "3")
+        focus(MainField.ROWS)
+        fields.enter(MainField.ROWS, "3")
         fields.saveProfile(SettingsProfile.TWO)
         assertStarted(1)
         assertEquals(listOf("profile save", "launch LAYOUT"), calls.filter { it == "profile save" || it.startsWith("launch") })
@@ -243,7 +252,7 @@ class MainScreenFieldsTest {
         startAlive()
         val saving = CompletableDeferred<Unit>()
         profiles.saving = saving
-        fields.onText(MainField.ROWS, "2")
+        fields.enter(MainField.ROWS, "2")
         fields.saveProfile(SettingsProfile.ONE)
         state.stopped()
         saving.complete(Unit)
@@ -281,7 +290,6 @@ class MainScreenFieldsTest {
         assertStored(MainSettings.SIGNATURE_PORTRAIT_X, "5")
         assertStarted(1)
         assertProfilePositions(listOf(5))
-        assertButtonWrites(0)
     }
 
     @Test
@@ -290,7 +298,6 @@ class MainScreenFieldsTest {
         val before = list.positions
         fields.loadProfile(SettingsProfile.ONE)
         assertStarted(0)
-        assertButtonWrites(1)
         assertEquals(5, list.defaultPosition)
         assertEquals(listOf(5, 5, 5, 5), list.positions.toList())
         assertFalse(before === list.positions)
@@ -451,8 +458,8 @@ class MainScreenFieldsTest {
     @Test
     fun storingTheCurrentValuesWritesTheShownFields() {
         startAlive()
-        fields.onText(MainField.MARGIN, "7")
-        fields.onText(MainField.NAME, "Label")
+        fields.enter(MainField.MARGIN, "7")
+        fields.enter(MainField.NAME, "Label")
         fields.storeCurrent()
         assertStored(MainSettings.MARGIN, "7")
         assertStored(MainSettings.FILE_NAME_TEMPLATE, "Label")
@@ -465,9 +472,15 @@ class MainScreenFieldsTest {
     }
 
     private fun leave(field: MainField, text: String) {
-        fields.onFocus(field, true)
-        fields.onText(field, text)
+        focus(field)
+        fields.enter(field, text)
+        shell.focused = null
         fields.onFocus(field, false)
+    }
+
+    private fun focus(field: MainField) {
+        shell.focused = field
+        fields.onFocus(field, true)
     }
 
     private fun current(setting: MainSetting<String>, value: String) {
@@ -512,14 +525,6 @@ class MainScreenFieldsTest {
 
     private fun assertProfilePositions(expected: List<Int?>) =
         assertEquals(expected, work.started.map { start -> start.defaultPosition.takeIf { (start.change as MainChange.Rebuild).resetPositions } })
-
-    private fun assertButtonWrites(expected: Int) = assertEquals(expected, shell.buttonWrites)
-
-    private fun assertRefreshed(expected: List<MainField>) = assertEquals(expected, shell.refreshed)
-
-    private fun assertWrites(expected: List<List<MainField>>) = assertEquals(expected, shell.writes)
-
-    private fun assertSwitchWrites(expected: Int) = assertEquals(expected, shell.switchWrites)
 
     private fun assertMessages(expected: List<MainScreenMessage>) = assertEquals(expected, shell.messages)
 
@@ -567,39 +572,13 @@ class MainScreenFieldsTest {
         override val templates = TEMPLATES
         override var hasWorkFile = true
         var focused: MainField? = null
-        val writes = mutableListOf<List<MainField>>()
-        var switchWrites = 0
-        val refreshed = mutableListOf<MainField>()
         val messages = mutableListOf<MainScreenMessage>()
-        var buttonWrites = 0
-        val dropped = mutableListOf<MainField>()
+        val cleared = mutableListOf<List<MainField>>()
         var chooserOpens = 0
 
-        override fun show(texts: List<MainField>) {
-            writes += texts
-            for (field in texts) screen.onText(field, screen.text(field))
-        }
-
-        override fun showSwitches() {
-            switchWrites++
-            screen.onLandscape(screen.landscape)
-            screen.onFrame(screen.frame)
-            screen.onScale(screen.scale)
-            screen.onPassword(screen.password)
-        }
-
-        override fun refresh(field: MainField) {
-            refreshed += field
-        }
-
         override fun clearFocus(fields: List<MainField>) {
+            cleared += fields
             val field = focused?.takeIf { it in fields } ?: return
-            focused = null
-            screen.onFocus(field, false)
-        }
-
-        override fun dropFocus(field: MainField) {
-            dropped += field
             focused = null
             screen.onFocus(field, false)
         }
@@ -610,10 +589,6 @@ class MainScreenFieldsTest {
 
         override fun tell(message: MainScreenMessage) {
             messages += message
-        }
-
-        override fun showButtons() {
-            buttonWrites++
         }
     }
 

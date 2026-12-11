@@ -61,8 +61,8 @@ class MainScreenSignaturesTest {
         files.sizes[FIRST] = MainImageSize(300, 100)
         files.sizes[UPPER] = MainImageSize(600, 200)
         files.sizes[LARGE] = MainImageSize(3000, 3000)
-        fields.onText(MainField.X, "20")
-        fields.onText(MainField.Y, "30")
+        fields.enter(MainField.X, "20")
+        fields.enter(MainField.Y, "30")
         calls.clear()
         store.writes = 0
     }
@@ -170,8 +170,8 @@ class MainScreenSignaturesTest {
         signatures.selectDpi(1)
         signatures.toggleGrayscale()
         signatures.selectSignature(0)
-        fields.onText(MainField.X, " 20.5 ")
-        fields.onText(MainField.Y, "")
+        fields.enter(MainField.X, " 20.5 ")
+        fields.enter(MainField.Y, "")
         signatures.accept()
         settle()
         assertCalls("layer true", "size $FIRST", "sign $FIRST USER", "layer true", "layer false", "maybeRecreate")
@@ -187,11 +187,11 @@ class MainScreenSignaturesTest {
         list.select(1, checked = true)
         opened()
         signatures.selectSignature(0)
-        fields.onText(MainField.Y, "3,5")
+        fields.enter(MainField.Y, "3,5")
         signatures.accept()
         settle()
         assertCalls("tell EnterValue0To100")
-        fields.onText(MainField.Y, "30")
+        fields.enter(MainField.Y, "30")
         files.sizes[FIRST] = MainImageSize(0, 100)
         signatures.accept()
         settle()
@@ -204,7 +204,7 @@ class MainScreenSignaturesTest {
         list.select(1, checked = true)
         opened()
         signatures.selectSignature(0)
-        fields.onText(MainField.X, "158")
+        fields.enter(MainField.X, "158")
         signatures.accept()
         settle()
         val (maxX, maxY) = SignatureGeometry.maxPositionMm(300, 100, SignatureGeometry.refPxForSignatureDpi(0), false)
@@ -212,8 +212,8 @@ class MainScreenSignaturesTest {
         assertEquals(listOf(157, 279), listOf(floor(maxX).toInt(), floor(maxY).toInt()))
         opened()
         signatures.selectSignature(2)
-        fields.onText(MainField.X, "0")
-        fields.onText(MainField.Y, "0")
+        fields.enter(MainField.X, "0")
+        fields.enter(MainField.Y, "0")
         signatures.accept()
         settle()
         assertCoordinates(-320, -233, imageTooLarge = true)
@@ -257,8 +257,8 @@ class MainScreenSignaturesTest {
         signatures.selectDpi(1)
         signatures.toggleScanEffect()
         signatures.selectSignature(1)
-        fields.onText(MainField.X, " 12.5 ")
-        fields.onText(MainField.Y, "x")
+        fields.enter(MainField.X, " 12.5 ")
+        fields.enter(MainField.Y, "x")
         signatures.place(1)
         settle()
         assertCalls("layer true", "size $UPPER", "placer $UPPER", "layer true", "maybeRecreate")
@@ -460,23 +460,13 @@ class MainScreenSignaturesTest {
         override val templates = TEMPLATES
         override var hasWorkFile = true
 
-        override fun show(texts: List<MainField>) = Unit
-
-        override fun showSwitches() = Unit
-
-        override fun refresh(field: MainField) = Unit
-
         override fun clearFocus(fields: List<MainField>) = Unit
-
-        override fun dropFocus(field: MainField) = Unit
 
         override fun chooseFile() = Unit
 
         override fun tell(message: MainScreenMessage) {
             calls += "tell $message"
         }
-
-        override fun showButtons() = Unit
     }
 
     private class FakeStore : SettingsStore {

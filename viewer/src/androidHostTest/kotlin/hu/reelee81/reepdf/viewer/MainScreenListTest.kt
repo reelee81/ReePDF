@@ -26,7 +26,7 @@ import org.junit.Test
 class MainScreenListTest {
     private val shell = FakeShell()
     private var shown = config(rows = 1, columns = 1)
-    private val list: MainScreenList = MainScreenList(shell, { list.dragging }) { shown }
+    private val list: MainScreenList = MainScreenList({ list.dragging }) { shown }
 
     @Test
     fun aLoadedListGivesLabelsSizesAndNoSelection() {
@@ -82,22 +82,21 @@ class MainScreenListTest {
     }
 
     @Test
-    fun aTickedBoxChangesTheSelectionAndShowsTheButtonsEveryTime() {
+    fun aTickedBoxChangesTheSelectionAndTheButtonsFollowIt() {
         load(3)
-        val before = shell.buttonWrites
         list.toggle(1)
         assertSelected(listOf(1))
-        assertEquals(before + 1, shell.buttonWrites)
+        assertButtons(MainListButtons(hasPages = true, hasSelection = true, allSelected = false))
         list.toggleAll()
         assertSelected(listOf(0, 1, 2))
-        assertEquals(before + 2, shell.buttonWrites)
+        assertButtons(MainListButtons(hasPages = true, hasSelection = true, allSelected = true))
         list.toggle(0)
         assertSelected(listOf(1, 2))
         list.toggleAll()
         assertSelected(listOf(0, 1, 2))
         list.toggleAll()
         assertSelected(emptyList())
-        assertEquals(before + 5, shell.buttonWrites)
+        assertButtons(MainListButtons(hasPages = true, hasSelection = false, allSelected = false))
     }
 
     @Test
@@ -242,7 +241,7 @@ class MainScreenListTest {
     }
 
     @Test
-    fun resettingThePositionsMakesANewArrayAndShowsTheButtons() {
+    fun resettingThePositionsMakesANewArray() {
         load(2)
         val old = intArrayOf(5, 9)
         list.arraysLoaded(PageArrays(IntArray(2), old, emptyMap()))
@@ -250,7 +249,6 @@ class MainScreenListTest {
         assertEquals(3, list.defaultPosition)
         assertEquals(listOf(3, 3), list.positions.toList())
         assertEquals(listOf(5, 9), old.toList())
-        assertEquals(1, shell.buttonWrites)
     }
 
     @Test
@@ -454,25 +452,12 @@ class MainScreenListTest {
     private class FakeShell : MainScreenShell {
         override val templates = FileNameTemplates("First_[YYYY]", "Second_[YYYY]")
         override val hasWorkFile = true
-        var buttonWrites = 0
-
-        override fun show(texts: List<MainField>) = Unit
-
-        override fun showSwitches() = Unit
-
-        override fun refresh(field: MainField) = Unit
 
         override fun clearFocus(fields: List<MainField>) = Unit
-
-        override fun dropFocus(field: MainField) = Unit
 
         override fun chooseFile() = Unit
 
         override fun tell(message: MainScreenMessage) = Unit
-
-        override fun showButtons() {
-            buttonWrites++
-        }
     }
 
     private class FakeSettings : MainScreenSettings {

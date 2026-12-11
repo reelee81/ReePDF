@@ -8,17 +8,6 @@ import org.junit.Test
 
 class MainListGeometryTest {
     @Test
-    fun theHeaderSplitsLikeTheOldWeightedRowMeasuredOnThePoco() {
-        val spans = MainListGeometry.headerSpans(992, 88, 55)
-        assertEquals(listOf(143, 278, 333, 469, 524, 659, 714, 849), spans.flatMap { listOf(it.left, it.right) })
-    }
-
-    @Test
-    fun aTooNarrowHeaderGivesEmptySpans() {
-        assertEquals(listOf(0, 0, 0, 0), MainListGeometry.headerSpans(200, 88, 55).map { it.width })
-    }
-
-    @Test
     fun theVisibleRangeCountsEveryCellThatReachesIntoTheListBetweenItsPaddings() {
         val boxes = rows(firstLine = 0, lines = 4, top = -300)
         assertRange(0..5, boxes, END)
@@ -62,38 +51,38 @@ class MainListGeometryTest {
     }
 
     @Test
-    fun theThumbKeepsTheOldSizeAndShrinksOnlyOnATooShortTrack() {
-        assertSize(49, 74, MainListGeometry.thumbSize(TRACK, ASPECT))
-        assertSize(25, 38, MainListGeometry.thumbSize(MainListTrack(11, 19, 49, 60), ASPECT))
+    fun theThumbKeepsItsSizeAndShrinksOnlyOnATooShortTrack() {
+        assertSize(50, 74, MainListGeometry.thumbSize(TRACK))
+        assertSize(26, 38, MainListGeometry.thumbSize(MainListTrack(11, 19, 50, 74, 60)))
     }
 
     @Test
-    fun theThumbMovesAlongTheTrackWithTheScroll() {
-        assertEquals(48, MainListGeometry.thumbCenter(TRACK, ASPECT, scrolled = 0, maxScroll = 1000))
-        assertEquals(48 + 529, MainListGeometry.thumbCenter(TRACK, ASPECT, scrolled = 500, maxScroll = 1000))
-        assertEquals(48 + 1059, MainListGeometry.thumbCenter(TRACK, ASPECT, scrolled = 1000, maxScroll = 1000))
-        assertEquals(48, MainListGeometry.thumbCenter(TRACK, ASPECT, scrolled = 0, maxScroll = 0))
+    fun theThumbTopMovesAlongTheTrackWithTheScrollRoundedToWholePixels() {
+        assertEquals(11, MainListGeometry.thumbTop(TRACK, scrolled = 0, maxScroll = 1000))
+        assertEquals(11 + 530, MainListGeometry.thumbTop(TRACK, scrolled = 500, maxScroll = 1000))
+        assertEquals(11 + 1059, MainListGeometry.thumbTop(TRACK, scrolled = 1000, maxScroll = 1000))
+        assertEquals(11, MainListGeometry.thumbTop(TRACK, scrolled = 0, maxScroll = 0))
     }
 
     @Test
     fun theThumbSitsSevenDpFromTheRightAndFourFromTheTop() {
-        val thumb = MainListGeometry.thumb(TRACK, ASPECT, viewWidth = 992, center = 48)
-        assertEquals(listOf(924, 11, 49, 74), listOf(thumb.left, thumb.top, thumb.width, thumb.height))
+        val thumb = MainListGeometry.thumb(TRACK, viewWidth = 992, top = 11)
+        assertEquals(listOf(923, 11, 50, 74), listOf(thumb.left, thumb.top, thumb.width, thumb.height))
     }
 
     @Test
     fun aTouchOnTheThumbIncludesItsEdges() {
-        assertTrue(MainListGeometry.onThumb(TRACK, ASPECT, 992, 48, 924f, 11f))
-        assertTrue(MainListGeometry.onThumb(TRACK, ASPECT, 992, 48, 973f, 85f))
-        assertFalse(MainListGeometry.onThumb(TRACK, ASPECT, 992, 48, 923f, 40f))
-        assertFalse(MainListGeometry.onThumb(TRACK, ASPECT, 992, 48, 950f, 86f))
+        assertTrue(MainListGeometry.onThumb(TRACK, 992, 11, 923f, 11f))
+        assertTrue(MainListGeometry.onThumb(TRACK, 992, 11, 973f, 85f))
+        assertFalse(MainListGeometry.onThumb(TRACK, 992, 11, 922f, 40f))
+        assertFalse(MainListGeometry.onThumb(TRACK, 992, 11, 950f, 86f))
     }
 
     @Test
-    fun draggingTheThumbJumpsToWholeLinesAndClampsAtTheTrackEnds() {
-        assertDrag(48, index = 0, offset = 0, MainListGeometry.dragTarget(TRACK, ASPECT, 20f, 10_000, COLUMNS, LINE, 40))
-        assertDrag(577, index = 18, offset = 95, MainListGeometry.dragTarget(TRACK, ASPECT, 577.5f, 10_000, COLUMNS, LINE, 40))
-        assertDrag(1107, index = 36, offset = 10_000 - 18 * LINE, MainListGeometry.dragTarget(TRACK, ASPECT, 2000f, 10_000, COLUMNS, LINE, 40))
+    fun draggingTheThumbJumpsToWholeLinesAndPutsItsTopHalfAThumbAboveTheFinger() {
+        assertDrag(11, index = 0, offset = 0, MainListGeometry.dragTarget(TRACK, 20f, 10_000, COLUMNS, LINE, 40))
+        assertDrag(541, index = 18, offset = 95, MainListGeometry.dragTarget(TRACK, 577.5f, 10_000, COLUMNS, LINE, 40))
+        assertDrag(1070, index = 36, offset = 10_000 - 18 * LINE, MainListGeometry.dragTarget(TRACK, 2000f, 10_000, COLUMNS, LINE, 40))
     }
 
     @Test
@@ -173,8 +162,8 @@ class MainListGeometryTest {
 
     private fun assertSize(width: Int, height: Int, actual: Pair<Int, Int>) = assertEquals(width to height, actual)
 
-    private fun assertDrag(center: Int, index: Int, offset: Int, actual: Pair<Int, MainListTarget>) {
-        assertEquals(center, actual.first)
+    private fun assertDrag(top: Int, index: Int, offset: Int, actual: Pair<Int, MainListTarget>) {
+        assertEquals(top, actual.first)
         assertTarget(index, offset, actual.second)
     }
 
@@ -192,7 +181,6 @@ class MainListGeometryTest {
         const val LINE = 545
         const val VIEWPORT = 1155
         const val END = VIEWPORT - 6 - 41
-        const val ASPECT = 1.5f
-        val TRACK = MainListTrack(11, 19, 49, VIEWPORT)
+        val TRACK = MainListTrack(11, 19, 50, 74, VIEWPORT)
     }
 }

@@ -1,8 +1,12 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.insert
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextRange
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainFieldError
@@ -35,23 +39,27 @@ class MainScreenFields internal constructor(
     private val isAlive: () -> Boolean
 ) {
     private val entered = HashMap<MainField, String>()
+    private val states = MainField.entries.associateWith { TextFieldState() }
+    private val typings = MainField.entries.associateWith { MainFieldTyping(it) }
     private var inProfile = false
     private var rebuildWaiting = false
-    private var focused: MainField? = null
     private var restoredLeave: Pair<MainField, String?>? = null
 
-    var rows by mutableStateOf("")
+    var focused: MainField? = null
         private set
-    var columns by mutableStateOf("")
-        private set
-    var margin by mutableStateOf("")
-        private set
-    var x by mutableStateOf("")
-        private set
-    var y by mutableStateOf("")
-        private set
-    var name by mutableStateOf("")
-        private set
+
+    val rows: String
+        get() = text(MainField.ROWS)
+    val columns: String
+        get() = text(MainField.COLUMNS)
+    val margin: String
+        get() = text(MainField.MARGIN)
+    val x: String
+        get() = text(MainField.X)
+    val y: String
+        get() = text(MainField.Y)
+    val name: String
+        get() = text(MainField.NAME)
     var landscape by mutableStateOf(false)
         private set
     var frame by mutableStateOf(false)
@@ -64,14 +72,13 @@ class MainScreenFields internal constructor(
     val hint: String
         get() = MainFields.fileNameHint(rows, columns, shell.templates)
 
-    fun text(field: MainField): String = when (field) {
-        MainField.ROWS -> rows
-        MainField.COLUMNS -> columns
-        MainField.MARGIN -> margin
-        MainField.X -> x
-        MainField.Y -> y
-        MainField.NAME -> name
-    }
+    fun text(field: MainField): String = state(field).text.toString()
+
+    fun selection(field: MainField): TextRange = state(field).selection
+
+    internal fun state(field: MainField): TextFieldState = states.getValue(field)
+
+    internal fun typing(field: MainField): InputTransformation = typings.getValue(field)
 
     fun error(field: MainField): MainFieldError? = MainFields.error(field, text(field), landscape)
 
@@ -88,8 +95,6 @@ class MainScreenFields internal constructor(
         password = stored[MainSettings.PASSWORD_OUT]
         scale = ScaleMode.of(stored[MainSettings.SCALE], stored[MainSettings.FIT])
         assign(MainField.NAME, stored[MainSettings.FILE_NAME_TEMPLATE])
-        shell.show(TEXT_FIELDS)
-        shell.showSwitches()
     }
 
     fun storeCurrent() {
@@ -97,16 +102,11 @@ class MainScreenFields internal constructor(
         settings.locked { it.write(MainSettings.currentValues(shown)) }
     }
 
-    fun onText(field: MainField, text: String) {
-        if (text != text(field)) put(field, text)
-        shell.refresh(field)
-    }
-
     fun onFocus(field: MainField, focused: Boolean, pressed: Boolean = false) {
         if (focused) {
             entered[field] = text(field)
             if (refusesFocus(pressed)) {
-                shell.dropFocus(field)
+                shell.clearFocus(listOf(field))
                 return
             }
             this.focused = field
@@ -146,8 +146,6 @@ class MainScreenFields internal constructor(
         scale = saved.scale
         password = saved.password
         restoredLeave = saved.focus?.takeIf { it in LAYOUT_FIELDS }?.let { it to saved.entered }
-        shell.show(TEXT_FIELDS)
-        shell.showSwitches()
     }
 
     fun leaveRestored() {
@@ -158,28 +156,37 @@ class MainScreenFields internal constructor(
     }
 
     fun onLandscape(checked: Boolean) {
-        if (checked == landscape || refused()) return
+        if (checked == landscape || refuses()) return
         landscape = checked
         swapSignaturePosition()
-        shell.show(SIGNATURE_FIELDS)
         settingChanged()
     }
 
     fun onFrame(checked: Boolean) {
-        if (checked == frame || refused()) return
+        if (checked == frame || refuses()) return
         frame = checked
         settingChanged()
     }
 
     fun onScale(mode: ScaleMode) {
-        if (mode == scale || refused()) return
+        if (mode == scale || refuses()) return
         scale = mode
         settingChanged()
     }
 
     fun onPassword(checked: Boolean) {
-        if (checked == password || refused()) return
+        if (checked == password || refuses()) return
         password = checked
+    }
+
+    fun done(field: MainField) = shell.clearFocus(listOf(field))
+
+    fun insertIntoName(text: String) {
+        state(MainField.NAME).edit {
+            val at = selection.start.coerceIn(0, length)
+            insert(at, text)
+            selection = TextRange(at + text.length)
+        }
     }
 
     fun chooseFile() {
@@ -207,8 +214,6 @@ class MainScreenFields internal constructor(
         }
         this.frame = frame
         this.scale = scale
-        shell.show(if (turned) NUMBER_FIELDS else LAYOUT_FIELDS)
-        shell.showSwitches()
     }
 
     private suspend fun <T> profileStep(step: suspend () -> T): T {
@@ -284,8 +289,6 @@ class MainScreenFields internal constructor(
         data[shownY] = y
         data[MainSettings.FILE_NAME_TEMPLATE] = name
         settings.locked { it.write(MainSettings.afterProfileLoad(profile, data)) }
-        shell.show(TEXT_FIELDS)
-        shell.showSwitches()
         editorError?.let { shell.tell(MainScreenMessage.ProfileLoadFailed(it.message)) }
         return profilePosition
     }
@@ -346,12 +349,6 @@ class MainScreenFields internal constructor(
 
     private fun layoutChanged(): Boolean = list.built != layout()
 
-    private fun refused(): Boolean {
-        if (!refuses()) return false
-        shell.showSwitches()
-        return true
-    }
-
     private fun settingChanged() {
         if (isAlive() && shell.hasWorkFile) rebuild()
     }
@@ -374,23 +371,16 @@ class MainScreenFields internal constructor(
         }
     }
 
-    private fun assign(field: MainField, value: String) = put(field, MainFields.set(field, value))
-
-    private fun put(field: MainField, text: String) {
-        when (field) {
-            MainField.ROWS -> rows = text
-            MainField.COLUMNS -> columns = text
-            MainField.MARGIN -> margin = text
-            MainField.X -> x = text
-            MainField.Y -> y = text
-            MainField.NAME -> name = text
+    private fun assign(field: MainField, value: String) {
+        val shown = MainFields.set(field, value)
+        state(field).edit {
+            replace(0, length, shown)
+            selection = TextRange(0)
         }
     }
 
     private companion object {
         val LAYOUT_FIELDS = listOf(MainField.ROWS, MainField.COLUMNS, MainField.MARGIN)
-        val SIGNATURE_FIELDS = listOf(MainField.X, MainField.Y)
-        val NUMBER_FIELDS = LAYOUT_FIELDS + SIGNATURE_FIELDS
-        val TEXT_FIELDS = MainField.entries.toList()
+        val NUMBER_FIELDS = LAYOUT_FIELDS + listOf(MainField.X, MainField.Y)
     }
 }

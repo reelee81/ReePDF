@@ -69,7 +69,6 @@ internal fun ViewerTopBar(
             style = TextStyle(
                 color = colors.toolbarTitleTextColor.default,
                 fontSize = with(density) { TITLE_SIZE.toSp() },
-                lineHeight = with(density) { TITLE_LINE_HEIGHT.toSp() },
                 fontFamily = fontFamily,
                 fontWeight = FontWeight.Normal,
                 letterSpacing = TITLE_LETTER_SPACING
@@ -123,5 +122,4 @@ internal object ViewerTopBarLayout {
 private val BAR_HEIGHT = 56.dp
 private val ICON_SIZE = ViewerTopBarLayout.ICON.dp
 private val TITLE_SIZE = 20.dp
-private val TITLE_LINE_HEIGHT = 24.dp
 private val TITLE_LETTER_SPACING = 0.009375.em

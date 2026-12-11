@@ -3,36 +3,10 @@ package hu.reelee81.reepdf.viewer
 class ReeColors private constructor(night: Boolean) {
     private val p = if (night) ReePalette.dark else ReePalette.light
 
-    val appControlActivatedBgColor = ReeColor(if (night) p.teal050 else p.teal150)
-    val appControlActivatedOtherColor = ReeColor(p.teal100)
-    val edittextBgColor = ReeColor(
-        if (night) p.darkLight100 else p.darkLight000,
-        ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight065),
-        ReeColorState.FOCUSED to p.teal100
-    )
-    val edittextTextColor = ReeColor(
-        if (night) p.darkLight100 else p.darkLight000,
-        ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight065)
-    )
-    val icCheckboxPasswordColor = ReeColor(
-        if (night) p.darkLight100 else p.darkLight025,
-        ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight065),
-        ReeColorState.CHECKED to p.teal100
-    )
     val menuBackgroundColor = ReeColor(if (night) p.darkLight025 else p.darkLight100)
     val menuTextColor = ReeColor(if (night) p.darkLight100 else p.darkLight000)
     val normalTextColor = ReeColor(if (night) p.darkLight100 else p.darkLight000)
     val pdfViewerSbBgColor = ReeColor(if (night) p.darkLight000 else p.darkLight090)
-    val switchThumbColor = ReeColor(
-        if (night) p.darkLight100 else p.darkLight095,
-        ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight080),
-        ReeColorState.CHECKED to p.teal100
-    )
-    val switchTrackColor = ReeColor(
-        if (night) p.darkLight050 else p.darkLight075,
-        ReeColorState.DISABLED to (if (night) p.darkLight025 else p.darkLight065),
-        ReeColorState.CHECKED to (if (night) p.teal050 else p.teal150)
-    )
     val toolbarNavigationIconColor = ReeColor(if (night) p.darkLight100 else p.darkLight000)
     val toolbarTitleTextColor = ReeColor(if (night) p.darkLight100 else p.darkLight000)
 

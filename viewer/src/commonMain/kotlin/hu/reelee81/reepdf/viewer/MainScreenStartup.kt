@@ -251,7 +251,6 @@ class MainScreenStartup internal constructor(
         list.workspaceCleared()
         screen.thumbnails.reset("workspaceFilesCleared")
         screen.loader.clear()
-        screenShell.showButtons()
         screenShell.tell(MainScreenMessage.WorkspaceCleared)
     }
 

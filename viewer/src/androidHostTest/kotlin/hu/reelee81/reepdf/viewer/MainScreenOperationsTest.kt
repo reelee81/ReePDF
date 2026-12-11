@@ -186,7 +186,7 @@ class MainScreenOperationsTest {
     }
 
     @Test
-    fun aDropAfterAMoveStartsTheReorderThenShowsTheButtons() {
+    fun aDropAfterAMoveStartsTheReorderThenAsksForTheDeferredRecreation() {
         operations.dragStarted()
         list.dragMoved(0, 2)
         assertTrue(list.dragEnded())
@@ -197,7 +197,7 @@ class MainScreenOperationsTest {
         assertEquals(MainChange.Reorder(listOf(1, 2, 0, 3)), start.change)
         assertFalse(list.dragging)
         assertNull(list.takeReorder())
-        assertEquals(listOf("showButtons", "maybeRecreate"), calls.takeLast(2))
+        assertEquals("maybeRecreate", calls.last())
     }
 
     @Test
@@ -214,11 +214,11 @@ class MainScreenOperationsTest {
         assertEquals(before, shownOrder())
         assertFalse(list.dragging)
         assertNull(list.takeReorder())
-        assertEquals(listOf("showButtons", "maybeRecreate"), calls.takeLast(2))
+        assertEquals("maybeRecreate", calls.last())
     }
 
     @Test
-    fun aDropWithoutAMoveShowsTheButtonsAndRunsADeferredRecreation() {
+    fun aDropWithoutAMoveRunsADeferredRecreation() {
         operations.dragStarted()
         assertTrue(operations.defersRecreation)
         assertFalse(list.dragEnded())
@@ -227,7 +227,7 @@ class MainScreenOperationsTest {
         operations.dropped(changed = false)
         assertTrue(work.started.isEmpty())
         assertFalse(list.dragging)
-        assertCalls("showButtons", "maybeRecreate")
+        assertCalls("maybeRecreate")
     }
 
     @Test
@@ -379,7 +379,7 @@ class MainScreenOperationsTest {
         finish(MainApplied(arrays, 6, fields.layout(), listOf(1), cleared = false, pageSizes = null))
         assertCalls(
             "handOver 1", "continueProgress", "render closeDocuments", "list thumbnailsReset", "render clear", "list removedAll 4", "reload",
-            "showButtons", "unlock"
+            "unlock"
         )
         assertSame(arrays, list.arrays)
         assertEquals(6, list.defaultPosition)
@@ -388,7 +388,7 @@ class MainScreenOperationsTest {
         assertTrue(operations.handedOver)
         calls.clear()
         work.releaseReload()
-        assertCalls("showButtons", "hideWindows", "layer false", "unlock", "acknowledge 1")
+        assertCalls("hideWindows", "layer false", "unlock", "acknowledge 1")
         assertFalse(operations.blocked)
         assertFalse(operations.handedOver)
         assertEquals(PdfOperationState.Idle, runner.state.value)
@@ -420,11 +420,10 @@ class MainScreenOperationsTest {
     }
 
     @Test
-    fun aSignRefreshesTheChecksAndAnImportWarnsOnlyAfterTheListShows() {
+    fun aSignReloadsWithoutTheSelectionAndAnImportWarnsOnlyAfterTheListShows() {
         list.select(0, checked = true)
         operations.sign(MainStarter.USER, work::launch)
         finish(MainApplied(list.arrays, 5, fields.layout(), listOf(0), cleared = false, pageSizes = null))
-        assertTrue("refreshChecks" in calls)
         assertReload(MainReload(null, 0, restorePrevious = true, selected = null, thumbnailsFrom = ProgressMath.THUMBNAIL_PHASE_START))
         work.releaseReload()
         operations.start(PdfOperationKind.IMPORT, MainStarter.INCOMING, work::launch)
@@ -452,7 +451,7 @@ class MainScreenOperationsTest {
         operations.delete(0)
         calls.clear()
         finish(MainApplied(PageArrays(IntArray(0), IntArray(0), emptyMap()), 5, null, emptyList(), cleared = true, pageSizes = null))
-        assertCalls("acknowledge 1", "clearWorkspace", "list removedAll 4", "showButtons", "hideWindows", "layer false", "unlock")
+        assertCalls("acknowledge 1", "clearWorkspace", "list removedAll 4", "hideWindows", "layer false", "unlock")
         assertEquals(0, list.positions.size)
         assertTrue(work.reloads.isEmpty())
     }
@@ -479,7 +478,7 @@ class MainScreenOperationsTest {
         assertTrue(operations.updateShown)
         calls.clear()
         work.releaseReload()
-        assertCalls("showButtons", "unlock", "hideUpdate", "layer false")
+        assertCalls("unlock", "hideUpdate", "layer false")
         assertFalse(operations.updateShown)
         assertFalse(operations.blocked)
     }
@@ -487,7 +486,7 @@ class MainScreenOperationsTest {
     @Test
     fun theCancelOfARebuildRestoresTheBackedUpLayoutAndSelection() {
         list.select(2, checked = true)
-        fields.onText(MainField.ROWS, "2")
+        fields.enter(MainField.ROWS, "2")
         operations.rebuild(null, MainStarter.FIELDS)
         work.arraysRead = MainArraysRead(PageArrays(intArrayOf(1, 0, 0, 0), IntArray(4) { 5 }, emptyMap()), workspaceLeft = true)
         calls.clear()
@@ -507,13 +506,13 @@ class MainScreenOperationsTest {
         assertReload(MainReload(3, -12, restorePrevious = true, selected = setOf(2), thumbnailsFrom = 0))
         calls.clear()
         work.releaseReload()
-        assertCalls("showButtons", "unlock", "hideUpdate", "layer false", "acknowledge 1")
+        assertCalls("unlock", "hideUpdate", "layer false", "acknowledge 1")
         assertFalse(operations.updateShown)
     }
 
     @Test
     fun theCancelOfAnotherKindKeepsTheFieldsAndClearsTheArraysWithoutAWorkspace() {
-        fields.onText(MainField.ROWS, "2")
+        fields.enter(MainField.ROWS, "2")
         operations.rotate(0)
         work.arraysRead = MainArraysRead(null, workspaceLeft = false)
         operations.cancelPressed()
@@ -533,7 +532,7 @@ class MainScreenOperationsTest {
         calls.clear()
         runner.cancelled()
         operations.onState(runner.state.value)
-        assertCalls("acknowledge 1", "clearWorkspace", "hideUpdate", "layer false", "unlock", "showButtons")
+        assertCalls("acknowledge 1", "clearWorkspace", "hideUpdate", "layer false", "unlock")
         assertFalse(operations.blocked)
     }
 
@@ -832,24 +831,12 @@ class MainScreenOperationsTest {
         override val templates = FileNameTemplates("First_[YYYY]", "Second_[YYYY]")
         override var hasWorkFile = true
 
-        override fun show(texts: List<MainField>) = Unit
-
-        override fun showSwitches() = Unit
-
-        override fun refresh(field: MainField) = Unit
-
         override fun clearFocus(fields: List<MainField>) = Unit
-
-        override fun dropFocus(field: MainField) = Unit
 
         override fun chooseFile() = Unit
 
         override fun tell(message: MainScreenMessage) {
             calls += "tell $message"
-        }
-
-        override fun showButtons() {
-            calls += "showButtons"
         }
     }
 

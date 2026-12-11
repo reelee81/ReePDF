@@ -77,7 +77,7 @@ class MainScreenStartupTest {
         assertFalse(operations.blocked)
         work.releaseReload()
         settle()
-        assertCalls("reload", "observe", "showButtons")
+        assertCalls("reload", "observe")
         assertTrue(startup.done)
     }
 
@@ -112,7 +112,7 @@ class MainScreenStartupTest {
         startupShell.arraysArrive(ARRAYS)
         settle()
         assertSame(ARRAYS, list.arrays)
-        assertEquals(listOf("observe", "showButtons", "hideUpdate", "layer false", "unlock"), calls.takeLast(5))
+        assertEquals(listOf("observe", "hideUpdate", "layer false", "unlock"), calls.takeLast(4))
         assertFalse(operations.blocked)
         assertTrue(startup.done)
     }
@@ -427,7 +427,7 @@ class MainScreenStartupTest {
         startup.checkWorkspace()
         settle()
         assertCalls(
-            "readWorkspace", "clearWorkspace", "render closeDocuments", "list thumbnailsReset", "render clear", "list removedAll 4", "showButtons",
+            "readWorkspace", "clearWorkspace", "render closeDocuments", "list thumbnailsReset", "render clear", "list removedAll 4",
             "tell WorkspaceCleared"
         )
         assertNull(list.built)
@@ -477,7 +477,7 @@ class MainScreenStartupTest {
         elapse(500)
         assertCalls(
             "readWorkspace", "layer true", "layer false", "maybeRecreate", "readWorkspace", "clearWorkspace", "render closeDocuments",
-            "list thumbnailsReset", "render clear", "list removedAll 4", "showButtons", "tell WorkspaceCleared"
+            "list thumbnailsReset", "render clear", "list removedAll 4", "tell WorkspaceCleared"
         )
     }
 
@@ -517,7 +517,7 @@ class MainScreenStartupTest {
         list.loaded(MainListCells(4, null, null, 595f, 842f))
         list.applied(ARRAYS, 5, BUILT)
         fields.onFocus(MainField.ROWS, focused = true)
-        fields.onText(MainField.ROWS, "3")
+        fields.enter(MainField.ROWS, "3")
         state.destroyed(finishing = false, newest = true)
         fields.onFocus(MainField.ROWS, focused = false)
         operations.emptyPage()
@@ -530,11 +530,11 @@ class MainScreenStartupTest {
     @Test
     fun pausingStoresTheFieldsOnlyWithoutALongOperation() {
         started()
-        fields.onText(MainField.ROWS, "3")
+        fields.enter(MainField.ROWS, "3")
         state.paused()
         assertEquals("3", storedRows())
         operations.emptyPage()
-        fields.onText(MainField.ROWS, "4")
+        fields.enter(MainField.ROWS, "4")
         state.paused()
         assertEquals("3", storedRows())
     }
@@ -542,7 +542,7 @@ class MainScreenStartupTest {
     @Test
     fun theRecordCarriesTheShownFieldsAndTheFocusedLayoutField() {
         fields.onFocus(MainField.ROWS, focused = true)
-        fields.onText(MainField.ROWS, "3")
+        fields.enter(MainField.ROWS, "3")
         fields.onPassword(true)
         val record = startup.saved(MainScreenSaved.Spot(4, -8, 12))
         val saved = requireNotNull(record.fields)
@@ -557,16 +557,12 @@ class MainScreenStartupTest {
     }
 
     @Test
-    fun restoringTheRecordShowsTheFieldsOnceAndLocalizesADefaultFileName() {
-        val writes = shell.writes
-        val switches = shell.switchWrites
+    fun restoringTheRecordTakesTheFieldsAndLocalizesADefaultFileName() {
         startup.restore(record(placer = null, crop = null, viewer = null, fields = savedFields("3", focus = null, entered = null, name = "Label_1_", landscape = true)))
         assertEquals(listOf("3", "1", "0", "10", "20"), listOf(fields.rows, fields.columns, fields.margin, fields.x, fields.y))
         assertEquals("Sheet_1_", fields.name)
         assertEquals(listOf(true, true, true), listOf(fields.landscape, fields.frame, fields.password))
         assertEquals(ScaleMode.FIT, fields.scale)
-        assertEquals(writes + 1, shell.writes)
-        assertEquals(switches + 1, shell.switchWrites)
         assertEquals(0, store.writes)
     }
 
@@ -751,34 +747,15 @@ class MainScreenStartupTest {
     )
 
     private class FakeShell(private val calls: MutableList<String>) : MainScreenShell {
-        var writes = 0
-        var switchWrites = 0
-
         override val templates = TEMPLATES
         override val hasWorkFile = true
 
-        override fun show(texts: List<MainField>) {
-            if (texts.size == MainField.entries.size) writes++
-        }
-
-        override fun showSwitches() {
-            switchWrites++
-        }
-
-        override fun refresh(field: MainField) = Unit
-
         override fun clearFocus(fields: List<MainField>) = Unit
-
-        override fun dropFocus(field: MainField) = Unit
 
         override fun chooseFile() = Unit
 
         override fun tell(message: MainScreenMessage) {
             calls += "tell $message"
-        }
-
-        override fun showButtons() {
-            calls += "showButtons"
         }
     }
 

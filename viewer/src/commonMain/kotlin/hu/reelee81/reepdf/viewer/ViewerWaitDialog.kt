@@ -30,7 +30,6 @@ import org.jetbrains.compose.resources.stringResource
 internal fun ViewerWaitDialog(
     caption: String,
     button: ViewerDialogButton,
-    colors: ReeColors,
     viewerColors: ViewerColors,
     overlayColor: Color,
     fontFamily: FontFamily,
@@ -38,7 +37,6 @@ internal fun ViewerWaitDialog(
     modifier: Modifier = Modifier
 ) {
     ViewerDialog(
-        colors = colors,
         viewerColors = viewerColors,
         overlayColor = overlayColor,
         mainPanelWidth = mainPanelWidth,

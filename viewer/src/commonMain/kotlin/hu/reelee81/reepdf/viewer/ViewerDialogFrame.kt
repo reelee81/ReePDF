@@ -9,7 +9,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -63,7 +62,6 @@ import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 internal fun ViewerDialog(
-    colors: ReeColors,
     viewerColors: ViewerColors,
     overlayColor: Color,
     mainPanelWidth: Dp,
@@ -74,7 +72,7 @@ internal fun ViewerDialog(
     content: @Composable ColumnScope.() -> Unit
 ) {
     ViewerDialogOverlay(overlayColor, onOutside, modifier) {
-        ViewerDialogPanel(colors, viewerColors, mainPanelWidth, padding = padding, horizontalAlignment = horizontalAlignment, content = content)
+        ViewerDialogPanel(viewerColors, mainPanelWidth, padding = padding, horizontalAlignment = horizontalAlignment, content = content)
     }
 }
 
@@ -96,12 +94,10 @@ internal fun ViewerDialogOverlay(
 
 @Composable
 internal fun ViewerDialogPanel(
-    colors: ReeColors,
     viewerColors: ViewerColors,
     mainPanelWidth: Dp,
     padding: PaddingValues = NO_PADDING,
     horizontalAlignment: Alignment.Horizontal = Alignment.Start,
-    scroll: DialogScroll? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val column = remember { ViewerTooltipColumn() }
@@ -112,7 +108,6 @@ internal fun ViewerDialogPanel(
             .shadow(PANEL_ELEVATION, PANEL_SHAPE, clip = false)
             .background(viewerColors.popupBackground, PANEL_SHAPE)
             .pointerInput(Unit) { detectTapGestures { } }
-            .then(if (scroll == null) Modifier else Modifier.dialogScroll(scroll, colors.normalTextColor.default, padding))
             .padding(padding),
         horizontalAlignment = horizontalAlignment
     ) {
@@ -185,7 +180,7 @@ internal fun ViewerDialogButtons(buttons: List<ViewerDialogButton>, colors: View
 @Composable
 internal fun ViewerIconButton(button: ViewerDialogButton, colors: ViewerColors, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val pressed by interaction.collectPressedLookAsState()
     val tint = when {
         !button.enabled -> colors.textButton.of(ReeColorState.DISABLED)
         pressed -> colors.textButton.of(ReeColorState.PRESSED)

@@ -36,7 +36,7 @@ internal fun ViewerProgressBar(indicator: Color, track: Color, modifier: Modifie
         return
     }
     Canvas(modifier) {
-        for (segment in linearProgressSegments(size.width, GAP_FRACTION_DP.roundToPx(), level.value)) {
+        for (segment in linearProgressSegments(size.width, BAR_GAP.toPx(), level.value)) {
             drawSegment(if (segment.indicator) indicator else track, segment.start, segment.end)
         }
     }
@@ -51,7 +51,7 @@ private fun IndeterminateBar(indicator: Color, track: Color, modifier: Modifier)
         animationSpec = infiniteRepeatable(tween(CYCLE_MS, easing = LinearEasing), RepeatMode.Restart)
     )
     Canvas(modifier) {
-        val gap = GAP_FRACTION_DP.toPx() / size.width
+        val gap = BAR_GAP.toPx() / size.width
         val first = segment(time, 333f, 850f) to segment(time, 0f, 750f)
         val second = segment(time, 1267f, 533f) to segment(time, 1000f, 567f)
         val active = listOf(first, second).filter { (start, end) -> end > start }
@@ -74,7 +74,7 @@ internal fun ViewerProgressCircle(indicator: Color, track: Color, percent: Int, 
     }
     Canvas(modifier) {
         val circle = circleOf(this)
-        for (arc in circularProgressArcs(level.value, circle.radius, circle.corner, CIRCLE_GAP.roundToPx())) {
+        for (arc in circularProgressArcs(level.value, circle.radius, circle.corner, CIRCLE_GAP.toPx())) {
             drawProgressArc(if (arc.indicator) indicator else track, arc, circle)
         }
     }
@@ -110,20 +110,20 @@ internal fun Modifier.progressShown(percent: Int): Modifier =
 
 internal class ProgressSegment(val start: Float, val end: Float, val indicator: Boolean)
 
-internal fun linearProgressSegments(length: Float, gap: Int, fraction: Float): List<ProgressSegment> {
+internal fun linearProgressSegments(length: Float, gap: Float, fraction: Float): List<ProgressSegment> {
     val shown = fraction.coerceIn(0f, 1f)
-    val startGap = (gap * shown.coerceIn(0f, GAP_RAMP) / GAP_RAMP).toInt()
+    val startGap = gap * shown.coerceIn(0f, GAP_RAMP) / GAP_RAMP
     return listOf(
-        ProgressSegment((shown * length + startGap).toInt().toFloat(), length.toInt().toFloat(), indicator = false),
-        ProgressSegment(0f, (shown * length).toInt().toFloat(), indicator = true)
+        ProgressSegment(shown * length + startGap, length, indicator = false),
+        ProgressSegment(0f, shown * length, indicator = true)
     ).filter { it.end > it.start }
 }
 
 internal class ProgressArc(val start: Float, val sweep: Float, val indicator: Boolean)
 
-internal fun circularProgressArcs(fraction: Float, radius: Float, corner: Float, gap: Int): List<ProgressArc> {
+internal fun circularProgressArcs(fraction: Float, radius: Float, corner: Float, gap: Float): List<ProgressArc> {
     val shown = fraction.coerceIn(0f, 1f)
-    val trackGap = (gap * shown.coerceIn(0f, GAP_RAMP) / GAP_RAMP).toInt().toFloat()
+    val trackGap = gap * shown.coerceIn(0f, GAP_RAMP) / GAP_RAMP
     return listOfNotNull(
         circularProgressArc(shown, 1f, trackGap, trackGap, radius, corner, indicator = false),
         circularProgressArc(0f, shown, 0f, 0f, radius, corner, indicator = true)
@@ -170,8 +170,8 @@ internal fun circularProgressArc(
 private class ProgressCircle(val center: Offset, val radius: Float, val thickness: Float, val corner: Float)
 
 private fun circleOf(scope: DrawScope): ProgressCircle = with(scope) {
-    val thickness = CIRCLE_THICKNESS.roundToPx()
-    ProgressCircle(center, (size.minDimension - thickness) / 2f, thickness.toFloat(), (thickness / 2).toFloat())
+    val thickness = CIRCLE_THICKNESS.toPx()
+    ProgressCircle(center, (size.minDimension - thickness) / 2f, thickness, thickness / 2f)
 }
 
 private fun DrawScope.drawProgressArc(color: Color, arc: ProgressArc, circle: ProgressCircle) {
@@ -216,7 +216,7 @@ private fun DrawScope.drawSegment(color: Color, from: Float, to: Float) {
     drawRoundRect(color, Offset(from, 0f), Size(to - from, size.height), CornerRadius(size.height / 2))
 }
 
-private val GAP_FRACTION_DP = 4.dp
+private val BAR_GAP = 4.dp
 private val CIRCLE_GAP = 4.dp
 private val CIRCLE_THICKNESS = 3.dp
 private const val CYCLE_MS = 1800

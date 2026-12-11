@@ -56,8 +56,8 @@ class MainScreenHoldTest {
         signatureShell.files = listOf(MainSignatureFile(SIGNATURE, "sign_label.png"))
         signatureShell.sizes[SIGNATURE] = MainImageSize(300, 100)
         signatureShell.starts = { operations.sign(it.starter, work::launch) }
-        fields.onText(MainField.X, "20")
-        fields.onText(MainField.Y, "30")
+        fields.enter(MainField.X, "20")
+        fields.enter(MainField.Y, "30")
         calls.clear()
     }
 
@@ -236,7 +236,7 @@ class MainScreenHoldTest {
     fun aRefusedFocusTakesTheShownTextSoItsDropStartsNothingEvenAfterTheTextChangedUnfocused() {
         fields.onFocus(MainField.ROWS, true)
         fields.onFocus(MainField.ROWS, false)
-        fields.onText(MainField.ROWS, "3")
+        fields.enter(MainField.ROWS, "3")
         state.fingerDown()
         fields.onFocus(MainField.ROWS, true)
         fields.onFocus(MainField.ROWS, false)
@@ -248,8 +248,8 @@ class MainScreenHoldTest {
     fun theHoldingFingerKeepsTheFocusOfTheFieldItPressesAndItsEditRebuildsWhenTheFingerLifts() {
         state.fingerDown()
         fields.onFocus(MainField.ROWS, true, pressed = true)
-        assertFalse("dropFocus ROWS" in calls)
-        fields.onText(MainField.ROWS, "3")
+        assertFalse("clearFocus ROWS" in calls)
+        fields.enter(MainField.ROWS, "3")
         fields.onFocus(MainField.ROWS, false)
         elapse(2_000)
         assertTrue(work.started.isEmpty())
@@ -265,8 +265,8 @@ class MainScreenHoldTest {
         fields.onFocus(MainField.ROWS, true, pressed = true)
         fields.onFocus(MainField.ROWS, false)
         fields.onFocus(MainField.COLUMNS, true)
-        assertTrue("dropFocus COLUMNS" in calls)
-        assertFalse("dropFocus ROWS" in calls)
+        assertTrue("clearFocus COLUMNS" in calls)
+        assertFalse("clearFocus ROWS" in calls)
         fields.onFocus(MainField.COLUMNS, false)
         state.fingerUp()
         assertNothingRunsAfterwards()
@@ -276,7 +276,7 @@ class MainScreenHoldTest {
     fun aPressedFieldKeepsNoFocusWhileAPageIsHeldOrDuringAWork() {
         operations.dragStarted()
         fields.onFocus(MainField.ROWS, true, pressed = true)
-        assertTrue("dropFocus ROWS" in calls)
+        assertTrue("clearFocus ROWS" in calls)
         fields.onFocus(MainField.ROWS, false)
         assertFalse(list.dragEnded())
         operations.dropped(changed = false)
@@ -284,7 +284,7 @@ class MainScreenHoldTest {
         assertTrue(state.works.start(MainWorkKind.READING_FILE) { reading.await() })
         calls.clear()
         fields.onFocus(MainField.ROWS, true, pressed = true)
-        assertTrue("dropFocus ROWS" in calls)
+        assertTrue("clearFocus ROWS" in calls)
         fields.onFocus(MainField.ROWS, false)
         reading.complete(Unit)
         settle()
@@ -294,7 +294,7 @@ class MainScreenHoldTest {
     @Test
     fun aFieldLeftAsTheFingerComesDownStillStartsItsRebuildAndTheFingerIsNoHold() {
         fields.onFocus(MainField.COLUMNS, true)
-        fields.onText(MainField.COLUMNS, "2")
+        fields.enter(MainField.COLUMNS, "2")
         fields.onFocus(MainField.COLUMNS, false)
         state.fingerDown()
         assertStarted(PdfOperationKind.LAYOUT)
@@ -523,7 +523,7 @@ class MainScreenHoldTest {
         calls.clear()
         turnEverything()
         assertEquals(shown, switches())
-        assertEquals(listOf("showSwitches", "showSwitches", "showSwitches", "showSwitches", "dropFocus ROWS"), calls)
+        assertEquals(listOf("clearFocus ROWS"), calls)
     }
 
     private fun assertInputTaken() {
@@ -532,8 +532,7 @@ class MainScreenHoldTest {
         turnEverything()
         assertEquals(turned, switches())
         assertTrue("chooseFile" in calls)
-        assertFalse("showSwitches" in calls)
-        assertFalse("dropFocus ROWS" in calls)
+        assertFalse("clearFocus ROWS" in calls)
         assertStarted(PdfOperationKind.LAYOUT)
     }
 
@@ -586,18 +585,8 @@ class MainScreenHoldTest {
         override val templates = TEMPLATES
         override val hasWorkFile = true
 
-        override fun show(texts: List<MainField>) = Unit
-
-        override fun showSwitches() {
-            calls += "showSwitches"
-        }
-
-        override fun refresh(field: MainField) = Unit
-
-        override fun clearFocus(fields: List<MainField>) = Unit
-
-        override fun dropFocus(field: MainField) {
-            calls += "dropFocus $field"
+        override fun clearFocus(fields: List<MainField>) {
+            calls += "clearFocus ${fields.joinToString()}"
         }
 
         override fun chooseFile() {
@@ -607,8 +596,6 @@ class MainScreenHoldTest {
         override fun tell(message: MainScreenMessage) {
             calls += "tell $message"
         }
-
-        override fun showButtons() = Unit
     }
 
     private class FakeStore : SettingsStore {

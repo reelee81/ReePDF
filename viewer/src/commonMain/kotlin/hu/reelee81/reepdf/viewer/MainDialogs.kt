@@ -50,7 +50,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalAutofillManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -70,7 +69,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.offset
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainOperations
 import hu.reelee81.reepdf.viewer.resources.Res
@@ -261,7 +259,6 @@ private fun UpdateWindow(window: MainProgressWindow, style: MainDialogStyle) {
 @Composable
 private fun ProgressFrame(style: MainDialogStyle, padding: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
     ViewerDialog(
-        colors = style.colors,
         viewerColors = style.viewerColors,
         overlayColor = style.palette.dialogOverlayBackgroundColor,
         mainPanelWidth = style.mainPanelWidth,
@@ -298,7 +295,6 @@ private fun MainDialogFrame(
     content: @Composable ColumnScope.() -> Unit
 ) {
     ViewerDialog(
-        colors = style.colors,
         viewerColors = style.viewerColors,
         overlayColor = style.palette.dialogOverlayBackgroundColor,
         mainPanelWidth = style.mainPanelWidth,
@@ -687,16 +683,16 @@ private fun PasswordField(dialog: MainScreenDialog.Password, dialogs: MainScreen
     val hiddenIcon = rememberVectorPainter(ViewerIcons.visibilityOff)
     val shownIcon = rememberVectorPainter(ViewerIcons.visibilityOn)
     val text = TextStyle(
-        color = style.colors.edittextTextColor.default,
+        color = style.viewerColors.fieldText.default,
         fontSize = with(density) { FIELD_TEXT_SIZE.toSp() },
         fontFamily = style.fontFamily,
         textAlign = TextAlign.Center
     )
     val hintColor = if (dialog.error == null) style.viewerColors.passwordHint else style.viewerColors.passwordError
-    val line = style.colors.edittextBgColor
+    val line = style.viewerColors.fieldLine
     val selection = TextSelectionColors(
-        handleColor = style.colors.appControlActivatedOtherColor.default,
-        backgroundColor = style.colors.appControlActivatedBgColor.default
+        handleColor = style.viewerColors.textCursor,
+        backgroundColor = style.viewerColors.textSelection
     )
     LaunchedEffect(dialog) {
         focus.requestFocus()
@@ -712,7 +708,7 @@ private fun PasswordField(dialog: MainScreenDialog.Password, dialogs: MainScreen
             .padding(horizontal = FIELD_INSET_SIDE)
             .drawBehind {
                 val thickness = (if (focused) FIELD_LINE_FOCUSED else FIELD_LINE).toPx()
-                val bottom = size.height - FIELD_INSET_BOTTOM.toPx().toInt()
+                val bottom = size.height - FIELD_INSET_BOTTOM.toPx()
                 drawRect(
                     if (focused) line.of(ReeColorState.FOCUSED) else line.default,
                     Offset(0f, bottom - thickness),
@@ -730,6 +726,7 @@ private fun PasswordField(dialog: MainScreenDialog.Password, dialogs: MainScreen
                         focused = it.isFocused
                         dialog.focused = it.isFocused
                     }
+                    .fieldKeys(null)
                     .semantics {
                         customActions = listOf(
                             CustomAccessibilityAction(toggle) {
@@ -746,9 +743,9 @@ private fun PasswordField(dialog: MainScreenDialog.Password, dialogs: MainScreen
                     showKeyboardOnFocus = false
                 ),
                 onKeyboardAction = { dialogs.acceptPassword() },
-                cursorBrush = SolidColor(style.colors.appControlActivatedOtherColor.default),
+                cursorBrush = SolidColor(style.viewerColors.textCursor),
                 decorator = { field ->
-                    Box(Modifier.fieldInsets().fillMaxWidth().height(FIELD_HEIGHT), contentAlignment = Alignment.BottomCenter) {
+                    Box(Modifier.padding(FIELD_INSETS).fillMaxWidth().height(FIELD_HEIGHT), contentAlignment = Alignment.BottomCenter) {
                         if (dialog.input.text.isEmpty()) {
                             BasicText(hint, Modifier.fillMaxWidth(), style = text.copy(color = hintColor), maxLines = 1)
                         }
@@ -764,7 +761,7 @@ private fun PasswordField(dialog: MainScreenDialog.Password, dialogs: MainScreen
             Modifier.viewerTooltip(toggle)
                 .clearAndSetSemantics { }
                 .clickable(interactionSource = null, indication = null) { dialogs.togglePasswordVisible() }
-                .fieldInsets()
+                .padding(FIELD_INSETS)
                 .size(EYE_SIZE)
         ) {
             Image(
@@ -775,13 +772,6 @@ private fun PasswordField(dialog: MainScreenDialog.Password, dialogs: MainScreen
             )
         }
     }
-}
-
-private fun Modifier.fieldInsets(): Modifier = layout { measurable, constraints ->
-    val top = FIELD_INSET_TOP.toPx().toInt()
-    val bottom = FIELD_PADDING_BOTTOM.roundToPx() + FIELD_INSET_BOTTOM.toPx().toInt()
-    val placeable = measurable.measure(constraints.offset(vertical = -(top + bottom)))
-    layout(placeable.width, placeable.height + top + bottom) { placeable.place(0, top) }
 }
 
 private val POSITION_CELLS = listOf(
@@ -830,6 +820,7 @@ private val FIELD_INSET_SIDE = 4.dp
 private val FIELD_INSET_TOP = 10.dp
 private val FIELD_INSET_BOTTOM = 7.dp
 private val FIELD_PADDING_BOTTOM = 4.dp
+private val FIELD_INSETS = PaddingValues(top = FIELD_INSET_TOP, bottom = FIELD_PADDING_BOTTOM + FIELD_INSET_BOTTOM)
 private val FIELD_LINE = 1.dp
 private val FIELD_LINE_FOCUSED = 2.dp
 private val EYE_GAP = 8.dp

@@ -77,7 +77,6 @@ import org.jetbrains.compose.resources.stringResource
 internal fun ViewerPages(
     state: ViewerState,
     colors: ViewerColors,
-    reeColors: ReeColors,
     fontFamily: FontFamily,
     onTap: () -> Unit,
     onCopy: () -> Unit,
@@ -120,7 +119,7 @@ internal fun ViewerPages(
     val glyphs = remember(measurer, fontFamily, editing) { ViewerTypedGlyphs(measurer, fontFamily) }
     val separator = stringResource(Res.string.decimal_separator)
     val sizeLabel = remember(measurer, fontFamily, separator) { ViewerSizeLabel(measurer, fontFamily, separator) }
-    val caretColor = reeColors.appControlActivatedOtherColor.default
+    val caretColor = colors.textCursor
     val typing = state.editor.typing
     var caretShown by remember { mutableStateOf(true) }
     var focusRequests by remember { mutableIntStateOf(0) }

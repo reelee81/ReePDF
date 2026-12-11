@@ -10,19 +10,4 @@ object MainListColumns {
     const val PITCH_DP = (PHONE_COLUMN_DP - 2 * COLUMN_SIDE_DP - 2 * LIST_SIDE_DP) / MIN_COLUMNS
 
     fun count(innerWidthDp: Float): Int = maxOf(MIN_COLUMNS, floor(innerWidthDp / PITCH_DP).toInt())
-
-    fun widths(total: Int, columns: Int): List<Int> {
-        val size = total / columns
-        val remainder = total % columns
-        var extra = 0
-        return List(columns) {
-            extra += remainder
-            if (extra > 0 && columns - extra < remainder) {
-                extra -= columns
-                size + 1
-            } else {
-                size
-            }
-        }
-    }
 }

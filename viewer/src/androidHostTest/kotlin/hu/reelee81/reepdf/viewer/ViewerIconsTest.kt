@@ -10,7 +10,8 @@ import org.w3c.dom.Element
 
 class ViewerIconsTest {
     @Test
-    fun arrowBackMatchesTheAppIcon() = assertMatchesApp("ic_arrow_back_24", ViewerIcons.ARROW_BACK_PATH)
+    fun arrowBackMatchesTheAppIcon() =
+        assertMatches(File("../app/src/main/res/drawable/ic_arrow_back_24.xml"), ViewerIcons.ARROW_BACK_PATH)
 
     @Test
     fun editMatchesItsDesign() = assertMatchesDesign("ic_edit_24", ViewerIcons.EDIT_PATH)
@@ -22,13 +23,13 @@ class ViewerIconsTest {
     fun visibilityOnMatchesItsDesign() = assertMatchesDesign("ic_visibility_on_24", ViewerIcons.VISIBILITY_ON_PATH)
 
     @Test
-    fun checkOnMatchesTheAppIcon() = assertMatchesApp("ic_check_on_24", ViewerIcons.CHECK_ON_PATH)
+    fun checkOnMatchesItsDesign() = assertMatchesDesign("ic_check_on_24", ViewerIcons.CHECK_ON_PATH)
 
     @Test
-    fun checkOffMatchesTheAppIcon() = assertMatchesApp("ic_check_off_24", ViewerIcons.CHECK_OFF_PATH)
+    fun checkOffMatchesItsDesign() = assertMatchesDesign("ic_check_off_24", ViewerIcons.CHECK_OFF_PATH)
 
     @Test
-    fun addMatchesTheAppIcon() = assertMatchesApp("ic_add_24", ViewerIcons.ADD_PATH)
+    fun addMatchesItsDesign() = assertMatchesDesign("ic_add_24", ViewerIcons.ADD_PATH)
 
     @Test
     fun positionsMatchTheirDesigns() {
@@ -163,6 +164,56 @@ class ViewerIconsTest {
     fun errorMatchesItsDesign() = assertMatchesDesign("ic_error_24", ViewerIcons.ERROR_PATH)
 
     @Test
+    fun profileButtonsMatchTheirDesigns() {
+        assertMatchesWideDesign("ic_profile_1_save_56x24", ViewerIcons.PROFILE_1_SAVE_PATH, ViewerIcons.PROFILE_WIDTH)
+        assertMatchesWideDesign("ic_profile_1_load_56x24", ViewerIcons.PROFILE_1_LOAD_PATH, ViewerIcons.PROFILE_WIDTH)
+        assertMatchesWideDesign("ic_profile_2_save_56x24", ViewerIcons.PROFILE_2_SAVE_PATH, ViewerIcons.PROFILE_WIDTH)
+        assertMatchesWideDesign("ic_profile_2_load_56x24", ViewerIcons.PROFILE_2_LOAD_PATH, ViewerIcons.PROFILE_WIDTH)
+    }
+
+    @Test
+    fun signatureSealMatchesItsDesign() =
+        assertMatchesWideDesign("ic_signature_seal_48x24", ViewerIcons.SIGNATURE_SEAL_PATH, ViewerIcons.SIGNATURE_SEAL_WIDTH)
+
+    @Test
+    fun addEmptyPageMatchesItsDesign() =
+        assertMatchesWideDesign("ic_add_empty_page_48x24", ViewerIcons.ADD_EMPTY_PAGE_PATH, ViewerIcons.ADD_EMPTY_PAGE_WIDTH)
+
+    @Test
+    fun addPdfImageMatchesItsDesign() =
+        assertMatchesWideDesign("ic_add_pdf_image_64x24", ViewerIcons.ADD_PDF_IMAGE_PATH, ViewerIcons.ADD_PDF_IMAGE_WIDTH)
+
+    @Test
+    fun rowMatchesItsDesign() = assertMatchesDesign("ic_row_24", ViewerIcons.ROW_PATH)
+
+    @Test
+    fun columnMatchesItsDesign() = assertMatchesDesign("ic_column_24", ViewerIcons.COLUMN_PATH)
+
+    @Test
+    fun marginMatchesItsDesign() = assertMatchesDesign("ic_margin_24", ViewerIcons.MARGIN_PATH)
+
+    @Test
+    fun landscapeMatchesItsDesign() = assertMatchesDesign("ic_landscape_24", ViewerIcons.LANDSCAPE_PATH)
+
+    @Test
+    fun frameMatchesItsDesign() = assertMatchesDesign("ic_frame", ViewerIcons.FRAME_PATH)
+
+    @Test
+    fun scaleMatchesItsDesign() = assertMatchesDesign("ic_scale_24", ViewerIcons.SCALE_PATH)
+
+    @Test
+    fun passwordMatchesItsDesign() = assertMatchesDesign("ic_password_24", ViewerIcons.PASSWORD_PATH)
+
+    @Test
+    fun printMatchesItsDesign() = assertMatchesDesign("ic_print_24", ViewerIcons.PRINT_PATH)
+
+    @Test
+    fun downloadMatchesItsDesign() = assertMatchesDesign("ic_download_24", ViewerIcons.DOWNLOAD_PATH)
+
+    @Test
+    fun shareMatchesItsDesign() = assertMatchesDesign("ic_share_24", ViewerIcons.SHARE_PATH)
+
+    @Test
     fun everyPathParses() {
         for (path in paths) {
             assertTrue(addPathNodes(path).isNotEmpty())
@@ -223,7 +274,24 @@ class ViewerIconsTest {
         ViewerIcons.LIST_START_PATH,
         ViewerIcons.LIST_END_PATH,
         ViewerIcons.DELETE_PATH,
-        ViewerIcons.SCROLL_BUTTON_PATH
+        ViewerIcons.SCROLL_BUTTON_PATH,
+        ViewerIcons.PROFILE_1_SAVE_PATH,
+        ViewerIcons.PROFILE_1_LOAD_PATH,
+        ViewerIcons.PROFILE_2_SAVE_PATH,
+        ViewerIcons.PROFILE_2_LOAD_PATH,
+        ViewerIcons.SIGNATURE_SEAL_PATH,
+        ViewerIcons.ROW_PATH,
+        ViewerIcons.COLUMN_PATH,
+        ViewerIcons.MARGIN_PATH,
+        ViewerIcons.LANDSCAPE_PATH,
+        ViewerIcons.FRAME_PATH,
+        ViewerIcons.SCALE_PATH,
+        ViewerIcons.ADD_EMPTY_PAGE_PATH,
+        ViewerIcons.ADD_PDF_IMAGE_PATH,
+        ViewerIcons.PASSWORD_PATH,
+        ViewerIcons.PRINT_PATH,
+        ViewerIcons.DOWNLOAD_PATH,
+        ViewerIcons.SHARE_PATH
     ) + ViewerIcons.POSITION_PATHS
 
     private fun drawnPaths(folder: File): List<String> =
@@ -234,8 +302,12 @@ class ViewerIconsTest {
             (0 until elements.length).map { (elements.item(it) as Element).getAttribute("android:pathData") }
         }
 
-    private fun assertMatchesApp(name: String, path: String) =
-        assertMatches(File("../app/src/main/res/drawable/$name.xml"), path)
+    private fun assertMatchesWideDesign(name: String, path: String, width: Int) =
+        assertMatches(
+            File("src/androidHostTest/resources/icons/$name.xml"),
+            path,
+            listOf("${width}dp", "24dp", "${(ViewerIcons.VIEWPORT * width / 24).toInt()}", "${ViewerIcons.VIEWPORT.toInt()}")
+        )
 
     private fun assertMatchesDesign(name: String, path: String) =
         assertMatches(File("src/androidHostTest/resources/icons/$name.xml"), path)

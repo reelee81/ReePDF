@@ -35,7 +35,6 @@ class ReePaletteTest {
     private fun named(p: ReePalette): Map<String, Color> = mapOf(
         "black" to p.black,
         "white" to p.white,
-        "transparent" to p.transparent,
         "app_background_color" to p.appBackgroundColor,
         "bitmap_tv_background_color" to p.bitmapTvBackgroundColor,
         "dialog_overlay_background_color" to p.dialogOverlayBackgroundColor,
@@ -44,7 +43,6 @@ class ReePaletteTest {
         "crop_shade_color" to p.cropShadeColor,
         "crop_grid_color" to p.cropGridColor,
         "gummy_150" to p.gummy150,
-        "gummy_125" to p.gummy125,
         "gummy_100" to p.gummy100,
         "gummy_075" to p.gummy075,
         "bubble_125" to p.bubble125,
@@ -57,7 +55,11 @@ class ReePaletteTest {
         "lemon_100" to p.lemon100,
         "orange_100" to p.orange100,
         "green_100" to p.green100,
-        "thumb_dark_light_075" to p.thumbDarkLight075,
+        "cherry_100" to p.cherry100,
+        "persimmon_100" to p.persimmon100,
+        "pearl_100" to p.pearl100,
+        "neutral_090" to p.neutral090,
+        "neutral_010" to p.neutral010,
         "thumb_dark_light_050" to p.thumbDarkLight050,
         "dark_light_100" to p.darkLight100,
         "dark_light_095" to p.darkLight095,
@@ -67,11 +69,9 @@ class ReePaletteTest {
         "dark_light_065" to p.darkLight065,
         "dark_light_050" to p.darkLight050,
         "dark_light_038" to p.darkLight038,
-        "dark_light_035" to p.darkLight035,
         "dark_light_025" to p.darkLight025,
         "dark_light_020" to p.darkLight020,
         "dark_light_010" to p.darkLight010,
-        "dark_light_005" to p.darkLight005,
         "dark_light_000" to p.darkLight000
     )
 }

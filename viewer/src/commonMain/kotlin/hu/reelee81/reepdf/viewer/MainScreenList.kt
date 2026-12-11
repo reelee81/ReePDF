@@ -53,7 +53,6 @@ interface MainListShell {
 }
 
 class MainScreenList internal constructor(
-    private val shell: MainScreenShell,
     private val held: () -> Boolean,
     private val shown: () -> NupConfig
 ) {
@@ -209,13 +208,11 @@ class MainScreenList internal constructor(
     fun toggle(slot: Int) {
         if (held()) return
         select(slot, !isSelected(slot))
-        shell.showButtons()
     }
 
     fun toggleAll() {
         if (held()) return
         selectAll(!buttons.allSelected)
-        shell.showButtons()
     }
 
     internal fun selectAll(checked: Boolean): List<Int> {
@@ -358,7 +355,6 @@ class MainScreenList internal constructor(
     fun resetPositions(position: Int) {
         defaultPosition = position
         replaceArrays(PageArrays(arrays.rotation, IntArray(arrays.position.size) { position }, arrays.crops))
-        shell.showButtons()
     }
 
     private fun replaceArrays(arrays: PageArrays) {

@@ -40,9 +40,9 @@ class ViewerTooltipPlacementTest {
     }
 
     @Test
-    fun anOddWidthDifferenceIsTruncatedTowardZero() {
+    fun anOddWidthDifferenceRoundsHalfUpLikeComposeCentering() {
         assertEquals(IntOffset(473, 368), place(IntRect(500, 480, 545, 600), IntSize(100, 90)))
-        assertEquals(IntOffset(521, 368), place(IntRect(500, 480, 545, 600), IntSize(2, 90)))
+        assertEquals(IntOffset(522, 368), place(IntRect(500, 480, 545, 600), IntSize(2, 90)))
     }
 
     @Test

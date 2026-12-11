@@ -26,17 +26,50 @@ class MainFieldsTest {
         assertTyped(MainField.MARGIN, "10", 2, 2, "1", FieldEdit.Refused)
         assertTyped(MainField.MARGIN, "", 0, 0, "101", FieldEdit.Refused)
         assertTyped(MainField.X, "", 0, 0, "999", FieldEdit.Kept)
-        assertTyped(MainField.X, "", 0, 0, "abc", FieldEdit.Kept)
         assertTyped(MainField.Y, "12", 2, 2, "34", FieldEdit.Cut(1))
         assertTyped(MainField.Y, "123", 0, 3, "9876", FieldEdit.Cut(3))
         assertTyped(MainField.NAME, "Label", 5, 5, "_[YYYY]_[MM]_[DD]", FieldEdit.Kept)
     }
 
     @Test
+    fun aLineBreakNeverEntersTheFileName() {
+        assertTyped(MainField.NAME, "Label", 5, 5, "\n", FieldEdit.Filtered(""))
+        assertTyped(MainField.NAME, "", 0, 0, "Own\r\nLabel\n", FieldEdit.Filtered("OwnLabel"))
+        assertTyped(MainField.NAME, "Label", 0, 5, "Sheet ő", FieldEdit.Kept)
+        assertTyping(MainField.NAME, "Sheet", 5, 5, "\n_1", "Sheet_1", 7)
+        assertTyping(MainField.NAME, "Label", 5, 5, "\r\n", "Label", 5)
+        assertSet(MainField.NAME, "Own\nLabel_[YYYY]\r\n", "OwnLabel_[YYYY]")
+    }
+
+    @Test
     fun theLengthLimitNeverSplitsASurrogatePair() {
-        assertTyped(MainField.X, "", 0, 0, "ab😀", FieldEdit.Cut(2))
-        assertTyped(MainField.X, "ab", 2, 2, "😀", FieldEdit.Cut(0))
-        assertTyped(MainField.X, "", 0, 0, "a😀b", FieldEdit.Cut(3))
+        assertTyped(MainField.X, "", 0, 0, "12😀", FieldEdit.Cut(2))
+        assertTyped(MainField.X, "12", 2, 2, "😀", FieldEdit.Cut(0))
+        assertTyped(MainField.X, "", 0, 0, "1😀2", FieldEdit.Filtered("1"))
+    }
+
+    @Test
+    fun onlyDigitsEnterANumberFieldAfterTheLengthAndRangeRules() {
+        assertTyped(MainField.X, "", 0, 0, "abc", FieldEdit.Filtered(""))
+        assertTyped(MainField.X, "", 0, 0, "a1b", FieldEdit.Filtered("1"))
+        assertTyped(MainField.X, "", 0, 0, "a1b2", FieldEdit.Filtered("1"))
+        assertTyped(MainField.X, "12", 2, 2, "a3", FieldEdit.Filtered(""))
+        assertTyped(MainField.Y, "1", 1, 1, "\n2", FieldEdit.Filtered("2"))
+        assertTyped(MainField.Y, "12", 0, 2, "3 4", FieldEdit.Filtered("34"))
+        assertTyped(MainField.ROWS, "", 0, 0, "a1b", FieldEdit.Refused)
+        assertTyped(MainField.ROWS, "", 0, 0, "+5", FieldEdit.Filtered("5"))
+        assertTyped(MainField.ROWS, "5", 0, 0, "+", FieldEdit.Filtered(""))
+        assertTyped(MainField.MARGIN, "", 0, 0, "-0", FieldEdit.Filtered("0"))
+        assertTyped(MainField.COLUMNS, "", 0, 0, "\u0661\u0662", FieldEdit.Filtered(""))
+        assertTyping(MainField.X, "12", 1, 1, "a", "12", 1)
+        assertTyping(MainField.Y, "", 0, 0, "0a7", "7", 1)
+        assertTyping(MainField.Y, "245", 0, 3, " 1 ", "1", 1)
+    }
+
+    @Test
+    fun valuesSetByCodeKeepTheirNonDigitsAsBefore() {
+        assertSet(MainField.X, "a1", "a1")
+        assertSet(MainField.ROWS, "+5", "+5")
     }
 
     @Test
@@ -237,6 +270,7 @@ class MainFieldsTest {
             FieldEdit.Kept -> inserted
             is FieldEdit.Cut -> inserted.substring(0, edit.length)
             FieldEdit.Refused -> text.substring(start, end)
+            is FieldEdit.Filtered -> edit.text
         }
         val typed = text.substring(0, start) + replacement + text.substring(end)
         val zeros = MainFields.leadingZeros(field, typed)

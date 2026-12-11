@@ -23,26 +23,26 @@ sealed interface FieldEdit {
     data object Kept : FieldEdit
     data class Cut(val length: Int) : FieldEdit
     data object Refused : FieldEdit
+    data class Filtered(val text: String) : FieldEdit
 }
 
 object MainFields {
     private const val MAX_LENGTH = 3
 
     fun typed(field: MainField, text: CharSequence, start: Int, end: Int, inserted: CharSequence): FieldEdit {
-        if (!field.number) return FieldEdit.Kept
-        val cut = cut(text.length - (end - start), inserted)
-        val kept = if (cut == null) FieldEdit.Kept else FieldEdit.Cut(cut)
-        val range = field.range ?: return kept
-        val result = text.subSequence(0, start).toString() + inserted.subSequence(0, cut ?: inserted.length) +
-            text.subSequence(end, text.length)
-        return if (result.isEmpty() || inRange(result, range)) kept else FieldEdit.Refused
+        val edit = decided(field, text, start, end, inserted)
+        if (!field.number || edit == FieldEdit.Refused) return edit
+        val kept = if (edit is FieldEdit.Cut) inserted.subSequence(0, edit.length) else inserted
+        val digits = kept.filter { it in '0'..'9' }.toString()
+        return if (digits.length == kept.length) edit else FieldEdit.Filtered(digits)
     }
 
     fun set(field: MainField, value: String): String {
-        val shown = when (val edit = typed(field, "", 0, 0, value)) {
+        val shown = when (val edit = decided(field, "", 0, 0, value)) {
             FieldEdit.Kept -> value
             is FieldEdit.Cut -> value.substring(0, edit.length)
             FieldEdit.Refused -> ""
+            is FieldEdit.Filtered -> edit.text
         }
         return shown.substring(leadingZeros(field, shown))
     }
@@ -88,6 +88,19 @@ object MainFields {
     fun changedOnLeave(field: MainField, entered: String?, left: String?): Boolean =
         leaveValue(field, entered) != leaveValue(field, left)
 
+    private fun decided(field: MainField, text: CharSequence, start: Int, end: Int, inserted: CharSequence): FieldEdit {
+        if (!field.number) {
+            val kept = inserted.filterNot(::isLineBreak).toString()
+            return if (kept.length == inserted.length) FieldEdit.Kept else FieldEdit.Filtered(kept)
+        }
+        val cut = cut(text.length - (end - start), inserted)
+        val kept = if (cut == null) FieldEdit.Kept else FieldEdit.Cut(cut)
+        val range = field.range ?: return kept
+        val result = text.subSequence(0, start).toString() + inserted.subSequence(0, cut ?: inserted.length) +
+            text.subSequence(end, text.length)
+        return if (result.isEmpty() || inRange(result, range)) kept else FieldEdit.Refused
+    }
+
     private fun cut(rest: Int, inserted: CharSequence): Int? {
         var keep = MAX_LENGTH - rest
         if (keep <= 0) return 0
@@ -95,6 +108,8 @@ object MainFields {
         if (inserted[keep - 1].isHighSurrogate()) keep--
         return keep
     }
+
+    private fun isLineBreak(char: Char): Boolean = char == '\n' || char == '\r'
 
     private fun inRange(text: String, range: IntRange): Boolean = text.toIntOrNull()?.let { it in range } == true
 

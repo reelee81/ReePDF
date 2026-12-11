@@ -52,7 +52,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -172,7 +171,6 @@ private fun TooltipBubble(tip: ViewerTooltipTip, alpha: () -> Float, colors: Ree
         color = colors.menuTextColor.default,
         fontSize = with(density) { TEXT_SIZE.toSp() },
         lineHeight = with(density) { LINE_HEIGHT.toSp() },
-        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Proportional, LineHeightStyle.Trim.Both),
         letterSpacing = LETTER_SPACING,
         fontFamily = fontFamily,
         fontWeight = FontWeight.Normal,

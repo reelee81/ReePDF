@@ -44,7 +44,7 @@ import kotlinx.coroutines.launch
 internal class MainListScroller(private val list: MainScreenList, private val view: MainListView, private val metrics: MainListMetrics) {
     var dragging by mutableStateOf(false)
         private set
-    private var center by mutableIntStateOf(0)
+    private var top by mutableIntStateOf(0)
 
     fun paint(scope: DrawScope, icon: Painter, color: Color) {
         view.scrollerThumb = null
@@ -53,7 +53,7 @@ internal class MainListScroller(private val list: MainScreenList, private val vi
         val size = info.viewportSize
         if (size.width <= 0 || size.height <= 0) return
         val track = metrics.track(size.height)
-        val thumb = MainListGeometry.thumb(track, metrics.scrollerAspect, size.width, if (dragging) center else center(info, track))
+        val thumb = MainListGeometry.thumb(track, size.width, if (dragging) top else top(info, track))
         view.scrollerThumb = IntRect(thumb.left, thumb.top, thumb.left + thumb.width, thumb.top + thumb.height)
         scope.translate(thumb.left.toFloat(), thumb.top.toFloat()) {
             with(icon) { draw(Size(thumb.width.toFloat(), thumb.height.toFloat()), colorFilter = ColorFilter.tint(color)) }
@@ -65,9 +65,9 @@ internal class MainListScroller(private val list: MainScreenList, private val vi
         val info = view.grid.layoutInfo
         val size = info.viewportSize
         val track = metrics.track(size.height)
-        val center = center(info, track)
-        if (!MainListGeometry.onThumb(track, metrics.scrollerAspect, size.width, center, position.x, position.y)) return false
-        this.center = center
+        val top = top(info, track)
+        if (!MainListGeometry.onThumb(track, size.width, top, position.x, position.y)) return false
+        this.top = top
         dragging = true
         return true
     }
@@ -79,10 +79,8 @@ internal class MainListScroller(private val list: MainScreenList, private val vi
         val size = info.viewportSize
         val columns = info.maxSpan
         val maxScroll = MainListGeometry.maxScroll(list.count, columns, line, size.height, info.beforeContentPadding, info.afterContentPadding)
-        val (center, target) = MainListGeometry.dragTarget(
-            metrics.track(size.height), metrics.scrollerAspect, y, maxScroll, columns, line, list.count
-        )
-        this.center = center
+        val (top, target) = MainListGeometry.dragTarget(metrics.track(size.height), y, maxScroll, columns, line, list.count)
+        this.top = top
         view.grid.requestScrollToItem(target.index, target.offset)
     }
 
@@ -92,15 +90,15 @@ internal class MainListScroller(private val list: MainScreenList, private val vi
 
     suspend fun stopFling() = view.grid.stopScroll()
 
-    private fun center(info: LazyGridLayoutInfo, track: MainListTrack): Int {
+    private fun top(info: LazyGridLayoutInfo, track: MainListTrack): Int {
         val line = info.visibleItemsInfo.firstOrNull()?.size?.height ?: 0
-        if (line <= 0) return MainListGeometry.thumbCenter(track, metrics.scrollerAspect, 0, 0)
+        if (line <= 0) return MainListGeometry.thumbTop(track, 0, 0)
         val columns = info.maxSpan
         val scrolled = MainListGeometry.scrolled(view.grid.firstVisibleItemIndex, view.grid.firstVisibleItemScrollOffset, columns, line)
         val maxScroll = MainListGeometry.maxScroll(
             list.count, columns, line, info.viewportSize.height, info.beforeContentPadding, info.afterContentPadding
         )
-        return MainListGeometry.thumbCenter(track, metrics.scrollerAspect, scrolled, maxScroll)
+        return MainListGeometry.thumbTop(track, scrolled, maxScroll)
     }
 }
 

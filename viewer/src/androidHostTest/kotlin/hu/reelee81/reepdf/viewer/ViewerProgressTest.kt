@@ -6,18 +6,22 @@ import org.junit.Test
 
 class ViewerProgressTest {
     @Test
-    fun anEmptyBarIsTrackOnly() = assertSegments(linearProgressSegments(1000f, 11, 0f), "track 0-1000")
+    fun anEmptyBarIsTrackOnly() = assertSegments(linearProgressSegments(1000f, GAP, 0f), track(0f, 1000f))
 
     @Test
     fun aBarSplitsIntoIndicatorGapAndTrack() =
-        assertSegments(linearProgressSegments(1000f, 11, 0.25f), "track 261-1000", "indicator 0-250")
+        assertSegments(linearProgressSegments(1000f, GAP, 0.25f), track(261f, 1000f), indicator(250f))
 
     @Test
-    fun theGapGrowsInTheFirstPercentAndThePixelsAreCut() =
-        assertSegments(linearProgressSegments(1000f, 11, 0.00390625f), "track 7-1000", "indicator 0-3")
+    fun theGapGrowsInTheFirstPercentInFractionsOfAPixel() =
+        assertSegments(linearProgressSegments(1000f, GAP, 0.00390625f), track(8.203125f, 1000f), indicator(3.90625f))
 
     @Test
-    fun aFullBarIsIndicatorOnly() = assertSegments(linearProgressSegments(1000f, 11, 1f), "indicator 0-1000")
+    fun theSegmentEndsKeepTheirFractionsOfAPixel() =
+        assertSegments(linearProgressSegments(999.5f, GAP, 0.5f), track(510.75f, 999.5f), indicator(499.75f))
+
+    @Test
+    fun aFullBarIsIndicatorOnly() = assertSegments(linearProgressSegments(1000f, GAP, 1f), indicator(1000f))
 
     @Test
     fun aHalfCircleLeavesTheGapOnBothEndsOfTheTrack() {
@@ -38,6 +42,13 @@ class ViewerProgressTest {
         val arcs = circularProgressArcs(1f, RADIUS, CORNER, GAP)
         assertEquals(1, arcs.size)
         assertArc(arcs.single(), indicator = true, start = 0f, sweep = 367.3931f)
+    }
+
+    @Test
+    fun theCircleGapGrowsInFractionsOfAPixelToo() {
+        val arcs = circularProgressArcs(0.005f, RADIUS, CORNER, GAP)
+        assertArc(arcs[0], indicator = false, start = 5.0344f, sweep = 351.7311f)
+        assertArc(arcs[1], indicator = true, start = 0f, sweep = 1.8f)
     }
 
     @Test
@@ -69,11 +80,17 @@ class ViewerProgressTest {
         assertEquals(7f, end, DELTA)
     }
 
-    private fun assertSegments(segments: List<ProgressSegment>, vararg expected: String) =
-        assertEquals(
-            expected.toList(),
-            segments.map { "${if (it.indicator) "indicator" else "track"} ${it.start.toInt()}-${it.end.toInt()}" }
-        )
+    private fun assertSegments(segments: List<ProgressSegment>, vararg expected: ProgressSegment) {
+        assertEquals(expected.map { it.indicator }, segments.map { it.indicator })
+        expected.zip(segments).forEach { (wanted, segment) ->
+            assertEquals(wanted.start, segment.start, DELTA)
+            assertEquals(wanted.end, segment.end, DELTA)
+        }
+    }
+
+    private fun track(start: Float, end: Float) = ProgressSegment(start, end, indicator = false)
+
+    private fun indicator(end: Float) = ProgressSegment(0f, end, indicator = true)
 
     private fun assertArc(arc: ProgressArc, indicator: Boolean, start: Float, sweep: Float) {
         assertEquals(indicator, arc.indicator)
@@ -84,7 +101,7 @@ class ViewerProgressTest {
     private companion object {
         const val RADIUS = 62f
         const val CORNER = 4f
-        const val GAP = 11
+        const val GAP = 11f
         const val DELTA = 0.0001f
         const val ANGLE_DELTA = 0.001f
     }

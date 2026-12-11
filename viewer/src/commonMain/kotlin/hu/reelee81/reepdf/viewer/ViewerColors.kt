@@ -61,9 +61,45 @@ class ViewerColors private constructor(night: Boolean) {
     val thumbIcon = p.thumbDarkLight050
     val thumbIconLandscape = if (night) p.thumbDarkLight050 else p.darkLight100
     val thumbCropped = p.love50
+    val panelButton = ReeColor(
+        if (night) p.bubble100 else p.gummy100,
+        ReeColorState.DISABLED to (if (night) p.bubble050 else p.gummy150),
+        ReeColorState.PRESSED to (if (night) p.bubble125 else p.gummy075)
+    )
+    val panelButtonIcon = ReeColor(p.darkLight100, ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight025))
+    val panelLabel = if (night) p.darkLight100 else p.darkLight000
+    val panelAddIcon = if (night) p.darkLight100 else p.darkLight000
+    val fieldHint = if (night) p.darkLight025 else p.darkLight075
+    val fieldText = ReeColor(
+        if (night) p.darkLight100 else p.darkLight000,
+        ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight065)
+    )
+    val fieldLine = ReeColor(
+        if (night) p.darkLight100 else p.darkLight000,
+        ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight065),
+        ReeColorState.FOCUSED to p.teal100
+    )
+    val switchThumb = ReeColor(
+        if (night) p.darkLight100 else p.darkLight095,
+        ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight080),
+        ReeColorState.CHECKED to p.teal100
+    )
+    val switchTrack = ReeColor(
+        if (night) p.darkLight050 else p.darkLight075,
+        ReeColorState.DISABLED to (if (night) p.darkLight025 else p.darkLight065),
+        ReeColorState.CHECKED to (if (night) p.teal050 else p.teal150)
+    )
+    val switchMark = ReeColor(if (night) p.darkLight038 else p.darkLight065, ReeColorState.CHECKED to (if (night) p.teal025 else p.teal100))
+    val fieldErrorIcon = p.persimmon100
+    val errorBubbleBar = p.cherry100
+    val errorBubbleBody = if (night) p.pearl100 else p.black.copy(alpha = ERROR_BODY_ALPHA)
+    val errorBubbleText = if (night) p.neutral010 else p.neutral090
+    val textCursor = p.teal100
+    val textSelection = if (night) p.teal050 else p.teal150
 
     companion object {
         private const val CHOOSER_LINE_ALPHA = 0.12f
+        private const val ERROR_BODY_ALPHA = 230 / 255f
 
         val light = ViewerColors(night = false)
         val dark = ViewerColors(night = true)

@@ -1,10 +1,12 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageBitmapConfig
 import androidx.compose.ui.graphics.colorspace.ColorSpace
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import hu.reelee81.reepdf.core.FileNameTemplates
+import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainProgressText
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.PageArrays
@@ -17,6 +19,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 internal class FakeResult(val applied: MainApplied?) : PdfOperationResult
+
+internal fun MainScreenFields.enter(field: MainField, text: String) = state(field).setTextAndPlaceCursorAtEnd(text)
 
 internal class FakeRunner(private val calls: MutableList<String>) : MainScreenRunner {
     private val mutableState = MutableStateFlow<PdfOperationState>(PdfOperationState.Idle)
@@ -160,10 +164,6 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
 
     override fun dropCancelCopies() {
         calls += "dropCancelCopies"
-    }
-
-    override fun refreshChecks() {
-        calls += "refreshChecks"
     }
 
     override fun clearWorkspace() {
@@ -391,10 +391,6 @@ internal class FakeDialogShell(private val calls: MutableList<String>) : MainDia
 
     override fun writeEmail(address: String) {
         calls += "email $address"
-    }
-
-    override fun insertIntoName(text: String) {
-        calls += "name $text"
     }
 }
 

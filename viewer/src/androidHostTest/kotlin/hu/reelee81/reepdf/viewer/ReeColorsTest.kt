@@ -21,14 +21,6 @@ class ReeColorsTest {
         assertEquals(appColors("values-night", "color-night", kotlin.keys), kotlin)
     }
 
-    @Test
-    fun stateRulesApplyInOrderBeforeTheDefault() {
-        val color = ReeColors.light.switchThumbColor
-        assertEquals(ReePalette.light.darkLight095, color.of())
-        assertEquals(ReePalette.light.teal100, color.of(ReeColorState.CHECKED))
-        assertEquals(ReePalette.light.darkLight080, color.of(ReeColorState.CHECKED, ReeColorState.DISABLED))
-    }
-
     private fun kotlinColors(colors: ReeColors): Map<String, List<String>> =
         ReeColors::class.java.declaredMethods
             .filter { it.parameterCount == 0 && it.returnType == ReeColor::class.java && it.name.startsWith("get") }

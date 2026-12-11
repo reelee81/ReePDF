@@ -95,5 +95,112 @@ class ViewerColorsTest {
         )
     }
 
+    @Test
+    fun theTopPanelColorsKeepTheOldLightValues() {
+        assertEquals(
+            listOf(
+                "#FF0062FF", "#FF7FB0FF", "#FF0049BF", "#FFFFFFFF", "#FF404040", "#FF000000", "#FF000000",
+                "#FFBFBFBF", "#FFA6A6A6", "#FF03DAC5", "#FFEE6014", "#FFFF0030", "#E6000000", "#FFE6E0E9"
+            ),
+            panelColors(ViewerColors.light)
+        )
+    }
+
+    @Test
+    fun theTopPanelColorsKeepTheOldDarkValues() {
+        assertEquals(
+            listOf(
+                "#FF003EA2", "#FF001F51", "#FF406EB9", "#FFFFFFFF", "#FF808080", "#FFFFFFFF", "#FFFFFFFF",
+                "#FF404040", "#FF616161", "#FF02564D", "#FFEE6014", "#FFFF0030", "#FFF3F3F3", "#FF1D1B20"
+            ),
+            panelColors(ViewerColors.dark)
+        )
+    }
+
+    private fun panelColors(colors: ViewerColors): List<String> =
+        listOf(
+            colors.panelButton.default,
+            colors.panelButton.of(ReeColorState.DISABLED, ReeColorState.PRESSED),
+            colors.panelButton.of(ReeColorState.PRESSED),
+            colors.panelButtonIcon.default,
+            colors.panelButtonIcon.of(ReeColorState.DISABLED),
+            colors.panelLabel,
+            colors.panelAddIcon,
+            colors.fieldHint,
+            colors.switchMark.default,
+            colors.switchMark.of(ReeColorState.CHECKED),
+            colors.fieldErrorIcon,
+            colors.errorBubbleBar,
+            colors.errorBubbleBody,
+            colors.errorBubbleText
+        ).map(::hex)
+
+    @Test
+    fun theFieldSwitchAndCheckColorsKeepTheOldLightValues() {
+        assertEquals(
+            listOf(
+                "#FF000000", "#FFA6A6A6",
+                "#FF000000", "#FFA6A6A6", "#FF03DAC5",
+                "#FFF2F2F2", "#FFCCCCCC", "#FF03DAC5",
+                "#FFBFBFBF", "#FFA6A6A6", "#FF81ECE2",
+                "#FF404040", "#FFA6A6A6", "#FF03DAC5"
+            ),
+            fieldColors(ViewerColors.light)
+        )
+    }
+
+    @Test
+    fun theFieldSwitchAndCheckColorsKeepTheOldDarkValues() {
+        assertEquals(
+            listOf(
+                "#FFFFFFFF", "#FF808080",
+                "#FFFFFFFF", "#FF808080", "#FF03DAC5",
+                "#FFFFFFFF", "#FF808080", "#FF03DAC5",
+                "#FF808080", "#FF404040", "#FF026D63",
+                "#FFFFFFFF", "#FF808080", "#FF03DAC5"
+            ),
+            fieldColors(ViewerColors.dark)
+        )
+    }
+
+    private fun fieldColors(colors: ViewerColors): List<String> =
+        listOf(
+            colors.fieldText.default,
+            colors.fieldText.of(ReeColorState.DISABLED),
+            colors.fieldLine.default,
+            colors.fieldLine.of(ReeColorState.DISABLED),
+            colors.fieldLine.of(ReeColorState.FOCUSED),
+            colors.switchThumb.default,
+            colors.switchThumb.of(ReeColorState.DISABLED),
+            colors.switchThumb.of(ReeColorState.CHECKED),
+            colors.switchTrack.default,
+            colors.switchTrack.of(ReeColorState.DISABLED),
+            colors.switchTrack.of(ReeColorState.CHECKED),
+            colors.check.default,
+            colors.check.of(ReeColorState.DISABLED),
+            colors.check.of(ReeColorState.CHECKED)
+        ).map(::hex)
+
+    @Test
+    fun theTextCursorAndSelectionColorsKeepTheOldValues() {
+        assertEquals(
+            listOf("#FF03DAC5", "#FF81ECE2", "#FF03DAC5", "#FF026D63"),
+            listOf(
+                ViewerColors.light.textCursor,
+                ViewerColors.light.textSelection,
+                ViewerColors.dark.textCursor,
+                ViewerColors.dark.textSelection
+            ).map(::hex)
+        )
+    }
+
+    @Test
+    fun stateRulesApplyInOrderBeforeTheDefault() {
+        val color = ViewerColors.light.switchThumb
+        assertEquals(ReePalette.light.darkLight095, color.of())
+        assertEquals(ReePalette.light.teal100, color.of(ReeColorState.CHECKED))
+        assertEquals(ReePalette.light.darkLight080, color.of(ReeColorState.CHECKED, ReeColorState.DISABLED))
+    }
+
     private fun hex(color: Color): String = "#%08X".format(color.toArgb())
 }
