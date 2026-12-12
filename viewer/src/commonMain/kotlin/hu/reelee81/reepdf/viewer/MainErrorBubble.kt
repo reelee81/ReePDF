@@ -5,27 +5,32 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.shadow.DropShadowPainter
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.ceil
 import kotlin.math.max
@@ -56,10 +61,13 @@ fun MainErrorBubble(text: TextLayoutResult, spot: () -> MainErrorBubblePlacement
     val size = geometry.size(geometry.textWidth(text), text.size.height)
     Box(
         modifier.size(with(density) { size.width.toDp() }, with(density) { size.height.toDp() })
-            .drawBehind {
-                val placed = spot() ?: return@drawBehind
-                drawErrorBubble(geometry, placed.above, placed.arrowX, style)
-                drawText(text, topLeft = Offset(geometry.textLeft, geometry.textTop(placed.above)))
+            .drawWithCache {
+                val placed = spot() ?: return@drawWithCache onDrawBehind { }
+                val shadow = obtainShadowContext().createDropShadowPainter(MainErrorBubbleShape(placed.above, placed.arrowX), ERROR_BUBBLE_SHADOW)
+                onDrawBehind {
+                    drawErrorBubble(geometry, placed.above, placed.arrowX, shadow, style)
+                    drawText(text, topLeft = Offset(geometry.textLeft, geometry.textTop(placed.above)))
+                }
             }
     )
 }
@@ -162,22 +170,30 @@ internal class MainErrorBubbleGeometry(private val scale: Float) {
     }
 }
 
-private fun DrawScope.drawErrorBubble(geometry: MainErrorBubbleGeometry, above: Boolean, arrowX: Float, style: MainPanelStyle) {
+internal data class MainErrorBubbleShape(private val above: Boolean, private val arrowX: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val geometry = MainErrorBubbleGeometry(density.density)
+        val path = boxPath(geometry, boxRect(geometry, above, size))
+        path.addPath(arrowPath(geometry, above, arrowX, size.height.toInt()))
+        return Outline.Generic(path)
+    }
+}
+
+private fun DrawScope.drawErrorBubble(
+    geometry: MainErrorBubbleGeometry,
+    above: Boolean,
+    arrowX: Float,
+    shadow: DropShadowPainter,
+    style: MainPanelStyle
+) {
     val colors = style.viewerColors
     val dark = style.night
     val unit = geometry.unit
-    val width = size.width.toInt()
     val height = size.height.toInt()
-    val box = Rect(geometry.boxLeft, geometry.boxTop(above), geometry.boxRight(width), geometry.boxBottom(above, height))
-    val arrow = arrowPath(geometry, above, arrowX, height, 0f)
+    val box = boxRect(geometry, above, size)
     drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint())
-    drawShadow(box, unit)
-    for ((step, alpha) in ARROW_HALO) {
-        translate(0f, ARROW_HALO_SHIFT_PX * unit) {
-            drawPath(arrowPath(geometry, above, arrowX, height, step * unit), Color.Black.copy(alpha = alpha / FULL_ALPHA))
-        }
-    }
-    val rounded = Path().apply { addRoundRect(RoundRect(box, CornerRadius(geometry.corner))) }
+    with(shadow) { draw(size) }
+    val rounded = boxPath(geometry, box)
     drawPath(rounded, Color.Black, blendMode = BlendMode.Clear)
     clipPath(rounded) {
         val barTop = geometry.barTop(above, height)
@@ -202,81 +218,28 @@ private fun DrawScope.drawErrorBubble(geometry: MainErrorBubbleGeometry, above: 
         }
         drawRect(colors.errorBubbleBar, Offset(box.left, barTop), Size(box.width, geometry.bar), blendMode = BlendMode.Src)
     }
-    drawPath(arrow, colors.errorBubbleBar)
+    drawPath(arrowPath(geometry, above, arrowX, height), colors.errorBubbleBar)
     drawContext.canvas.restore()
 }
 
-private fun arrowPath(geometry: MainErrorBubbleGeometry, above: Boolean, arrowX: Float, height: Int, grow: Float): Path {
-    val tip = geometry.arrowTip(above, height)
+private fun boxRect(geometry: MainErrorBubbleGeometry, above: Boolean, size: Size): Rect =
+    Rect(geometry.boxLeft, geometry.boxTop(above), geometry.boxRight(size.width.toInt()), geometry.boxBottom(above, size.height.toInt()))
+
+private fun boxPath(geometry: MainErrorBubbleGeometry, box: Rect): Path =
+    Path().apply { addRoundRect(RoundRect(box, CornerRadius(geometry.corner))) }
+
+private fun arrowPath(geometry: MainErrorBubbleGeometry, above: Boolean, arrowX: Float, height: Int): Path {
     val base = geometry.arrowBase(above, height)
-    val direction = if (above) 1f else -1f
-    val half = geometry.arrowHalf + grow * ARROW_SLANT
     return Path().apply {
-        moveTo(arrowX, tip + direction * grow * ARROW_RISE)
-        lineTo(arrowX - half, base - direction * grow)
-        lineTo(arrowX + half, base - direction * grow)
+        moveTo(arrowX, geometry.arrowTip(above, height))
+        lineTo(arrowX - geometry.arrowHalf, base)
+        lineTo(arrowX + geometry.arrowHalf, base)
         close()
     }
 }
 
-private fun DrawScope.drawShadow(box: Rect, unit: Float) {
-    val left = box.left - SIDE_OUT.size * unit - unit / 2
-    val right = box.right + SIDE_OUT.size * unit + unit / 2
-    val top = box.top - TOP_OUT.size * unit - unit / 2
-    val bottom = box.bottom + BOTTOM_OUT.size * unit + unit / 2
-    val horizontal = profile(left, right, box.left, box.right, SIDE_OUT, SIDE_IN, SIDE_IN, SIDE_OUT, unit)
-    val vertical = profile(top, bottom, box.top, box.bottom, TOP_OUT, TOP_IN, BOTTOM_IN, BOTTOM_OUT, unit)
-    drawRect(
-        Brush.horizontalGradient(*horizontal.map { (at, alpha) -> at to Color.Black.copy(alpha = alpha / FULL_ALPHA) }.toTypedArray(), startX = left, endX = right),
-        Offset(left, top),
-        Size(right - left, bottom - top)
-    )
-    drawRect(
-        Brush.verticalGradient(*vertical.map { (at, alpha) -> at to Color.Black.copy(alpha = alpha / SHADOW_PEAK) }.toTypedArray(), startY = top, endY = bottom),
-        Offset(left, top),
-        Size(right - left, bottom - top),
-        blendMode = BlendMode.DstIn
-    )
-}
-
-private fun profile(
-    start: Float,
-    end: Float,
-    near: Float,
-    far: Float,
-    nearOut: List<Float>,
-    nearIn: List<Float>,
-    farIn: List<Float>,
-    farOut: List<Float>,
-    unit: Float
-): List<Pair<Float, Float>> {
-    val span = end - start
-    fun at(position: Float) = ((position - start) / span).coerceIn(0f, 1f)
-    val stops = mutableListOf(0f to 0f)
-    nearOut.indices.reversed().forEach { stops += at(near - (it + HALF) * unit) to nearOut[it] }
-    nearIn.forEachIndexed { index, alpha -> stops += at(near + (index + HALF) * unit) to alpha }
-    stops += at(near + (nearIn.size + HALF) * unit) to SHADOW_PEAK
-    stops += at(far - (farIn.size + HALF) * unit) to SHADOW_PEAK
-    farIn.indices.reversed().forEach { stops += at(far - (it + HALF) * unit) to farIn[it] }
-    farOut.forEachIndexed { index, alpha -> stops += at(far + (index + HALF) * unit) to alpha }
-    stops += 1f to 0f
-    return stops
-}
-
+internal val ERROR_BUBBLE_SHADOW = Shadow(radius = 1.7.dp, offset = DpOffset(0.dp, 1.3.dp), alpha = 0.42f)
 private val TEXT_SIZE = 14.dp
-private const val FULL_ALPHA = 255f
-private const val HALF = 0.5f
-private const val SHADOW_PEAK = 106f
-private const val ARROW_RISE = 1.56f
-private const val ARROW_SLANT = 1.3f
-private const val ARROW_HALO_SHIFT_PX = 2f
-private val ARROW_HALO = listOf(6f to 1f, 5f to 1f, 4f to 1f, 3f to 3f, 2f to 3f, 1f to 5f)
-private val SIDE_OUT = listOf(45f, 34f, 24f, 16f, 10f, 5f, 2f)
-private val SIDE_IN = listOf(58f, 69f, 79f, 88f, 95f, 100f, 104f)
-private val TOP_OUT = listOf(10f, 5f, 2f)
-private val TOP_IN = listOf(15f, 22f, 33f, 45f, 57f, 68f, 79f, 87f, 94f, 99f, 104f)
-private val BOTTOM_IN = listOf(94f, 99f, 104f, 104f, 104f)
-private val BOTTOM_OUT = listOf(86f, 78f, 68f, 57f, 45f, 34f, 24f, 16f, 10f, 5f, 2f)
 private val LIGHT_SIDE = listOf(Color(0xEC000000))
 private val DARK_SIDE = listOf(Color(0xFFBABABA), Color(0xFFEFEFEF))
 private val LIGHT_TOP = listOf(Color(0xED222222), Color(0xE7111111))

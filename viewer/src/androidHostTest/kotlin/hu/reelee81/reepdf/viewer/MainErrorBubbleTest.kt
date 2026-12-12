@@ -89,6 +89,31 @@ class MainErrorBubbleTest {
         )
     }
 
+    @Test
+    fun theShadowStaysInsideTheBubbleWindow() {
+        for (scale in listOf(POCO, HONOR)) {
+            val geometry = MainErrorBubbleGeometry(scale)
+            val size = geometry.size(560, 46)
+            val reach = BLUR_SIGMAS * (ERROR_BUBBLE_SHADOW.radius.value * scale * SIGMA_PER_RADIUS + 0.5f)
+            val drop = ERROR_BUBBLE_SHADOW.offset.y.value * scale
+            val needed = mapOf(
+                "left" to (reach to geometry.boxLeft),
+                "right" to (reach to size.width - geometry.boxRight(size.width)),
+                "over the arrow" to (reach - drop to geometry.arrowTip(above = false, size.height)),
+                "over the box" to (reach - drop to geometry.boxTop(above = true)),
+                "under the box" to (reach + drop to size.height - geometry.boxBottom(above = false, size.height)),
+                "under the arrow" to (reach + drop to size.height - geometry.arrowTip(above = true, size.height))
+            )
+            assertEquals("scale $scale", emptySet<String>(), needed.filterValues { (length, room) -> length > room }.keys)
+        }
+    }
+
+    @Test
+    fun aBubbleMovedWithoutATurnKeepsItsShadowImage() {
+        val shapes = listOf(1536f, 1500f, 700f).map { place(ROWS_ICON, bottomLimit = it) }.map { MainErrorBubbleShape(it.above, it.arrowX) }
+        assertEquals(2, shapes.toSet().size)
+    }
+
     private fun place(icon: Rect, bottomLimit: Float, areaRight: Float = 1036f): MainErrorBubblePlacement.Spot =
         MainErrorBubblePlacement.place(560, 46, icon, numberField(icon), 44f, areaRight, bottomLimit, MainErrorBubbleGeometry(POCO), POCO)
 
@@ -107,6 +132,8 @@ class MainErrorBubbleTest {
     private companion object {
         const val POCO = 2.75f
         const val HONOR = 2.55f
+        const val BLUR_SIGMAS = 3f
+        const val SIGMA_PER_RADIUS = 0.57735f
         val ROWS_ICON = Rect(134f, 610f, 189f, 665f)
     }
 }

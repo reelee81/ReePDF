@@ -147,12 +147,13 @@ internal fun ViewerEditPanels(
         val background = viewerColors.popupBackground
         Layout(
             content = {
+                Box(Modifier.size(TAIL_HEIGHT * 2, TAIL_HEIGHT).viewerShadow(TailShape, ViewerShadow.WIDE))
                 Box(
-                    Modifier.graphicsLayer {
-                        shape = BubbleShape(place(this).tail.dp.toPx())
-                        shadowElevation = PANEL_SHADOW.toPx()
-                        clip = true
-                    }
+                    Modifier.viewerShadow(PanelBodyShape, ViewerShadow.WIDE)
+                        .graphicsLayer {
+                            shape = BubbleShape(place(this).tail.dp.toPx())
+                            clip = true
+                        }
                         .drawBehind { drawOutline(BubbleShape(place(this).tail.dp.toPx()).createOutline(size, layoutDirection, this), background) }
                         .pointerInput(Unit) { detectTapGestures { } }
                         .padding(start = PANEL_PADDING, top = PANEL_PADDING + TAIL_HEIGHT, end = PANEL_PADDING, bottom = PANEL_PADDING)
@@ -172,9 +173,12 @@ internal fun ViewerEditPanels(
             },
             modifier = Modifier.fillMaxSize()
         ) { measurables, constraints ->
-            val bubble = measurables.first().measure(constraints.copy(minWidth = 0, minHeight = 0))
+            val (tail, bubble) = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
             layout(constraints.maxWidth, constraints.maxHeight) {
-                bubble.placeRelativeWithLayer(place(this@Layout).left.dp.roundToPx(), top.roundToPx())
+                val at = place(this@Layout)
+                val left = at.left.dp.roundToPx()
+                tail.placeRelativeWithLayer(left + (at.tail.dp - TAIL_HEIGHT).roundToPx(), top.roundToPx())
+                bubble.placeRelativeWithLayer(left, top.roundToPx())
             }
         }
     }
@@ -199,8 +203,7 @@ internal class ViewerEditPanelPlace(val left: Float, val tail: Float) {
 private class BubbleShape(private val tail: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val height = with(density) { TAIL_HEIGHT.toPx() }
-        val corner = with(density) { PANEL_RADIUS.toPx() }
-        val body = Path().apply { addRoundRect(RoundRect(0f, height, size.width, size.height, CornerRadius(corner))) }
+        val body = Path().apply { addRoundRect(panelBody(size, density)) }
         val point = Path().apply {
             moveTo(tail - height, height + 1f)
             lineTo(tail, 0f)
@@ -209,6 +212,26 @@ private class BubbleShape(private val tail: Float) : Shape {
         }
         return Outline.Generic(Path.combine(PathOperation.Union, body, point))
     }
+}
+
+private object PanelBodyShape : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = Outline.Rounded(panelBody(size, density))
+}
+
+private object TailShape : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val path = Path().apply {
+            moveTo(0f, size.height)
+            lineTo(size.width / 2, 0f)
+            lineTo(size.width, size.height)
+            close()
+        }
+        return Outline.Generic(path)
+    }
+}
+
+private fun panelBody(size: Size, density: Density): RoundRect = with(density) {
+    RoundRect(0f, TAIL_HEIGHT.toPx(), size.width, size.height, CornerRadius(PANEL_RADIUS.toPx()))
 }
 
 private suspend fun PointerInputScope.closeOnTouch(editor: ViewerEditor) {
@@ -662,7 +685,6 @@ private val PANEL_MARGIN = 8.dp
 private val PANEL_EDGE = 16.dp
 private val PANEL_PADDING = 8.dp
 private val PANEL_RADIUS = 12.dp
-private val PANEL_SHADOW = 8.dp
 private val TAIL_HEIGHT = 8.dp
 private val ROW_HEIGHT = 56.dp
 internal val WIDTH_SLIDER_HEIGHT = ROW_HEIGHT

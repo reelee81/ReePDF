@@ -35,12 +35,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
@@ -105,7 +105,8 @@ internal fun ViewerDialogPanel(
         Modifier.dialogFrame(mainPanelWidth)
             .fillMaxWidth()
             .onPlaced { column.coordinates = it }
-            .shadow(PANEL_ELEVATION, PANEL_SHAPE, clip = false)
+            .viewerShadow(PANEL_SHAPE)
+            .graphicsLayer()
             .background(viewerColors.popupBackground, PANEL_SHAPE)
             .pointerInput(Unit) { detectTapGestures { } }
             .padding(padding),
@@ -286,7 +287,6 @@ internal fun dialogWidth(availableWidth: Dp, mainPanelWidth: Dp): Dp = minOf(ava
 internal val DIALOG_EDGE = 16.dp
 private val NO_PADDING = PaddingValues(0.dp)
 private val PANEL_SHAPE = RoundedCornerShape(12.dp)
-private val PANEL_ELEVATION = 3.dp
 private val TITLE_TOP = 16.dp
 private val TITLE_SIZE = 18.dp
 private val LINK_SIZE = 14.dp

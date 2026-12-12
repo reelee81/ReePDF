@@ -23,7 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -180,7 +179,7 @@ private fun TooltipBubble(tip: ViewerTooltipTip, alpha: () -> Float, colors: Ree
     Layout(
         content = {
             Box(
-                Modifier.shadow(ELEVATION, BUBBLE_SHAPE)
+                Modifier.viewerShadow(BUBBLE_SHAPE)
                     .background(background, BUBBLE_SHAPE)
                     .padding(horizontal = PADDING_HORIZONTAL, vertical = PADDING_VERTICAL)
             ) {
@@ -304,7 +303,6 @@ private const val FADE_MS = 500
 private val EDGE = 16.dp
 internal val SCREEN_SIDE = 6.dp
 private val GAP = 8.dp
-private val ELEVATION = 3.dp
 private val BUBBLE_SHAPE = RoundedCornerShape(8.dp)
 private val PADDING_HORIZONTAL = 12.dp
 private val PADDING_VERTICAL = 8.dp
