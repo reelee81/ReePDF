@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -54,6 +55,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.zIndex
+import hu.reelee81.reepdf.core.MainListButtons
 import hu.reelee81.reepdf.core.MainListColumns
 import hu.reelee81.reepdf.viewer.resources.Res
 import hu.reelee81.reepdf.viewer.resources.crop_title
@@ -81,6 +85,7 @@ import hu.reelee81.reepdf.viewer.resources.position_selected_pages
 import hu.reelee81.reepdf.viewer.resources.rotate_left
 import hu.reelee81.reepdf.viewer.resources.rotate_selected_pages_left
 import hu.reelee81.reepdf.viewer.resources.select
+import hu.reelee81.reepdf.viewer.resources.selection_partial
 import hu.reelee81.reepdf.viewer.resources.selection_select_all
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
@@ -173,6 +178,8 @@ private data class MainListIcons(
     val crop: Painter,
     val checkOn: Painter,
     val checkOff: Painter,
+    val checkBox: Painter,
+    val checkMark: Painter,
     val listStart: Painter,
     val listEnd: Painter,
     val delete: Painter,
@@ -187,6 +194,7 @@ private data class MainListTexts(
     val crop: String,
     val position: String,
     val selectAll: String,
+    val someSelected: String,
     val start: String,
     val end: String,
     val positionSelected: String,
@@ -204,6 +212,8 @@ private fun rememberMainListStyle(fontFamily: FontFamily): MainListStyle {
         crop = rememberVectorPainter(ViewerIcons.crop),
         checkOn = rememberVectorPainter(ViewerIcons.checkOn),
         checkOff = rememberVectorPainter(ViewerIcons.checkOff),
+        checkBox = rememberVectorPainter(ViewerIcons.checkBox),
+        checkMark = rememberVectorPainter(ViewerIcons.checkMark),
         listStart = rememberVectorPainter(ViewerIcons.listStart),
         listEnd = rememberVectorPainter(ViewerIcons.listEnd),
         delete = rememberVectorPainter(ViewerIcons.delete),
@@ -217,6 +227,7 @@ private fun rememberMainListStyle(fontFamily: FontFamily): MainListStyle {
         crop = stringResource(Res.string.crop_title),
         position = stringResource(Res.string.position),
         selectAll = stringResource(Res.string.selection_select_all),
+        someSelected = stringResource(Res.string.selection_partial),
         start = stringResource(Res.string.go_to_list_start),
         end = stringResource(Res.string.go_to_list_end),
         positionSelected = stringResource(Res.string.position_selected_pages),
@@ -244,7 +255,7 @@ private fun MainListHeader(screen: MainScreenState, view: MainListView, style: M
     val end = Modifier.width(HEADER).fillMaxHeight()
     val middle = Modifier.fillMaxHeight()
     Row(Modifier.fillMaxWidth().height(HEADER), horizontalArrangement = Arrangement.spacedBy(HEADER_GAP)) {
-        HeaderCheck(list, buttons.allSelected, buttons.hasPages, style, end)
+        HeaderCheck(list, buttons, style, end)
         HeaderButton("list_start", texts.start, icons.listStart, buttons.hasPages, style, middle.weight(1f)) {
             screen.unlessHeld { view.reveal(0) }
         }
@@ -264,23 +275,40 @@ private fun MainListHeader(screen: MainScreenState, view: MainListView, style: M
 }
 
 @Composable
-private fun HeaderCheck(list: MainScreenList, checked: Boolean, enabled: Boolean, style: MainListStyle, modifier: Modifier) {
+private fun HeaderCheck(list: MainScreenList, buttons: MainListButtons, style: MainListStyle, modifier: Modifier) {
     val label = style.texts.selectAll
-    val color = when {
-        !enabled -> style.colors.listCheck.of(ReeColorState.DISABLED)
-        checked -> style.colors.listCheck.of(ReeColorState.CHECKED)
-        else -> style.colors.listCheck.default
-    }
-    val icon = if (checked) style.icons.checkOn else style.icons.checkOff
+    val someSelected = style.texts.someSelected
+    val state = headerCheckState(buttons)
+    val boxColor = headerBoxColor(buttons, style.colors)
+    val markColor = headerMarkColor(buttons, style.colors)
+    val icons = style.icons
     val iconSize = style.metrics.icon
     Box(
         modifier.testTag("all_select")
             .viewerTooltip(label)
-            .semantics { contentDescription = label }
-            .toggleable(checked, enabled = enabled, interactionSource = null, indication = null, role = Role.Checkbox) { list.toggleAll() }
-            .drawBehind { drawIcon(icon, color, iconSize) }
+            .semantics {
+                contentDescription = label
+                if (state == ToggleableState.Indeterminate) stateDescription = someSelected
+            }
+            .triStateToggleable(state, enabled = buttons.hasPages, interactionSource = null, indication = null, role = Role.Checkbox) { list.toggleAll() }
+            .drawBehind {
+                drawIcon(if (state == ToggleableState.Off) icons.checkOff else icons.checkBox, boxColor, iconSize)
+                if (state != ToggleableState.Off) drawIcon(icons.checkMark, markColor, iconSize)
+            }
     )
 }
+
+internal fun headerCheckState(buttons: MainListButtons): ToggleableState = when {
+    buttons.allSelected -> ToggleableState.On
+    buttons.selectionActions -> ToggleableState.Indeterminate
+    else -> ToggleableState.Off
+}
+
+internal fun headerBoxColor(buttons: MainListButtons, colors: ViewerColors): Color =
+    if (buttons.hasPages) colors.listButton.default else colors.listButton.of(ReeColorState.DISABLED)
+
+internal fun headerMarkColor(buttons: MainListButtons, colors: ViewerColors): Color =
+    if (headerCheckState(buttons) == ToggleableState.Indeterminate) colors.listSomeSelected else colors.listButton.default
 
 @Composable
 private fun HeaderButton(

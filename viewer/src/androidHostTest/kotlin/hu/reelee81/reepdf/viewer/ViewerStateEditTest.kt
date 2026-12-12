@@ -1,5 +1,7 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -9,6 +11,7 @@ import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -93,6 +96,44 @@ class ViewerStateEditTest {
     }
 
     @Test
+    fun theTextMenuStaysHiddenUnderEverythingThatOpensOverThePages() {
+        val store = MemoryStore()
+        store.saved[1] = ViewerSignature(2f, listOf(floatArrayOf(0.1f, 0.1f)))
+        state.editor.signatures.attach(store)
+        val opening = CompletableDeferred<ViewerDocument>()
+        state.open(ViewerWait.Reason.OPENING, 0) { opening.await() }
+        assertFalse(state.showsTextMenu)
+        opening.complete(document)
+        state.onSize(VIEW_WIDTH, VIEW_HEIGHT, SPACING)
+        assertTrue(state.showsTextMenu)
+        state.startEditing()
+        assertTrue(state.showsTextMenu)
+
+        state.editor.tapSwatch()
+        assertFalse(state.showsTextMenu)
+        state.editor.closePanel()
+        assertTrue(state.showsTextMenu)
+
+        state.editor.question = ViewerEditQuestion.ERASE_ALL
+        assertFalse(state.showsTextMenu)
+        state.editor.question = null
+        assertTrue(state.showsTextMenu)
+
+        state.editor.openSignaturePad(0)
+        state.editor.closePanel()
+        assertNotNull(state.editor.signatures.pad)
+        assertFalse(state.showsTextMenu)
+        state.editor.signatures.cancelPad()
+        assertTrue(state.showsTextMenu)
+
+        state.editor.signatures.load()
+        state.editor.signatures.askDelete(1)
+        assertFalse(state.showsTextMenu)
+        state.editor.signatures.dismissDelete()
+        assertTrue(state.showsTextMenu)
+    }
+
+    @Test
     fun backDoesNothingWhileASignatureLineIsBeingDrawn() {
         state.editor.signatures.attach(MemoryStore())
         opened()
@@ -147,6 +188,61 @@ class ViewerStateEditTest {
         state.editor.selectTool(ViewerEditTool.TEXT)
         state.editor.tapText(0, ViewerTextPoint(50f, 100f), PAGE_WIDTH, PAGE_HEIGHT, 2f)
         state.editor.typeText(text, text.length)
+    }
+
+    @Test
+    fun theOpenBoxIsReportedWhereItIsDrawnAndItsHandlesOnlyForATouchedSelection() {
+        opened()
+        state.startEditing()
+        assertEquals(0, state.editor.undoSteps)
+        assertNull(state.typedBox())
+        typeSomething("Back home")
+        val open = checkNotNull(state.editor.typing)
+        val text = checkNotNull(open.mark.text)
+        val font = checkNotNull(state.editor.textFonts).font(text.weight)
+
+        for (index in listOf(0, 4, 9)) {
+            val (top, bottom) = ViewerTypedLayout.caretLine(font, text, index)
+            val (shownTop, shownBottom) = checkNotNull(state.typedCaretLine(index))
+            assertNear(checkNotNull(state.screenRect(0, Rect(top.x, top.y, top.x, top.y))).topLeft, shownTop)
+            assertNear(checkNotNull(state.screenRect(0, Rect(bottom.x, bottom.y, bottom.x, bottom.y))).topLeft, shownBottom)
+        }
+        val shown = ViewerTypedPlacement.shown(text, font, PAGE_WIDTH, PAGE_HEIGHT)
+        val box = checkNotNull(state.screenRect(0, Rect(shown[0], shown[1], shown[2], shown[3])))
+        assertEquals(box, state.typedBox())
+        assertEquals(1, state.editor.undoSteps)
+        assertFalse(state.editor.showsTypedHandles)
+
+        state.editor.selectText(0, ViewerTextPoint(52f, 100f))
+        state.editor.endSelecting()
+        assertTrue(state.editor.showsTypedHandles)
+        assertEquals(1, state.editor.undoSteps)
+        state.editor.moveCaret(2, 0)
+        assertFalse(state.editor.showsTypedHandles)
+        state.editor.selectAllTyped()
+        assertTrue(state.editor.showsTypedHandles)
+
+        val zoom = checkNotNull(state.viewport).zoom
+        assertTrue(state.editor.grabText(0, ViewerTextPoint(60f, 95f), 1f, 2f, 1f))
+        state.editor.dragText(ViewerTextPoint(80f, 105f))
+        val dragged = checkNotNull(state.typedBox())
+        assertEquals(box.left + 20f * zoom, dragged.left, 0.01f)
+        assertEquals(box.top + 10f * zoom, dragged.top, 0.01f)
+        assertNear(dragged.topLeft, checkNotNull(state.typedCaretLine(0)).first)
+        state.editor.endTextDrag()
+        assertEquals(2, state.editor.undoSteps)
+
+        state.editor.togglePause()
+        assertNull(state.typedCaretLine(0))
+        assertFalse(state.editor.showsTypedHandles)
+        assertEquals(2, state.editor.undoSteps)
+        state.editor.undo()
+        assertEquals(1, state.editor.undoSteps)
+    }
+
+    private fun assertNear(expected: Offset, actual: Offset) {
+        assertEquals(expected.x, actual.x, 0.01f)
+        assertEquals(expected.y, actual.y, 0.01f)
     }
 
     @Test

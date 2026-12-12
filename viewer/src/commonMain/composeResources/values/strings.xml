@@ -16,8 +16,8 @@
     <string name="search_no_match">No matching results</string>
     <string name="search_previous">Previous</string>
     <string name="search_next">Next</string>
-    <string name="selection_copy">Copy</string>
     <string name="selection_select_all">Select all</string>
+    <string name="selection_partial">Partially selected</string>
     <string name="selection_too_large">The selection is too large to copy.</string>
     <string name="page_description_text">Page %1$d: %2$s</string>
     <string name="page_description">Page %1$d</string>

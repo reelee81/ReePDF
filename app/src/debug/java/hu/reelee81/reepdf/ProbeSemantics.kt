@@ -15,7 +15,9 @@ import kotlin.math.roundToInt
 object ProbeSemantics {
     val COMMANDS = setOf("dlgBox", "dlgDesc", "dlgProgress")
 
-    fun run(screen: Activity, intent: Intent): String = find(screenNodes(screen.window.decorView), intent)
+    fun run(screen: Activity, intent: Intent): String = find(nodes(screen), intent)
+
+    fun nodes(screen: Activity): List<SemanticsNode> = screenNodes(screen.window.decorView)
 
     fun find(nodes: List<SemanticsNode>, intent: Intent): String {
         if (intent.getStringExtra(COMMAND) == "dlgProgress") return progress(nodes, intent)

@@ -53,7 +53,9 @@ fun viewerView(
         Font(blackFont, FontWeight.Black)
     )
     return ComposeView(context).apply {
-        setContent { ViewerScreen(state, actions, fontFamily, dimensionResource(mainPanelWidth)) }
+        setContent {
+            FieldTextMenus({ state.keyboardCover }) { ViewerScreen(state, actions, fontFamily, dimensionResource(mainPanelWidth)) }
+        }
     }
 }
 
@@ -110,7 +112,7 @@ fun mainDialogView(
         setContent {
             AsInflated(inflated) {
                 AutofillEndsWithTheScreen(dialogs)
-                MainDialogLayer(dialogs, signatures, operations, works, fontFamily, dimensionResource(mainPanelWidth))
+                FieldTextMenus { MainDialogLayer(dialogs, signatures, operations, works, fontFamily, dimensionResource(mainPanelWidth)) }
             }
         }
     }
@@ -159,12 +161,12 @@ fun showMainPanels(
     val bottomTooltip: (String, IntRect) -> Unit = { text, area -> tooltip(bottom, text, area) }
     top.setContent {
         AsInflated(inflated) {
-            MainTopPanel(screen, places, actions, fontFamily, dimensionResource(gap), topTooltip)
+            FieldTextMenus { MainTopPanel(screen, places, actions, fontFamily, dimensionResource(gap), topTooltip) }
         }
     }
     bottom.setContent {
         AsInflated(inflated) {
-            MainBottomPanel(screen, places, actions, fontFamily, dimensionResource(gap), bottomTooltip)
+            FieldTextMenus { MainBottomPanel(screen, places, actions, fontFamily, dimensionResource(gap), bottomTooltip) }
         }
     }
 }

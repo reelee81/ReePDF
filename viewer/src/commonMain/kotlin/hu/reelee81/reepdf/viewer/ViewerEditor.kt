@@ -1,16 +1,21 @@
 package hu.reelee81.reepdf.viewer
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged: (Set<Int>?) -> Unit) {
     private var document: ViewerDocument? = null
@@ -33,6 +38,7 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
     var textFonts by mutableStateOf<ViewerTextFonts?>(null)
     private var textDrag: TextDrag? = null
     private var weightDrag: ViewerTypingDraft? = null
+    private var textSelecting by mutableStateOf<TextSelecting?>(null)
 
     var journal: ViewerEditJournal? = null
     private var journalLive = 0L
@@ -58,6 +64,8 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
         private set
     var rowOpen by mutableStateOf(false)
         private set
+    val coversPages: Boolean
+        get() = panel != null || rowOpen
     var framed by mutableStateOf<ViewerFramedMark?>(null)
         private set
     var movedFramed by mutableStateOf<ViewerMark?>(null)
@@ -65,6 +73,8 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
     var typing by mutableStateOf<ViewerTypingDraft?>(null)
         private set
     var draggedText by mutableStateOf<ViewerMark?>(null)
+        private set
+    var caretReveals by mutableIntStateOf(0)
         private set
     private var pendingMarks by mutableStateOf(emptySet<ViewerMark>())
 
@@ -95,6 +105,7 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
             state = session.restore(restored.actions, restored.position)
             restored.pad?.let(signatures::restorePad)
             typing = restored.typing
+            if (restored.typing != null) caretReveals++
         }
         start()
         paused = resume.paused
@@ -115,6 +126,19 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
 
     val canRedo: Boolean
         get() = state.canRedo && !typingStep
+
+    val undoSteps: Int
+        get() = session.position + if (typingStep) 1 else 0
+
+    val showsTypedHandles: Boolean
+        get() = isActive && typing?.let { it.touch && it.hasSelection } == true
+
+    val holdsSelection: Boolean
+        get() = textSelecting != null
+
+    internal suspend fun awaitSelectionRelease() {
+        snapshotFlow { holdsSelection }.first { !it }
+    }
 
     private val typingStep: Boolean
         get() {
@@ -201,8 +225,8 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
             restyleFramed { ViewerFormMarks.restyled(it, symbolOf(it), color, ViewerFormMarks.width(it)) }
             return
         }
-        val open = typing ?: return
         if (settings.swatchTool != ViewerEditTool.TEXT) return
+        val open = settledBox() ?: return
         val color = settings.color(ViewerEditTool.TEXT)
         if (color != open.mark.color) showStepped(open, open.copy(mark = ViewerTypedPlacement.recolored(open.mark, color)))
     }
@@ -234,7 +258,7 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
         val weight = settings.weight
         val drag = weightDrag
         if (drag != null) {
-            if (weight == drag.mark.text?.weight) showTyping(drag) else showTyping(reweighted(drag, weight, fonts))
+            showTyping(if (weight == drag.mark.text?.weight) drag else reweighted(drag, weight, fonts), previewsWeight = true)
             return
         }
         if (weight == open.mark.text?.weight) return
@@ -246,10 +270,15 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
             restyleBase = null
             finishPreview(base, movedFramed)
         }
-        val drag = weightDrag ?: return
+        settledBox()
         weightDrag = null
-        val open = typing ?: return
-        if (open !== drag && open.mark.text?.weight != drag.mark.text?.weight) showStepped(drag, open)
+    }
+
+    private fun settledBox(): ViewerTypingDraft? {
+        val open = typing ?: return null
+        val drag = weightDrag ?: return open
+        if (open.mark.text?.weight != drag.mark.text?.weight) showStepped(drag, open)
+        return typing
     }
 
     private fun reweighted(draft: ViewerTypingDraft, weight: Int, fonts: ViewerTextFonts): ViewerTypingDraft {
@@ -501,37 +530,125 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
         showTyping(ViewerTypingDraft(mark, 0, pageWidth, pageHeight))
     }
 
-    fun typeText(text: String, cursor: Int) {
-        val open = typing ?: return
+    fun typeText(text: String, cursor: Int, anchor: Int = cursor) {
+        val open = settledBox() ?: return
         val fonts = textFonts ?: return
         val current = open.mark.text ?: return
         val font = fonts.font(current.weight)
         val filtered = ViewerTypedLayout.accepted(font, text)
-        val typedCaret = ViewerTypedLayout.accepted(font, text.take(cursor.coerceIn(0, text.length))).length.coerceAtMost(filtered.length)
-        val (accepted, caret) = ViewerTypedLayout.limited(current.text, filtered, typedCaret)
+        fun kept(at: Int) = ViewerTypedLayout.accepted(font, text.take(at.coerceIn(0, text.length))).length.coerceAtMost(filtered.length)
+        val (accepted, caret) = ViewerTypedLayout.limited(current.text, filtered, kept(cursor))
+        val start = if (accepted == filtered) kept(anchor) else caret
         if (accepted == current.text) {
-            if (caret != open.cursor) showTyping(open.copy(cursor = caret))
+            showSelection(open, start, caret)
             return
         }
         val mark = ViewerTypedPlacement.edited(open.mark, font, accepted, open.pageWidth, open.pageHeight)
-        showTyping(open.copy(mark = mark, cursor = caret, changed = true))
+        showTyping(open.copy(mark = mark, cursor = caret, anchor = start, touch = false, changed = true))
     }
 
     fun placeCaret(page: Int, point: ViewerTextPoint) {
-        val open = typing ?: return
+        val open = settledBox() ?: return
         val fonts = textFonts ?: return
         val text = open.mark.text ?: return
         if (open.mark.page != page) return
         val caret = ViewerTypedLayout.caretAt(fonts.font(text.weight), text, point)
-        if (caret != open.cursor) showTyping(open.copy(cursor = caret))
+        showSelection(open, caret, caret)
     }
 
-    fun moveCaret(cursor: Int) {
-        val open = typing ?: return
+    fun moveCaret(cursor: Int, anchor: Int = cursor) {
+        val open = settledBox() ?: return
         val length = open.mark.text?.text?.length ?: return
-        val caret = cursor.coerceIn(0, length)
-        if (caret != open.cursor) showTyping(open.copy(cursor = caret))
+        showSelection(open, anchor.coerceIn(0, length), cursor.coerceIn(0, length))
     }
+
+    private fun showSelection(open: ViewerTypingDraft, anchor: Int, cursor: Int) {
+        if (cursor != open.cursor || anchor != open.anchor || open.touch) showTyping(open.copy(cursor = cursor, anchor = anchor, touch = false))
+    }
+
+    fun selectText(page: Int, point: ViewerTextPoint) {
+        val open = settledBox() ?: return
+        val fonts = textFonts ?: return
+        val text = open.mark.text ?: return
+        if (!isActive || paused || open.mark.page != page) return
+        cancelGesture()
+        val font = fonts.font(text.weight)
+        val (low, high) = ViewerTypedWords.wordAt(font, text, point) ?: ViewerTypedLayout.caretAt(font, text, point).let { it to it }
+        showTyping(open.copy(anchor = low, cursor = high, touch = true), selecting = TextSelecting(low, high))
+    }
+
+    fun longPressText(page: Int, point: ViewerTextPoint, pageWidth: Float, pageHeight: Float, tolerance: Float) {
+        tapText(page, point, pageWidth, pageHeight, tolerance)
+        selectText(page, point)
+    }
+
+    fun beginHandleDrag(handle: ViewerSelection.Handle) {
+        val open = settledBox() ?: return
+        if (!isActive || paused) return
+        cancelGesture()
+        val fixed = if (handle == ViewerSelection.Handle.START) max(open.anchor, open.cursor) else min(open.anchor, open.cursor)
+        textSelecting = TextSelecting(fixed, fixed)
+    }
+
+    fun dragSelection(page: Int, point: ViewerTextPoint) {
+        val base = textSelecting ?: return
+        val open = typing ?: return
+        val fonts = textFonts ?: return
+        val text = open.mark.text ?: return
+        if (open.mark.page != page) return
+        val (anchor, cursor) = ViewerTypedWords.extended(base.low, base.high, ViewerTypedLayout.caretAt(fonts.font(text.weight), text, point))
+        if (anchor != open.anchor || cursor != open.cursor || !open.touch) showTyping(open.copy(anchor = anchor, cursor = cursor, touch = true), selecting = base)
+    }
+
+    fun endSelecting() {
+        if (textSelecting == null) return
+        textSelecting = null
+        val target = journal ?: return
+        target.append(typingRecordFor(typing))
+        compactJournal()
+    }
+
+    fun copyTyped(): String? {
+        val open = settledBox() ?: return null
+        val text = open.mark.text?.text ?: return null
+        if (!open.hasSelection) return null
+        val end = max(open.anchor, open.cursor)
+        val copied = text.substring(min(open.anchor, open.cursor), end)
+        showSelection(open, end, end)
+        return copied
+    }
+
+    fun cutTyped(): String? {
+        val open = typing ?: return null
+        val text = open.mark.text?.text ?: return null
+        if (!open.hasSelection) return null
+        val start = min(open.anchor, open.cursor)
+        val end = max(open.anchor, open.cursor)
+        typeText(text.removeRange(start, end), start)
+        return text.substring(start, end)
+    }
+
+    fun pasteTyped(clip: String) {
+        val open = typing ?: return
+        val text = open.mark.text?.text ?: return
+        val start = min(open.anchor, open.cursor)
+        val end = max(open.anchor, open.cursor)
+        typeText(text.substring(0, start) + clip + text.substring(end), start + clip.length)
+    }
+
+    fun selectAllTyped() {
+        val open = settledBox() ?: return
+        val length = open.mark.text?.text?.length ?: return
+        if (open.anchor != 0 || open.cursor != length || !open.touch) showTyping(open.copy(anchor = 0, cursor = length, touch = true))
+    }
+
+    fun leaveTouch() {
+        val open = settledBox() ?: return
+        if (open.touch) showTyping(open.copy(touch = false))
+    }
+
+    val grabsCorner: Boolean
+        get() = textDrag?.resize == true
 
     fun grabText(page: Int, point: ViewerTextPoint, handleReach: Float, tolerance: Float, margin: Float): Boolean {
         val open = typing ?: return false
@@ -545,6 +662,10 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
         textDrag = TextDrag(open, point, resize)
         draggedText = open.mark
         return true
+    }
+
+    fun startTextDragAt(point: ViewerTextPoint) {
+        textDrag = textDrag?.let { TextDrag(it.draft, point, it.resize) }
     }
 
     fun dragText(point: ViewerTextPoint) {
@@ -576,9 +697,8 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
     }
 
     fun commitTyping() {
-        val open = typing ?: return
+        val open = settledBox() ?: return
         textDrag = null
-        weightDrag = null
         draggedText = null
         val text = open.mark.text?.text.orEmpty()
         val step = when {
@@ -590,12 +710,21 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
         showTyping(null, step)
     }
 
-    private fun showTyping(draft: ViewerTypingDraft?, step: ViewerEditSession.Action? = null) {
-        val hidden = typing?.saved.orEmpty()
+    private fun showTyping(
+        draft: ViewerTypingDraft?,
+        step: ViewerEditSession.Action? = null,
+        selecting: TextSelecting? = null,
+        previewsWeight: Boolean = false
+    ) {
+        val before = typing
+        val hidden = before?.saved.orEmpty()
         val refs = step?.let(::performed)
         typing = draft
+        textSelecting = selecting
+        if (weightDrag != null && !previewsWeight) weightDrag = draft
+        if (draft != null && selecting == null && (draft.mark !== before?.mark || draft.cursor != before.cursor)) caretReveals++
         val target = journal
-        if (target != null) {
+        if (target != null && selecting == null) {
             val box = typingRecordFor(draft)
             target.append(if (step == null || refs == null) box else ViewerEditRecord.Performed(step, refs, box))
             compactJournal()
@@ -721,6 +850,7 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
             pendingSaved = emptySet()
             sync()
         }
+        endSelecting()
     }
 
     fun beginErase(page: Int, point: ViewerTextPoint, tolerance: Float) {
@@ -1101,6 +1231,7 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
         movedFramed = null
         textDrag = null
         weightDrag = null
+        textSelecting = null
         draggedText = null
         typing = null
         framed = null
@@ -1156,6 +1287,8 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
     private class FramedDrag(val framed: ViewerFramedMark, val start: ViewerTextPoint, val resize: Boolean)
 
     private class TextDrag(val draft: ViewerTypingDraft, val start: ViewerTextPoint, val resize: Boolean)
+
+    private class TextSelecting(val low: Int, val high: Int)
 
     private companion object {
         const val COMPACT_BYTES = 64L * 1024

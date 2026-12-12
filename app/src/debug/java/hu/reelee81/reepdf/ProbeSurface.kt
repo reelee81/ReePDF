@@ -13,7 +13,7 @@ import androidx.compose.ui.geometry.Rect as ComposeRect
 object ProbeSurface {
     fun box(screen: Activity, view: ViewerViewport?, bottomGap: Boolean): Rect? {
         view ?: return null
-        val root = composeRoot(screen.window.decorView) ?: return null
+        val root = root(screen) ?: return null
         val density = screen.resources.displayMetrics.density
         val bar = (BAR_DP * density).roundToInt()
         val gap = if (bottomGap) (BOTTOM_GAP_DP * density).roundToInt() else 0
@@ -40,6 +40,8 @@ object ProbeSurface {
             )
         )
     }
+
+    fun root(screen: Activity): View? = composeRoot(screen.window.decorView)
 
     private fun composeRoot(view: View): View? = when (view) {
         is RootForTest -> view

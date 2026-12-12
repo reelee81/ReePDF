@@ -1,5 +1,7 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.ui.graphics.lerp
+
 class ViewerColors private constructor(night: Boolean) {
     private val p = if (night) ReePalette.dark else ReePalette.light
 
@@ -53,11 +55,7 @@ class ViewerColors private constructor(night: Boolean) {
     val thumbText = p.darkLight100
     val listScroller = p.white
     val listButton = ReeColor(p.darkLight100, ReeColorState.DISABLED to (if (night) p.darkLight010 else p.darkLight065))
-    val listCheck = ReeColor(
-        if (night) p.darkLight050 else p.darkLight090,
-        ReeColorState.DISABLED to (if (night) p.darkLight010 else p.darkLight065),
-        ReeColorState.CHECKED to p.darkLight100
-    )
+    val listSomeSelected = lerp(listCard, listButton.default, if (night) SOME_SELECTED_DARK else SOME_SELECTED_LIGHT)
     val thumbIcon = p.thumbDarkLight050
     val thumbIconLandscape = if (night) p.thumbDarkLight050 else p.darkLight100
     val thumbCropped = p.love50
@@ -98,6 +96,8 @@ class ViewerColors private constructor(night: Boolean) {
     val textSelection = if (night) p.teal050 else p.teal150
 
     companion object {
+        private const val SOME_SELECTED_DARK = 0.5f
+        private const val SOME_SELECTED_LIGHT = 0.5f
         private const val CHOOSER_LINE_ALPHA = 0.12f
         private const val ERROR_BODY_ALPHA = 230 / 255f
 

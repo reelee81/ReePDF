@@ -101,9 +101,9 @@ internal fun ViewerEditPanels(
     modifier: Modifier = Modifier
 ) {
     val editor = state.editor
+    if (!editor.coversPages) return
     val panel = editor.panel
     val row = editor.rowOpen
-    if (panel == null && !row) return
     val tool = editor.settings.swatchTool
     BoxWithConstraints(modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().pointerInput(editor) { closeOnTouch(editor) })

@@ -442,6 +442,40 @@ class ViewerStateTest {
     }
 
     @Test
+    fun theSelectionKeepsItsOwnPageWhenANeighborFillsMoreOfTheView() {
+        val zoom = opened().zoom
+        assertEquals(0, state.selectionPage)
+        state.selection.selectAll(0)
+
+        state.scrollToY(0.7 * PAGE_HEIGHT * zoom)
+
+        assertEquals(1, state.currentPage)
+        assertEquals(0, state.selectionPage)
+        assertTrue(state.selection.isWholePage(state.selectionPage))
+
+        state.selection.selectAll(3)
+        assertEquals(3, state.selectionPage)
+    }
+
+    @Test
+    fun aSelectionOverSeveralPagesUsesTheShownOneOfThem() {
+        val zoom = opened().zoom
+        document.highlights = { floatArrayOf(10f, 20f, 50f, 30f) }
+        state.selection.selectAll(0)
+        assertTrue(state.selection.beginDrag(ViewerSelection.Handle.END))
+        state.selection.dragTo(2, ViewerTextPoint(50f, 25f))
+        state.selection.endDrag()
+        val pages = checkNotNull(state.layout)
+        assertEquals(0..2, state.selection.pages)
+
+        state.scrollToY(pages.top(1) * zoom)
+        assertEquals(1, state.selectionPage)
+        state.scrollToY(pages.top(5) * zoom)
+
+        assertEquals(2, state.selectionPage)
+    }
+
+    @Test
     fun aHandleIsGrabbedNearItsDropButNotFarAway() {
         val zoom = opened().zoom
         document.highlights = { page -> if (page == 0) floatArrayOf(100f, 20f, 300f, 30f) else FloatArray(0) }

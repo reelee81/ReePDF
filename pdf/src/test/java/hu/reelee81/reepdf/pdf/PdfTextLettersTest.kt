@@ -2,6 +2,7 @@ package hu.reelee81.reepdf.pdf
 
 import com.artifex.mupdf.fitz.Point
 import com.artifex.mupdf.fitz.Quad
+import hu.reelee81.reepdf.core.WordPunctuation
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,6 +12,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PdfTextLettersTest {
+    @Test
+    fun theTypedTextBoxTrimsTheSamePunctuationAsThePage() {
+        for (code in 0..0xFFFF) {
+            if (code in 0xD800..0xDFFF) continue
+            assertEquals("U+${code.toString(16)}", PdfTextLetters.trimmed(code), WordPunctuation.trimmed(code.toChar()))
+        }
+    }
+
     @Test
     fun theCaretsSitOnTheMidlineAtTheBottomCornersOfTheLetters() {
         val letters = page { line("abc") }

@@ -2,8 +2,9 @@ package hu.reelee81.reepdf.viewer
 
 object ViewerEditJournalFormat {
     private val MAGIC = byteArrayOf(0x52, 0x45, 0x45, 0x4A)
-    private const val VERSION = 2
+    private const val VERSION = 3
     private const val OLDEST_VERSION = 1
+    private const val SELECTION_VERSION = 3
     private const val HEAD = 9
     private const val FRAME = 5
     private const val CHECK = 4
@@ -90,14 +91,15 @@ object ViewerEditJournalFormat {
         val source = Source(input)
         val head = ByteArray(HEAD)
         if (source.fill(head, 0, HEAD) < HEAD) return ViewerEditJournalRead.Unreadable
-        if (!MAGIC.indices.all { head[it] == MAGIC[it] } || head[MAGIC.size].toInt() !in OLDEST_VERSION..VERSION) return ViewerEditJournalRead.Unreadable
+        val version = head[MAGIC.size].toInt()
+        if (!MAGIC.indices.all { head[it] == MAGIC[it] } || version !in OLDEST_VERSION..VERSION) return ViewerEditJournalRead.Unreadable
         val length = intAt(head, MAGIC.size + 1)
         if (length !in 0..MAX_IDENTITY) return ViewerEditJournalRead.Unreadable
         val name = ByteArray(length + CHECK)
         if (source.fill(name, 0, name.size) < name.size) return ViewerEditJournalRead.Unreadable
         if (Crc32.update(Crc32.update(0, head, 0, HEAD), name, 0, length) != intAt(name, length)) return ViewerEditJournalRead.Unreadable
         if (name.decodeToString(0, length) != identity) return ViewerEditJournalRead.None
-        val builder = Builder()
+        val builder = Builder(version)
         val complete = records(source, builder)
         return ViewerEditJournalRead.Found(builder.restore(complete))
     }
@@ -116,7 +118,7 @@ object ViewerEditJournalFormat {
         is ViewerEditRecord.PadStroke -> 13L + record.points.size * 4L
         is ViewerEditRecord.PadWidth -> 13L
         ViewerEditRecord.PadCleared, ViewerEditRecord.PadClosed -> 9L
-        is ViewerEditRecord.Typing -> 10L + (record.draft?.let { weight(it.mark) + 17L + record.refs.size * 4L + weight(it.saved) } ?: 0L)
+        is ViewerEditRecord.Typing -> 10L + (record.draft?.let { weight(it.mark) + 22L + record.refs.size * 4L + weight(it.saved) } ?: 0L)
     }
 
     private fun weight(mark: ViewerMark): Long =
@@ -157,6 +159,8 @@ object ViewerEditJournalFormat {
         if (draft == null) return
         mark(out, draft.mark)
         out.int(draft.cursor)
+        out.int(draft.anchor)
+        out.byte(if (draft.touch) 1 else 0)
         out.float(draft.pageWidth)
         out.float(draft.pageHeight)
         out.byte(if (draft.changed) 1 else 0)
@@ -301,7 +305,7 @@ object ViewerEditJournalFormat {
         (data[at].toInt() and 0xFF shl 24) or (data[at + 1].toInt() and 0xFF shl 16) or
             (data[at + 2].toInt() and 0xFF shl 8) or (data[at + 3].toInt() and 0xFF)
 
-    private class Builder {
+    private class Builder(val version: Int) {
         val actions = ArrayList<ViewerEditSession.Action>()
         var position = 0
         var pad: PadBuilder? = null
@@ -436,15 +440,18 @@ object ViewerEditJournalFormat {
             if (byte() != 1) return null
             val mark = mark()
             val caret = int()
+            val selects = builder.version >= SELECTION_VERSION
+            val anchor = if (selects) int() else caret
+            val touch = selects && byte() == 1
             val pageWidth = float()
             val pageHeight = float()
             val changed = byte() == 1
             val marks = refs(builder, pending)
             val saved = saved()
             val text = requireNotNull(mark.text) { "An open text box needs a typed mark" }
-            require(caret in 0..text.text.length) { "Invalid caret $caret" }
+            require(caret in 0..text.text.length && anchor in 0..text.text.length) { "Invalid selection $anchor..$caret" }
             require(pageWidth > 0f && pageHeight > 0f && pageWidth.isFinite() && pageHeight.isFinite()) { "Invalid page size" }
-            return ViewerTypingDraft(mark, caret, pageWidth, pageHeight, marks, saved, changed)
+            return ViewerTypingDraft(mark, caret, pageWidth, pageHeight, marks, saved, changed, anchor, touch)
         }
 
         fun saved(): Set<ViewerEditSession.SavedRef> {

@@ -102,8 +102,14 @@ class ViewerState(
     val isWaiting: Boolean
         get() = waitReason != null
 
+    val showsTextMenu: Boolean
+        get() = !isWaiting && !editor.coversPages && editor.question == null && editor.signatures.pad == null && editor.signatures.deleting == null
+
     val currentPage: Int
         get() = surface.currentPage
+
+    val selectionPage: Int
+        get() = selection.pages.let { if (it.isEmpty()) currentPage else currentPage.coerceIn(it) }
 
     fun pageImage(page: Int): ViewerImage? = surface.pageImage(page)
 
@@ -288,7 +294,7 @@ class ViewerState(
                 editor.signatures.pad != null -> editor.signatures.cancelPad()
                 editor.signatures.deleting != null -> editor.signatures.dismissDelete()
                 editor.question != null -> editor.question = null
-                editor.panel != null || editor.rowOpen -> editor.closePanel()
+                editor.coversPages -> editor.closePanel()
                 editor.typing != null -> editor.commitTyping()
                 editor.state.hasChanges -> editor.question = ViewerEditQuestion.EXIT
                 else -> editor.discard()
@@ -317,6 +323,26 @@ class ViewerState(
 
     fun handlePoint(handle: ViewerTextHandle): Offset? =
         screenRect(handle.page, Rect(handle.x, handle.y, handle.x, handle.y))?.topLeft
+
+    fun typedCaretLine(index: Int): Pair<Offset, Offset>? {
+        val open = editor.typing ?: return null
+        val mark = editor.draggedText ?: open.mark
+        val text = mark.text ?: return null
+        val font = editor.textFonts?.font(text.weight) ?: return null
+        val zoom = viewport?.zoom ?: return null
+        val origin = screenRect(mark.page, Rect.Zero) ?: return null
+        val (top, bottom) = ViewerTypedLayout.caretLine(font, text, index)
+        return Offset(origin.left + top.x * zoom, origin.top + top.y * zoom) to Offset(origin.left + bottom.x * zoom, origin.top + bottom.y * zoom)
+    }
+
+    fun typedBox(): Rect? {
+        val open = editor.typing ?: return null
+        val mark = editor.draggedText ?: open.mark
+        val text = mark.text ?: return null
+        val font = editor.textFonts?.font(text.weight) ?: return null
+        val box = ViewerTypedPlacement.shown(text, font, open.pageWidth, open.pageHeight)
+        return screenRect(mark.page, Rect(box[0], box[1], box[2], box[3]))
+    }
 
     fun selectionBounds(): Rect? {
         val pages = layout ?: return null

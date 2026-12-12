@@ -26,6 +26,15 @@ class ViewerIconsTest {
     fun checkOnMatchesItsDesign() = assertMatchesDesign("ic_check_on_24", ViewerIcons.CHECK_ON_PATH)
 
     @Test
+    fun theCheckedBoxIsDrawnFromItsFrameAndItsMark() {
+        assertEquals(ViewerIcons.CHECK_ON_PATH, ViewerIcons.CHECK_BOX_PATH + ViewerIcons.CHECK_MARK_PATH)
+        for (part in listOf(ViewerIcons.CHECK_BOX_PATH, ViewerIcons.CHECK_MARK_PATH)) {
+            assertEquals(1, part.count { it == 'M' })
+            assertTrue(part.startsWith('M') && part.endsWith('Z'))
+        }
+    }
+
+    @Test
     fun checkOffMatchesItsDesign() = assertMatchesDesign("ic_check_off_24", ViewerIcons.CHECK_OFF_PATH)
 
     @Test

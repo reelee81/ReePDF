@@ -65,5 +65,9 @@ interface ViewerActions {
 
     fun onCopy(text: String)
 
+    fun clipboardHasText(): Boolean
+
+    fun clipboardText(): String?
+
     fun onMessage(text: String)
 }

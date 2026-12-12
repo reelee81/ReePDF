@@ -1,9 +1,11 @@
 package hu.reelee81.reepdf.viewer
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import hu.reelee81.reepdf.core.MainListButtons
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -13,6 +15,26 @@ class MainListMetricsTest {
         assertSizes(listOf(66, 72, 77, 6, 28, 39, 55), metrics(POCO_DENSITY))
         assertSizes(listOf(61, 66, 71, 5, 26, 36, 51), metrics(HONOR_DENSITY))
         assertSizes(listOf(65, 70, 75, 5, 27, 38, 54), metrics(DENSITY_430_DPI))
+    }
+
+    @Test
+    fun theCheckboxAboveTheListFollowsItsFourStates() {
+        for (colors in listOf(ViewerColors.light, ViewerColors.dark)) {
+            val shown = colors.listButton.default
+            assertEquals(ToggleableState.Off to colors.listButton.of(ReeColorState.DISABLED), box(colors, pages = 0, selected = 0))
+            assertEquals(ToggleableState.Off to shown, box(colors, pages = 5, selected = 0))
+            for (some in 1..4) {
+                assertEquals(ToggleableState.Indeterminate to shown, box(colors, pages = 5, selected = some))
+                assertEquals(colors.listSomeSelected, headerMarkColor(MainListButtons.of(5, some), colors))
+            }
+            assertEquals(ToggleableState.On to shown, box(colors, pages = 5, selected = 5))
+            assertEquals(shown, headerMarkColor(MainListButtons.of(5, 5), colors))
+        }
+    }
+
+    private fun box(colors: ViewerColors, pages: Int, selected: Int): Pair<ToggleableState, Color> {
+        val buttons = MainListButtons.of(pages, selected)
+        return headerCheckState(buttons) to headerBoxColor(buttons, colors)
     }
 
     @Test

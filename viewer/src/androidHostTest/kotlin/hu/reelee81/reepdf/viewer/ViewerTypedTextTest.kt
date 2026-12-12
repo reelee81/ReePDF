@@ -1,6 +1,8 @@
 package hu.reelee81.reepdf.viewer
 
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.zip.CRC32
@@ -328,6 +330,132 @@ class ViewerTypedTextTest {
     }
 
     @Test
+    fun theOpenBoxRecordsKeepTheirVersionThreeBytes() {
+        val (records, _) = openBox(3)
+
+        assertArrayEquals(journalHeader(3), ViewerEditJournalFormat.header(IDENTITY))
+        for ((record, bytes) in records) assertArrayEquals(bytes, ViewerEditJournalFormat.encode(record))
+    }
+
+    @Test
+    fun versionOneTwoAndThreeJournalsComeBackWithTheirStepsAndTheOpenBox() {
+        val pen = ViewerMark(0, ViewerMarkKind.PEN, 0x202FB0, 2f, ViewerMarkPath(byteArrayOf(ViewerMarkPath.MOVE, ViewerMarkPath.LINE), floatArrayOf(1f, 2f, 3f, 4f)))
+        val penStep = journalRecord(1) { putMark(pen, 0) }
+        assertArrayEquals(penStep, ViewerEditJournalFormat.encode(ViewerEditRecord.Performed(ViewerEditSession.Action.Add(pen), IntArray(0))))
+
+        val one = (read(journalHeader(1) + penStep) as ViewerEditJournalRead.Found).restore
+        assertTrue(one.complete)
+        assertEquals(1, one.position)
+        assertNull(one.typing)
+        val drawn = (one.actions.single() as ViewerEditSession.Action.Add).mark
+        assertEquals(ViewerMarkKind.PEN, drawn.kind)
+        assertEquals(0x202FB0, drawn.color)
+        assertEquals(2f, drawn.width, 0f)
+        assertArrayEquals(pen.path.verbs, drawn.path.verbs)
+        assertArrayEquals(pen.path.points, drawn.path.points, 0f)
+
+        for (version in 2..3) {
+            val (records, marks) = openBox(version)
+            val (fixed, moved) = marks
+            val bytes = records.map { it.second }
+            val opened = (read(journalHeader(version) + bytes[0] + bytes[1]) as ViewerEditJournalRead.Found).restore
+            assertTrue(opened.complete)
+            assertTrue(opened.actions.isEmpty())
+            val typing = opened.typing!!
+            assertSameTyped(fixed, typing.mark)
+            assertEquals(6, typing.cursor)
+            assertEquals(6, typing.anchor)
+            assertTrue(typing.changed)
+            assertTrue(typing.editing.isEmpty())
+            assertEquals(setOf(ViewerEditSession.SavedRef(1, 9, "k7")), typing.saved)
+
+            val all = (read(bytes.fold(journalHeader(version)) { joined, record -> joined + record }) as ViewerEditJournalRead.Found).restore
+            assertTrue(all.complete)
+            assertEquals(2, all.position)
+            val first = all.actions[0] as ViewerEditSession.Action.Replace
+            val second = all.actions[1] as ViewerEditSession.Action.Replace
+            assertTrue(first.marks.isEmpty())
+            assertEquals(setOf(ViewerEditSession.SavedRef(1, 9, "k7")), first.saved)
+            assertSameTyped(fixed, first.mark)
+            assertSame(first.mark, second.marks.single())
+            assertTrue(second.saved.isEmpty())
+            assertSameTyped(moved, second.mark)
+            val open = all.typing!!
+            assertSameTyped(moved, open.mark)
+            assertEquals(2, open.cursor)
+            assertEquals(if (version == 2) 2 else 5, open.anchor)
+            assertEquals(version == 3, open.touch)
+            assertEquals(300f, open.pageWidth, 0f)
+            assertEquals(400f, open.pageHeight, 0f)
+            assertFalse(open.changed)
+            assertSame(second.mark, open.editing.single())
+            assertTrue(open.saved.isEmpty())
+        }
+    }
+
+    @Test
+    fun aSelectionBeyondTheTextIsADamagedRecord() {
+        val text = ViewerTypedPlacement.placed(0, 0, "Short", 400, 12f, ViewerTextPoint(40f, 60f), regular, 300f, 400f)
+        val inside = ViewerEditRecord.Typing(ViewerTypingDraft(text, 5, 300f, 400f, anchor = 0))
+        val beyond = ViewerEditRecord.Typing(ViewerTypingDraft(text, 5, 300f, 400f, anchor = 6))
+
+        val kept = (read(journal(inside)) as ViewerEditJournalRead.Found).restore
+        assertTrue(kept.complete)
+        assertEquals(0, kept.typing!!.anchor)
+        val refused = (read(journal(inside, beyond)) as ViewerEditJournalRead.Found).restore
+        assertFalse(refused.complete)
+        assertEquals(0, refused.typing!!.anchor)
+    }
+
+    @Test
+    fun theSelectionIsHighlightedLineByLineAlongTheText() {
+        val text = ViewerMarkText.upright("ab\ncd\nef", 400, 10f, 40f, 60f)
+        val lines = ViewerTypedLayout.lines(regular, text.text)
+        val line = ViewerMarkText.LINE_HEIGHT * 10f
+        val b = lines[0].offsets[1] * 10f
+        val ab = lines[0].offsets[2] * 10f
+        val cd = lines[1].width * 10f
+        val e = lines[2].offsets[1] * 10f
+        val end = regular.advance(' '.code) / 1000f * 10f
+        assertTrue(end > 1f)
+
+        assertArrayEquals(
+            floatArrayOf(
+                40f + b, 60f, 40f + ab + end, 60f, 40f + ab + end, 60f + line, 40f + b, 60f + line,
+                40f, 60f + line, 40f + cd + end, 60f + line, 40f + cd + end, 60f + 2 * line, 40f, 60f + 2 * line,
+                40f, 60f + 2 * line, 40f + e, 60f + 2 * line, 40f + e, 60f + 3 * line, 40f, 60f + 3 * line
+            ),
+            ViewerTypedLayout.selectionQuads(regular, text, 7, 1),
+            1e-4f
+        )
+        assertEquals(0, ViewerTypedLayout.selectionQuads(regular, text, 4, 4).size)
+        assertArrayEquals(
+            floatArrayOf(40f, 60f, 40f + ab, 60f, 40f + ab, 60f + line, 40f, 60f + line),
+            ViewerTypedLayout.selectionQuads(regular, text, 0, 2),
+            1e-4f
+        )
+
+        assertArrayEquals(
+            floatArrayOf(40f + ab, 60f, 40f + ab + end, 60f, 40f + ab + end, 60f + line, 40f + ab, 60f + line),
+            ViewerTypedLayout.selectionQuads(regular, text, 2, 3),
+            1e-4f
+        )
+        assertArrayEquals(
+            floatArrayOf(40f, 60f + line, 40f + end, 60f + line, 40f + end, 60f + 2 * line, 40f, 60f + 2 * line),
+            ViewerTypedLayout.selectionQuads(regular, ViewerMarkText.upright("a\n\nb", 400, 10f, 40f, 60f), 2, 3),
+            1e-4f
+        )
+
+        val turned = ViewerMarkText("xy", 400, 10f, floatArrayOf(0f, 1f, -1f, 0f, 100f, 100f))
+        val x = ViewerTypedLayout.lines(regular, "xy")[0].offsets[1] * 10f
+        assertArrayEquals(
+            floatArrayOf(100f, 100f, 100f, 100f + x, 100f + line, 100f + x, 100f + line, 100f),
+            ViewerTypedLayout.selectionQuads(regular, turned, 0, 1),
+            1e-4f
+        )
+    }
+
+    @Test
     fun thePlanNamesThePagesOfErasedSavedMarks() {
         val session = ViewerEditSession()
         session.perform(ViewerEditSession.Action.Erase(emptySet(), setOf(ViewerEditSession.SavedRef(1, 9, "a"), ViewerEditSession.SavedRef(3, 12, "b"))))
@@ -364,6 +492,103 @@ class ViewerTypedTextTest {
         records.fold(ViewerEditJournalFormat.header(IDENTITY)) { bytes, record -> bytes + ViewerEditJournalFormat.encode(record) }
 
     private fun read(bytes: ByteArray): ViewerEditJournalRead = ViewerEditJournalFormat.read(ByteArrayInputStream(bytes)::read, IDENTITY)
+
+    private fun openBox(version: Int): Pair<List<Pair<ViewerEditRecord, ByteArray>>, Pair<ViewerMark, ViewerMark>> {
+        val bold = fonts.font(600)
+        val saved = setOf(ViewerEditSession.SavedRef(1, 9, "k7"))
+        val start = ViewerTypedPlacement.mark(1, 0x35C369, ViewerMarkText.upright("Saved", 600, 10f, 40f, 60f), bold)
+        val fixed = ViewerTypedPlacement.edited(start, bold, "Saved!", 300f, 400f)
+        val moved = ViewerTypedPlacement.moved(fixed, bold, 20f, 30f, 300f, 400f)
+        val opened = ViewerEditRecord.Typing(ViewerTypingDraft(start, 5, 300f, 400f, saved = saved))
+        val typed = ViewerEditRecord.Typing(ViewerTypingDraft(fixed, 6, 300f, 400f, saved = saved, changed = true))
+        val placed = ViewerEditRecord.Typing(ViewerTypingDraft(fixed, 6, 300f, 400f, setOf(fixed)), intArrayOf(0))
+        val shifted = ViewerEditRecord.Typing(ViewerTypingDraft(moved, 6, 300f, 400f, setOf(moved)), intArrayOf(1))
+        val chosen = ViewerEditRecord.Typing(ViewerTypingDraft(moved, 2, 300f, 400f, setOf(moved), anchor = 5, touch = true), intArrayOf(1))
+        val fix = ViewerEditRecord.Performed(ViewerEditSession.Action.Replace(emptySet(), saved, fixed), IntArray(0), placed)
+        val move = ViewerEditRecord.Performed(ViewerEditSession.Action.Replace(setOf(fixed), emptySet(), moved), intArrayOf(0), shifted)
+        val records = listOf(
+            opened to journalRecord(11) { putBox(opened, version) },
+            typed to journalRecord(11) { putBox(typed, version) },
+            fix to journalRecord(12) {
+                writeByte(4)
+                writeInt(0)
+                putSaved(saved)
+                putMark(fixed, 6)
+                putBox(placed, version)
+            },
+            move to journalRecord(12) {
+                writeByte(4)
+                writeInt(1)
+                writeInt(0)
+                putSaved(emptySet())
+                putMark(moved, 6)
+                putBox(shifted, version)
+            },
+            chosen to journalRecord(11) { putBox(chosen, version) }
+        )
+        return records to (fixed to moved)
+    }
+
+    private fun journalHeader(version: Int): ByteArray {
+        val name = IDENTITY.encodeToByteArray()
+        return checked(ByteBuffer.allocate(9 + name.size).put(byteArrayOf(0x52, 0x45, 0x45, 0x4A)).put(version.toByte()).putInt(name.size).put(name).array())
+    }
+
+    private fun journalRecord(type: Int, body: DataOutputStream.() -> Unit): ByteArray {
+        val content = ByteArrayOutputStream().also { DataOutputStream(it).body() }.toByteArray()
+        return checked(ByteBuffer.allocate(5 + content.size).put(type.toByte()).putInt(content.size).put(content).array())
+    }
+
+    private fun checked(bytes: ByteArray): ByteArray =
+        bytes + ByteBuffer.allocate(4).putInt(CRC32().apply { update(bytes) }.value.toInt()).array()
+
+    private fun DataOutputStream.putMark(mark: ViewerMark, kindCode: Int) {
+        writeInt(mark.page)
+        writeByte(kindCode)
+        writeInt(mark.color)
+        writeFloat(mark.width)
+        writeInt(mark.path.verbs.size)
+        write(mark.path.verbs)
+        writeInt(mark.path.points.size)
+        for (value in mark.path.points) writeFloat(value)
+        val text = mark.text ?: return
+        putString(text.text)
+        writeInt(text.weight)
+        writeFloat(text.size)
+        for (value in text.matrix) writeFloat(value)
+    }
+
+    private fun DataOutputStream.putBox(record: ViewerEditRecord.Typing, version: Int) {
+        val draft = requireNotNull(record.draft)
+        writeByte(1)
+        putMark(draft.mark, 6)
+        writeInt(draft.cursor)
+        if (version >= 3) {
+            writeInt(draft.anchor)
+            writeByte(if (draft.touch) 1 else 0)
+        }
+        writeFloat(draft.pageWidth)
+        writeFloat(draft.pageHeight)
+        writeByte(if (draft.changed) 1 else 0)
+        writeInt(record.refs.size)
+        for (ref in record.refs) writeInt(ref)
+        putSaved(draft.saved)
+    }
+
+    private fun DataOutputStream.putSaved(saved: Set<ViewerEditSession.SavedRef>) {
+        writeInt(saved.size)
+        for ((page, stream, id) in saved) {
+            writeInt(page)
+            writeInt(stream)
+            putString(id)
+        }
+    }
+
+    private fun DataOutputStream.putString(value: String) {
+        val bytes = value.encodeToByteArray()
+        writeInt(bytes.size)
+        write(bytes)
+    }
 
     @Test
     fun everyWeightIsItsOwnRobotoFileFromThinToBlack() {

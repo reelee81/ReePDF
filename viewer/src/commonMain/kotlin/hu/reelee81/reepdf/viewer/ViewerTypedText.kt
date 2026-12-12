@@ -68,10 +68,15 @@ data class ViewerTypingDraft(
     val pageHeight: Float,
     val editing: Set<ViewerMark> = emptySet(),
     val saved: Set<ViewerEditSession.SavedRef> = emptySet(),
-    val changed: Boolean = false
+    val changed: Boolean = false,
+    val anchor: Int = cursor,
+    val touch: Boolean = false
 ) {
     val isNew: Boolean
         get() = editing.isEmpty() && saved.isEmpty()
+
+    val hasSelection: Boolean
+        get() = anchor != cursor
 }
 
 class ViewerTypedLine(val start: Int, val text: String, val offsets: FloatArray) {
@@ -180,6 +185,36 @@ internal object ViewerTypedLayout {
         val (row, x) = caret(font, mark.text, index)
         val line = ViewerMarkText.LINE_HEIGHT * mark.size
         return mark.point(x * mark.size, -row * line) to mark.point(x * mark.size, -(row + 1) * line)
+    }
+
+    fun selectionQuads(font: ViewerTextFont, mark: ViewerMarkText, from: Int, to: Int): FloatArray {
+        val start = min(from, to).coerceIn(0, mark.text.length)
+        val end = max(from, to).coerceIn(0, mark.text.length)
+        if (start >= end) return FloatArray(0)
+        val line = ViewerMarkText.LINE_HEIGHT * mark.size
+        val quads = ArrayList<Float>()
+        fun corner(x: Float, y: Float) {
+            val point = mark.point(x, y)
+            quads += point.x
+            quads += point.y
+        }
+        val lineBreak = font.advance(' '.code) / 1000f
+        for ((row, typed) in lines(font, mark.text).withIndex()) {
+            val lineEnd = typed.start + typed.text.length
+            if (start > lineEnd || end <= typed.start) continue
+            val left = max(start, typed.start) - typed.start
+            val right = min(end, lineEnd) - typed.start
+            val x0 = typed.offsets[left] * mark.size
+            val x1 = (typed.offsets[right] + if (end > lineEnd) lineBreak else 0f) * mark.size
+            if (x0 >= x1) continue
+            val top = -row * line
+            val bottom = top - line
+            corner(x0, top)
+            corner(x1, top)
+            corner(x1, bottom)
+            corner(x0, bottom)
+        }
+        return quads.toFloatArray()
     }
 }
 

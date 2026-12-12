@@ -749,7 +749,7 @@ private fun PasswordField(dialog: MainScreenDialog.Password, dialogs: MainScreen
                         if (dialog.input.text.isEmpty()) {
                             BasicText(hint, Modifier.fillMaxWidth(), style = text.copy(color = hintColor), maxLines = 1)
                         }
-                        field()
+                        Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { field() }
                     }
                 },
                 textObfuscationMode = if (dialog.visible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,

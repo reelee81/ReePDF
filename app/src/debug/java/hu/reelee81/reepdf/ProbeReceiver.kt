@@ -22,6 +22,18 @@ class ProbeReceiver : BroadcastReceiver() {
             resultData = "ok=1|on=${if (PdfProcessingNotifications.areOn(context)) 1 else 0}"
             return
         }
+        if (command == "textMenu") {
+            resultData = ProbeTextMenu.state()
+            return
+        }
+        if (command == "textMenuLabels") {
+            resultData = ProbeScreens.front?.let(ProbeTextMenu::labels) ?: "error=screen"
+            return
+        }
+        if (command == "textMenuPress") {
+            resultData = ProbeTextMenu.press(intent.getStringExtra("a"))
+            return
+        }
         if (command == "cell") {
             afterNextFrame(goAsync()) { answer(command, intent) }
             return

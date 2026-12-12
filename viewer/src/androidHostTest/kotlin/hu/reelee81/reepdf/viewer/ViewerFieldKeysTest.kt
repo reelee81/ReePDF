@@ -1,37 +1,56 @@
 package hu.reelee81.reepdf.viewer
 
 import androidx.compose.ui.input.key.Key
-import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ViewerFieldKeysTest {
     @Test
-    fun arrowsAndPageKeysNeverLeaveAField() {
-        for (closes in listOf(true, false)) {
-            for (key in STAYING_KEYS) assertEquals(FieldKey.STAY, ViewerFieldKeys.of(key, closes))
+    fun arrowsAndPageKeysAreTheFieldsButNeverLeaveIt() {
+        for (key in STAYING_KEYS) {
+            assertTrue(ViewerFieldKeys.stays(key))
+            assertFalse(ViewerFieldKeys.leaves(key))
         }
     }
 
     @Test
-    fun focusMovingKeysCloseAFieldThroughItsOwnWay() {
-        for (key in FOCUS_KEYS) assertEquals(FieldKey.CLOSE, ViewerFieldKeys.of(key, closes = true))
-    }
-
-    @Test
-    fun focusMovingKeysStayInAFieldWithoutAClosingWay() {
-        for (key in FOCUS_KEYS) assertEquals(FieldKey.STAY, ViewerFieldKeys.of(key, closes = false))
+    fun leavingKeysAreTakenBeforeTheField() {
+        for (key in LEAVING_KEYS) {
+            assertTrue(ViewerFieldKeys.leaves(key))
+            assertFalse(ViewerFieldKeys.stays(key))
+        }
     }
 
     @Test
     fun everyOtherKeyIsLeftToTheFieldAndTheScreen() {
-        for (closes in listOf(true, false)) {
-            for (key in OTHER_KEYS) assertEquals(FieldKey.PASS, ViewerFieldKeys.of(key, closes))
+        for (key in OTHER_KEYS) {
+            assertFalse(ViewerFieldKeys.leaves(key))
+            assertFalse(ViewerFieldKeys.stays(key))
         }
     }
 
+    @Test
+    fun onlyTheShortcutsTheFieldCopiesWithAreCopies() {
+        for (key in listOf(Key.C, Key.Insert, Key.NumPadInsert)) {
+            assertTrue(copies(key, ctrl = true))
+            assertFalse(copies(key, ctrl = false))
+            assertFalse(copies(key, ctrl = true, shift = true))
+            assertFalse(copies(key, ctrl = true, alt = true))
+            assertFalse(copies(key, ctrl = true, meta = true))
+        }
+        assertTrue(copies(Key.Copy, ctrl = false))
+        assertFalse(copies(Key.Copy, ctrl = true))
+        assertFalse(copies(Key.Copy, ctrl = false, shift = true))
+        for (key in listOf(Key.X, Key.V, Key.A, Key.Z)) assertFalse(copies(key, ctrl = true))
+    }
+
+    private fun copies(key: Key, ctrl: Boolean, shift: Boolean = false, alt: Boolean = false, meta: Boolean = false): Boolean =
+        ViewerFieldKeys.copies(key, ctrl = ctrl, shift = shift, alt = alt, meta = meta)
+
     private companion object {
         val STAYING_KEYS = listOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown, Key.PageUp, Key.PageDown)
-        val FOCUS_KEYS = listOf(Key.Tab, Key.NavigateNext, Key.NavigatePrevious, Key.Escape)
+        val LEAVING_KEYS = listOf(Key.Tab, Key.NavigateNext, Key.NavigatePrevious, Key.Escape)
         val OTHER_KEYS = listOf(
             Key.Back,
             Key.Enter,

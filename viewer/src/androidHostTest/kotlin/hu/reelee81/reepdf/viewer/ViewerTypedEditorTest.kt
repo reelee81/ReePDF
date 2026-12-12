@@ -1,11 +1,17 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.text.TextRange
 import java.io.ByteArrayInputStream
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,6 +24,7 @@ class ViewerTypedEditorTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val document = TypedDocument()
     private val journal = MemoryJournal()
+    private var fieldHasFocus = true
     private val fonts = ViewerTextFonts { weight -> File("../app/src/main/res/font/roboto_${FILES.getValue(weight)}.ttf").readBytes() }
     private val editor = editor(journal)
 
@@ -49,6 +56,23 @@ class ViewerTypedEditorTest {
         get() = requireNotNull(text)
 
     private fun open(): ViewerTypingDraft = requireNotNull(editor.typing)
+
+    private fun shown(): TextRange = TextRange(open().anchor, open().cursor)
+
+    private fun at(text: String, index: Int): ViewerTextPoint {
+        val offsets = ViewerTypedLayout.lines(fonts.font(400), text)[0].offsets
+        return ViewerTextPoint(50f + (offsets[index] + offsets[index + 1]) / 2 * ViewerMarkText.DEFAULT_SIZE, 100f)
+    }
+
+    private fun edge(text: String, index: Int): ViewerTextPoint =
+        ViewerTextPoint(50f + ViewerTypedLayout.lines(fonts.font(400), text)[0].offsets[index] * ViewerMarkText.DEFAULT_SIZE, 100f)
+
+    private fun linked(text: String): ViewerTypedLink = ViewerTypedLink(editor, TextFieldState(text, TextRange(text.length))) { fieldHasFocus }
+
+    private fun ViewerTypedLink.keyed(change: TextFieldBuffer.() -> Unit) = state.edit {
+        change()
+        with(input) { transformInput() }
+    }
 
     @Test
     fun aTapOpensAnEmptyBoxAndOnlyTheCommitMakesAStep() {
@@ -127,6 +151,726 @@ class ViewerTypedEditorTest {
         editor.placeCaret(0, ViewerTextPoint(200f, 100f))
         assertEquals(5, open().cursor)
         assertTrue(open().isNew)
+    }
+
+    @Test
+    fun aTapInTheOpenBoxFrameOnlyPutsTheCaretThereAndTakesTheSelectionAway() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Caret here", 10)
+        editor.selectText(0, at("Caret here", 7))
+        editor.endSelecting()
+        assertTrue(open().touch)
+        val text = open().mark.typed
+        val point = ViewerTextPoint(50f + ViewerTypedLayout.lines(fonts.font(400), text.text)[0].offsets[5] * text.size, 100f)
+        val writes = journal.snapshots.size
+
+        assertTrue(editor.grabText(0, point, 10f, 2f, 4f))
+        assertSame(open().mark, editor.draggedText)
+        editor.cancelGesture()
+        editor.placeCaret(0, point)
+
+        assertNull(editor.draggedText)
+        assertEquals(TextRange(5), shown())
+        assertFalse(open().touch)
+        assertSame(text, open().mark.typed)
+        assertTrue(open().isNew)
+        assertFalse(editor.state.canUndo)
+        assertEquals(writes + 1, journal.snapshots.size)
+    }
+
+    @Test
+    fun aLongPressInTheOpenBoxSelectsTheWordAndTheJournalWaitsForTheRelease() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Hello world", 11)
+        val writes = journal.snapshots.size
+
+        editor.selectText(0, at("Hello world", 7))
+        assertEquals(TextRange(6, 11), shown())
+        assertTrue(open().touch)
+        editor.dragSelection(0, edge("Hello world", 2))
+        assertEquals(TextRange(11, 2), shown())
+        editor.dragSelection(0, at("Hello world", 8))
+        assertEquals(TextRange(6, 11), shown())
+        editor.dragSelection(0, edge("Hello world", 2))
+        assertEquals(writes, journal.snapshots.size)
+
+        editor.endSelecting()
+        assertEquals(writes + 1, journal.snapshots.size)
+        val back = requireNotNull(resumed().typing)
+        assertEquals(11, back.anchor)
+        assertEquals(2, back.cursor)
+        assertTrue(back.touch)
+        assertFalse(editor.state.canUndo)
+    }
+
+    @Test
+    fun aLongPressOnASpaceAfterTheLineOrInAnEmptyBoxPutsOnlyTheCaret() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Hi there", 8)
+
+        editor.selectText(0, at("Hi there", 2))
+        assertFalse(open().hasSelection)
+        assertTrue(open().cursor in 2..3)
+        assertTrue(open().touch)
+        editor.selectText(0, edge("Hi there", 8).let { ViewerTextPoint(it.x + 5f, it.y) })
+        assertEquals(TextRange(8), shown())
+        assertTrue(open().touch)
+        editor.endSelecting()
+        tap(250f, 380f)
+
+        tap(50f, 300f)
+        editor.selectText(0, ViewerTextPoint(55f, 300f))
+        assertEquals(TextRange(0), shown())
+        assertTrue(open().touch)
+        assertTrue(open().isNew)
+    }
+
+    @Test
+    fun aLongPressWithoutAnOpenBoxOpensTheTextOrPlacesANewBoxAndWithOneItOnlyCloses() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("first second", 12)
+        tap(250f, 380f)
+        val placed = typed().single()
+
+        editor.longPressText(0, at("first second", 8), 300f, 400f, 2f)
+        assertSame(placed, open().editing.single())
+        assertEquals(TextRange(6, 12), shown())
+        assertTrue(open().touch)
+        editor.endSelecting()
+
+        editor.longPressText(0, ViewerTextPoint(150f, 300f), 300f, 400f, 2f)
+        assertNull(editor.typing)
+        assertEquals(listOf("first second"), typed().map { it.typed.text })
+
+        editor.longPressText(0, ViewerTextPoint(150f, 300f), 300f, 400f, 2f)
+        assertTrue(open().isNew)
+        assertEquals("", open().mark.typed.text)
+        assertEquals(TextRange(0), shown())
+        assertTrue(open().touch)
+        editor.endSelecting()
+        assertTrue(requireNotNull(resumed().typing).touch)
+    }
+
+    @Test
+    fun aHandleDragMovesOnlyItsOwnEndAndTheEndsMayCross() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("one two three", 13)
+        editor.selectText(0, at("one two three", 5))
+        editor.endSelecting()
+        assertEquals(TextRange(4, 7), shown())
+        val writes = journal.snapshots.size
+
+        editor.beginHandleDrag(ViewerSelection.Handle.END)
+        editor.dragSelection(0, edge("one two three", 13))
+        assertEquals(TextRange(4, 13), shown())
+        editor.dragSelection(0, edge("one two three", 0))
+        assertEquals(TextRange(4, 0), shown())
+        assertEquals(writes, journal.snapshots.size)
+        editor.endSelecting()
+        assertEquals(writes + 1, journal.snapshots.size)
+
+        editor.beginHandleDrag(ViewerSelection.Handle.START)
+        editor.dragSelection(0, edge("one two three", 8))
+        assertEquals(TextRange(4, 8), shown())
+        assertTrue(open().touch)
+        editor.endSelecting()
+        assertFalse(editor.state.canUndo)
+    }
+
+    @Test
+    fun theCaretIsFollowedAfterTypingKeysTapsAndTheBarButNeverWhileAFingerHoldsTheSelection() {
+        editing()
+        var reveals = editor.caretReveals
+        tap(50f, 100f)
+        assertEquals(++reveals, editor.caretReveals)
+        editor.typeText("one two three", 13)
+        assertEquals(++reveals, editor.caretReveals)
+
+        editor.selectText(0, at("one two three", 5))
+        editor.dragSelection(0, edge("one two three", 13))
+        editor.dragSelection(0, edge("one two three", 0))
+        editor.endSelecting()
+        editor.beginHandleDrag(ViewerSelection.Handle.START)
+        editor.dragSelection(0, edge("one two three", 8))
+        editor.endSelecting()
+        assertEquals(TextRange(7, 8), shown())
+        assertEquals(reveals, editor.caretReveals)
+
+        editor.moveCaret(2)
+        assertEquals(++reveals, editor.caretReveals)
+        editor.selectAllTyped()
+        assertEquals(++reveals, editor.caretReveals)
+        tap(52f, 100f)
+        assertEquals(++reveals, editor.caretReveals)
+        editor.commitTyping()
+        assertEquals(reveals, editor.caretReveals)
+
+        editor.longPressText(0, at("one two three", 5), 300f, 400f, 2f)
+        assertEquals(++reveals, editor.caretReveals)
+        editor.dragSelection(0, edge("one two three", 13))
+        editor.endSelecting()
+        assertEquals(TextRange(4, 13), shown())
+        assertEquals(reveals, editor.caretReveals)
+        assertEquals(1, resumed().caretReveals)
+    }
+
+    @Test
+    fun anyOtherChangeOfTheBoxEndsTheFingersHoldSoItNeverSelectsPlacesTheTextNoLongerHas() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("one two three", 13)
+        val link = linked("one two three")
+        val field = link.state
+        val others = listOf(
+            { editor.typeText("one", 3) },
+            { editor.moveCaret(1) },
+            { editor.selectAllTyped() },
+            { editor.leaveTouch() },
+            { editor.chooseColor(2) },
+            { editor.chooseWidth(weight(700)) }
+        )
+
+        for (other in others) {
+            editor.typeText("one two three", 13)
+            editor.selectAllTyped()
+            editor.beginHandleDrag(ViewerSelection.Handle.START)
+            editor.dragSelection(0, edge("one two three", 4))
+            assertTrue(editor.holdsSelection)
+            assertEquals(TextRange(13, 4), shown())
+            val writes = journal.snapshots.size
+
+            other()
+            assertFalse(editor.holdsSelection)
+            assertTrue(journal.snapshots.size > writes)
+            val left = shown()
+            val text = open().mark.typed.text
+            val written = journal.snapshots.size
+
+            editor.dragSelection(0, edge("one two three", 1))
+            editor.endSelecting()
+            assertEquals(left, shown())
+            assertEquals(written, journal.snapshots.size)
+            link.show()
+            assertEquals(text, field.text.toString())
+            assertEquals(left, field.selection)
+            assertEquals(text, requireNotNull(resumed().typing).mark.typed.text)
+        }
+    }
+
+    @Test
+    fun aFieldThatHasNotCaughtUpWithTheBoxNeverTakesTheChangeOfTheBoxBack() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("one two three", 13)
+        val link = linked("one two three")
+
+        editor.selectAllTyped()
+        editor.beginHandleDrag(ViewerSelection.Handle.END)
+        editor.dragSelection(0, edge("one two three", 9))
+        link.show()
+        link.follow()
+        editor.dragSelection(0, edge("one two three", 11))
+        editor.endSelecting()
+        link.follow()
+        assertEquals(TextRange(0, 11), shown())
+        assertTrue(open().touch)
+        link.show()
+        link.follow()
+        assertEquals(TextRange(0, 11), shown())
+        assertEquals(TextRange(0, 11), link.state.selection)
+        assertTrue(open().touch)
+
+        link.keyed {
+            append("!")
+            selection = TextRange(14)
+        }
+        editor.placeCaret(0, edge("one two three", 2))
+        link.follow()
+        assertEquals("one two three!", open().mark.typed.text)
+        assertEquals(TextRange(2), shown())
+        link.show()
+        assertEquals(TextRange(2), link.state.selection)
+    }
+
+    @Test
+    fun aSelectionLeavesNothingInTheUndoHistoryOfTheField() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("one two three", 13)
+        val link = linked("one two three")
+        val field = link.state
+
+        editor.selectText(0, at("one two three", 5))
+        for (index in 8..13) {
+            editor.dragSelection(0, edge("one two three", index))
+            link.show()
+            assertEquals(TextRange(4, index), field.selection)
+        }
+        editor.endSelecting()
+        editor.placeCaret(0, edge("one two three", 2))
+        link.show()
+        link.keyed { selection = TextRange(0, 3) }
+        assertFalse(field.undoState.canUndo)
+
+        assertEquals("one", editor.cutTyped())
+        link.show()
+        assertEquals(" two three", field.text.toString())
+        field.undoState.undo()
+        assertEquals("one two three", field.text.toString())
+        assertFalse(field.undoState.canUndo)
+        link.follow()
+        assertEquals("one two three", open().mark.typed.text)
+    }
+
+    @Test
+    fun whateverWaitsForTheReleaseGoesOnOnlyWhenNoFingerHoldsTheSelection() {
+        var done = 0
+        fun waits(): Job = scope.launch {
+            editor.awaitSelectionRelease()
+            done++
+        }
+        editing()
+        tap(50f, 100f)
+        editor.typeText("one two three", 13)
+        waits()
+        assertEquals(1, done)
+
+        editor.selectText(0, at("one two three", 5))
+        waits()
+        editor.dragSelection(0, edge("one two three", 13))
+        Snapshot.sendApplyNotifications()
+        assertEquals(1, done)
+        editor.endSelecting()
+        Snapshot.sendApplyNotifications()
+        assertEquals(2, done)
+
+        editor.beginHandleDrag(ViewerSelection.Handle.START)
+        waits()
+        assertEquals(2, done)
+        editor.commitTyping()
+        Snapshot.sendApplyNotifications()
+        assertEquals(3, done)
+    }
+
+    @Test
+    fun copyGivesTheSelectedTextAndClosesTheSelectionAtItsEnd() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Hello world", 11)
+        editor.selectText(0, at("Hello world", 1))
+        editor.endSelecting()
+        val writes = journal.snapshots.size
+
+        assertEquals("Hello", editor.copyTyped())
+        assertEquals(TextRange(5), shown())
+        assertFalse(open().touch)
+        assertEquals("Hello world", open().mark.typed.text)
+        assertEquals(writes + 1, journal.snapshots.size)
+        assertNull(editor.copyTyped())
+        assertNull(editor.cutTyped())
+    }
+
+    @Test
+    fun cutPasteAndSelectAllWorkInsideOneTypingStepOfTheBox() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Hello world", 11)
+        tap(250f, 380f)
+        tap(52f, 100f)
+        editor.selectText(0, at("Hello world", 8))
+        editor.endSelecting()
+
+        assertEquals("world", editor.cutTyped())
+        assertEquals("Hello ", open().mark.typed.text)
+        assertEquals(TextRange(6), shown())
+        assertFalse(open().touch)
+        editor.pasteTyped("there")
+        assertEquals("Hello there", open().mark.typed.text)
+        assertEquals(TextRange(11), shown())
+
+        editor.selectAllTyped()
+        assertEquals(TextRange(0, 11), shown())
+        assertTrue(open().touch)
+        editor.pasteTyped("A\r\nB中\tC")
+        assertEquals("A\nBC", open().mark.typed.text)
+        assertEquals(TextRange(4), shown())
+        assertFalse(open().touch)
+        tap(250f, 380f)
+
+        assertEquals(listOf("A\nBC"), typed().map { it.typed.text })
+        editor.undo()
+        assertEquals(listOf("Hello world"), typed().map { it.typed.text })
+    }
+
+    @Test
+    fun aPasteKeepsTheBoxWithinItsLimitAndALetterlessPasteOnlyTakesTheTouchAway() {
+        editing()
+        tap(10f, 10f)
+        val long = "a".repeat(ViewerMarkText.MAX_CHARS - 10)
+        editor.typeText(long, long.length)
+        editor.pasteTyped("b".repeat(20))
+        assertEquals(long + "b".repeat(10), open().mark.typed.text)
+        assertEquals(TextRange(ViewerMarkText.MAX_CHARS), shown())
+
+        tap(250f, 380f)
+
+        editor.longPressText(0, ViewerTextPoint(150f, 300f), 300f, 400f, 2f)
+        editor.endSelecting()
+        val before = open()
+        assertTrue(before.touch)
+        editor.pasteTyped("中\t")
+        assertSame(before.mark, open().mark)
+        assertEquals(TextRange(0), shown())
+        assertFalse(open().touch)
+    }
+
+    @Test
+    fun aCopyShortcutTakesOnlyTheTouchAway() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Keys", 4)
+        editor.selectAllTyped()
+        val writes = journal.snapshots.size
+
+        editor.leaveTouch()
+        assertEquals(TextRange(0, 4), shown())
+        assertFalse(open().touch)
+        editor.leaveTouch()
+        assertEquals(writes + 1, journal.snapshots.size)
+    }
+
+    @Test
+    fun closingOrCancellingDuringASelectionDragWritesTheJournalAtOnce() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Hold on", 7)
+        val writes = journal.snapshots.size
+
+        editor.selectText(0, at("Hold on", 1))
+        editor.cancelGesture()
+        assertEquals(writes + 1, journal.snapshots.size)
+        assertEquals(TextRange(0, 4), requireNotNull(resumed().typing).let { TextRange(it.anchor, it.cursor) })
+
+        editor.selectText(0, at("Hold on", 5))
+        editor.commitTyping()
+        assertNull(resumed().typing)
+        assertEquals(listOf("Hold on"), typed().map { it.typed.text })
+        editor.endSelecting()
+        assertNull(resumed().typing)
+    }
+
+    @Test
+    fun aTapOnAnotherTextOnlyClosesTheOpenBoxAndTheNextTapOpensItWithTheCaretThere() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("first", 5)
+        tap(250f, 380f)
+        tap(50f, 200f)
+        editor.typeText("second", 6)
+        tap(250f, 380f)
+        tap(52f, 100f)
+        assertEquals("first", open().mark.typed.text)
+        val x = 50f + ViewerTypedLayout.lines(fonts.font(400), "second")[0].offsets[3] * ViewerMarkText.DEFAULT_SIZE
+
+        tap(x, 200f)
+        assertNull(editor.typing)
+        assertEquals(listOf("first", "second"), typed().map { it.typed.text })
+
+        tap(x, 200f)
+        assertEquals("second", open().mark.typed.text)
+        assertEquals(3, open().cursor)
+        editor.undo()
+        editor.undo()
+        assertTrue(typed().isEmpty())
+        assertFalse(editor.canUndo)
+    }
+
+    @Test
+    fun everythingTypedIntoOneBoxIsOneStep() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Hello", 5)
+        editor.typeText("Hello world", 11)
+        editor.moveCaret(5)
+        editor.typeText("Hello, world", 6)
+        editor.typeText("Hello", 5)
+        editor.typeText("Help", 4)
+        assertFalse(editor.state.canUndo)
+        tap(250f, 380f)
+        assertEquals(listOf("Help"), typed().map { it.typed.text })
+
+        tap(52f, 100f)
+        editor.typeText("Help me", 7)
+        editor.moveCaret(0)
+        editor.typeText("me", 0)
+        editor.typeText("Help us", 7)
+        tap(250f, 380f)
+        assertEquals(listOf("Help us"), typed().map { it.typed.text })
+
+        editor.undo()
+        assertEquals(listOf("Help"), typed().map { it.typed.text })
+        editor.undo()
+        assertTrue(typed().isEmpty())
+        assertFalse(editor.canUndo)
+    }
+
+    @Test
+    fun everySelectionChangeOfTheOpenBoxIsWrittenToTheJournalAndIsNoStep() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Journal", 7)
+        val writes = journal.snapshots.size
+
+        editor.moveCaret(3)
+        editor.moveCaret(3)
+        editor.moveCaret(99)
+        editor.moveCaret(1, anchor = 4)
+        editor.moveCaret(1, anchor = 4)
+
+        assertEquals(writes + 3, journal.snapshots.size)
+        val back = requireNotNull(resumed().typing)
+        assertEquals(4, back.anchor)
+        assertEquals(1, back.cursor)
+        assertFalse(back.touch)
+        assertFalse(editor.state.canUndo)
+
+        editor.placeCaret(0, ViewerTextPoint(50.5f, 100f))
+        assertEquals(writes + 4, journal.snapshots.size)
+        assertFalse(open().hasSelection)
+        assertEquals(0, open().cursor)
+    }
+
+    @Test
+    fun theHiddenFieldSelectionIsTheBoxSelectionBothWays() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Hello world", 11)
+        val link = linked("Hello world")
+        val field = link.state
+
+        link.keyed { selection = TextRange(0, 11) }
+        assertEquals(0, open().anchor)
+        assertEquals(11, open().cursor)
+        link.show()
+        assertEquals(TextRange(0, 11), field.selection)
+
+        link.keyed { selection = TextRange(11, 6) }
+        assertEquals(11, open().anchor)
+        assertEquals(6, open().cursor)
+
+        link.keyed {
+            replace(6, 11, "there")
+            selection = TextRange(11)
+        }
+        assertEquals("Hello there", open().mark.typed.text)
+        assertFalse(open().hasSelection)
+        assertEquals(11, open().cursor)
+
+        editor.moveCaret(5, anchor = 0)
+        link.show()
+        assertEquals(TextRange(0, 5), field.selection)
+        link.keyed {
+            replace(0, 5, "Howdy")
+            selection = TextRange(5)
+        }
+        assertEquals("Howdy there", open().mark.typed.text)
+        assertEquals(TextRange(5), shown())
+
+        link.keyed { selection = TextRange(2, 4) }
+        editor.placeCaret(0, ViewerTextPoint(50.5f, 100f))
+        link.show()
+        assertEquals(TextRange(0), field.selection)
+        assertFalse(editor.state.canUndo)
+        tap(250f, 380f)
+        assertEquals(listOf("Howdy there"), typed().map { it.typed.text })
+        editor.undo()
+        assertTrue(typed().isEmpty())
+    }
+
+    @Test
+    fun aFieldChangeTheTransformationNeverSawStillReachesTheBox() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Hello world", 11)
+        val link = linked("Hello world")
+        val field = link.state
+
+        field.edit {
+            replace(5, 11, "")
+            selection = TextRange(5)
+        }
+        link.follow()
+        assertEquals("Hello", open().mark.typed.text)
+        assertEquals(5, open().cursor)
+
+        field.edit {
+            append("\t中!")
+            selection = TextRange(8)
+        }
+        link.follow()
+        assertEquals("Hello!", open().mark.typed.text)
+        assertEquals("Hello!", field.text.toString())
+        assertEquals(TextRange(6), field.selection)
+
+        field.edit { selection = TextRange(0, 6) }
+        link.follow()
+        assertEquals(TextRange(0, 6), shown())
+        assertEquals(TextRange(0, 6), field.selection)
+
+        editor.commitTyping()
+        field.edit {
+            append("?")
+            selection = TextRange(7)
+        }
+        link.follow()
+        assertEquals("Hello!?", field.text.toString())
+        assertEquals(listOf("Hello!"), typed().map { it.typed.text })
+    }
+
+    @Test
+    fun typingReplacesTheSelectionAndLettersTheFontLacksMoveItsEnds() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("bold", 4)
+        val link = linked("bold")
+        val field = link.state
+
+        link.keyed { selection = TextRange(1, 3) }
+        link.keyed {
+            replace(1, 3, "中an")
+            selection = TextRange(4)
+        }
+        assertEquals("band", open().mark.typed.text)
+        assertEquals(TextRange(3), shown())
+        assertEquals("band", field.text.toString())
+        assertEquals(TextRange(3), field.selection)
+
+        link.keyed {
+            replace(0, 0, "中")
+            selection = TextRange(1, 5)
+        }
+        assertEquals("band", open().mark.typed.text)
+        assertEquals(TextRange(0, 4), shown())
+        assertEquals("band", field.text.toString())
+        assertEquals(TextRange(0, 4), field.selection)
+    }
+
+    @Test
+    fun aSelectionStaysThroughAColorAWeightAndAMoveAndMakesNoStep() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Selected", 8)
+        tap(250f, 380f)
+        tap(52f, 100f)
+
+        editor.moveCaret(6, anchor = 2)
+        editor.chooseColor(2)
+        editor.chooseWidth(weight(700))
+        assertTrue(editor.grabText(0, ViewerTextPoint(55f, 100f), 10f, 2f, 4f))
+        editor.dragText(ViewerTextPoint(75f, 130f))
+        editor.endTextDrag()
+
+        assertEquals(TextRange(2, 6), shown())
+        tap(250f, 380f)
+        var steps = 0
+        while (editor.canUndo) {
+            editor.undo()
+            steps++
+        }
+        assertEquals(4, steps)
+    }
+
+    @Test
+    fun aTouchedSelectionComesBackAndEveryFieldChangeOrTapTakesTheTouchAway() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Touched", 7)
+        val touched = journal.bytes + ViewerEditJournalFormat.encode(ViewerEditRecord.Typing(open().copy(anchor = 0, cursor = 3, touch = true)))
+
+        val back = resumed(touched)
+        val box = requireNotNull(back.typing)
+        assertTrue(box.touch)
+        assertEquals(0, box.anchor)
+        assertEquals(3, box.cursor)
+        back.moveCaret(3, anchor = 0)
+        assertFalse(requireNotNull(back.typing).touch)
+        assertEquals(0, requireNotNull(back.typing).anchor)
+
+        val tapped = resumed(touched)
+        tapped.placeCaret(0, ViewerTextPoint(50.5f, 100f))
+        assertFalse(requireNotNull(tapped.typing).touch)
+        assertFalse(requireNotNull(tapped.typing).hasSelection)
+
+        val typedOver = resumed(touched)
+        typedOver.typeText("Cached", 2)
+        assertFalse(requireNotNull(typedOver.typing).touch)
+        assertEquals("Cached", requireNotNull(typedOver.typing).mark.typed.text)
+
+        val closed = resumed(touched)
+        closed.commitTyping()
+        assertNull(closed.typing)
+    }
+
+    @Test
+    fun theFieldLosingItsFocusTakesNothingFromTheSelectionOfTheBox() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Hello world", 11)
+        val link = linked("Hello world")
+        editor.selectText(0, at("Hello world", 2))
+        editor.endSelecting()
+        link.show()
+        val kept = journal.bytes.size
+
+        fieldHasFocus = false
+        link.keyed { selection = TextRange(5) }
+        link.follow()
+        assertEquals(TextRange(0, 5), shown())
+        assertTrue(open().touch)
+        assertEquals(TextRange(0, 5), link.state.selection)
+        assertEquals(kept, journal.bytes.size)
+
+        link.keyed {
+            replace(0, 5, "Howdy")
+            selection = TextRange(5)
+        }
+        assertEquals("Howdy world", open().mark.typed.text)
+
+        fieldHasFocus = true
+        link.keyed { selection = TextRange(0, 5) }
+        link.keyed { selection = TextRange(5) }
+        assertEquals(TextRange(5), shown())
+    }
+
+    @Test
+    fun aKeystrokeTheBoxRefusesIsTakenBackInTheField() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Hi", 2)
+        val link = linked("Hi")
+        val field = link.state
+
+        link.keyed {
+            append("中")
+            selection = TextRange(3)
+        }
+        assertEquals("Hi", field.text.toString())
+        assertEquals(TextRange(2), field.selection)
+        assertEquals("Hi", open().mark.typed.text)
+
+        editor.commitTyping()
+        link.keyed {
+            append("!")
+            selection = TextRange(3)
+        }
+        assertEquals("Hi", field.text.toString())
+        assertEquals(TextRange(2), field.selection)
+        assertEquals(listOf("Hi"), typed().map { it.typed.text })
     }
 
     @Test
@@ -367,6 +1111,59 @@ class ViewerTypedEditorTest {
         assertEquals(400, typed().single().typed.weight)
         editor.undo()
         assertTrue(typed().isEmpty())
+    }
+
+    @Test
+    fun aChangeMadeWhileTheWeightSliderIsHeldIsKeptAndTheWeightBeforeItIsItsOwnStep() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Slide", 5)
+        tap(250f, 380f)
+        tap(52f, 100f)
+
+        editor.beginWidthChoice()
+        editor.chooseWidth(weight(500))
+        editor.chooseWidth(weight(700))
+        editor.typeText("Slider", 6)
+        assertEquals(700, open().mark.typed.weight)
+        editor.chooseWidth(weight(800))
+        editor.moveCaret(2, anchor = 1)
+        editor.chooseWidth(weight(900))
+        assertEquals("Slider", open().mark.typed.text)
+        assertEquals(TextRange(1, 2), shown())
+        editor.endWidthChoice()
+        assertEquals("Slider", open().mark.typed.text)
+        tap(250f, 380f)
+
+        assertTypedStepsBack("Slider" to 900, "Slider" to 800, "Slider" to 700, "Slide" to 700, "Slide" to 400)
+        assertTrue(typed().isEmpty())
+        assertFalse(editor.canUndo)
+        assertEveryStopKeepsOneText()
+    }
+
+    @Test
+    fun closingTheBoxWhileTheWeightSliderIsHeldKeepsTheWeightAsItsOwnStep() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Slide", 5)
+
+        editor.beginWidthChoice()
+        editor.chooseWidth(weight(700))
+        editor.commitTyping()
+        editor.chooseWidth(weight(800))
+        editor.endWidthChoice()
+
+        assertNull(editor.typing)
+        assertTypedStepsBack("Slide" to 700, "Slide" to 400)
+        assertTrue(typed().isEmpty())
+    }
+
+    private fun assertTypedStepsBack(vararg steps: Pair<String, Int>) {
+        for ((text, weight) in steps) {
+            assertEquals(text, typed().single().typed.text)
+            assertEquals(weight, typed().single().typed.weight)
+            editor.undo()
+        }
     }
 
     @Test

@@ -149,7 +149,7 @@ internal fun ViewerSearchBar(
                             if (field.text.isEmpty()) {
                                 BasicText(hint, style = textStyle.copy(color = viewerColors.searchHint), maxLines = 1)
                             }
-                            innerField()
+                            Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { innerField() }
                         }
                         if (status != null) {
                             Spacer(Modifier.width(STATUS_GAP))

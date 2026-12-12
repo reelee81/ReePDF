@@ -226,8 +226,6 @@ internal class PdfTextLetters private constructor(
         return end
     }
 
-    private fun trimmed(code: Int): Boolean = code !in KEPT_SIGNS && Character.getType(code) in PUNCTUATION
-
     private fun separates(left: Int, right: Int): Boolean {
         if (codes[left] == SPACE || codes[right] == SPACE) return true
         val line = lineOf(left)
@@ -420,7 +418,7 @@ internal class PdfTextLetters private constructor(
         }
     }
 
-    private companion object {
+    internal companion object {
         const val STRIDE = 8
         const val POINTS = 4
         const val UL_X = 0
@@ -458,5 +456,7 @@ internal class PdfTextLetters private constructor(
             Character.OTHER_PUNCTUATION.toInt()
         )
         val KEPT_SIGNS = setOf('%'.code, '‰'.code, '‱'.code, '٪'.code, '﹪'.code, '％'.code)
+
+        fun trimmed(code: Int): Boolean = code !in KEPT_SIGNS && Character.getType(code) in PUNCTUATION
     }
 }

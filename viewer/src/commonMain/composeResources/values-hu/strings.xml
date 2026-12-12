@@ -15,8 +15,8 @@
     <string name="search_no_match">Nincs találat</string>
     <string name="search_previous">Előző</string>
     <string name="search_next">Következő</string>
-    <string name="selection_copy">Másolás</string>
-    <string name="selection_select_all">Mind kijelöl</string>
+    <string name="selection_select_all">Összes kijelölése</string>
+    <string name="selection_partial">Részben bejelölve</string>
     <string name="selection_too_large">A kijelölés túl nagy a másoláshoz.</string>
     <string name="page_description_text">%1$d. oldal: %2$s</string>
     <string name="page_description">%1$d. oldal</string>

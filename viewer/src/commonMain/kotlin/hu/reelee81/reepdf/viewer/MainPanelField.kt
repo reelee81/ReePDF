@@ -134,7 +134,7 @@ fun MainPanelField(
                             if (input.state.text.isEmpty()) {
                                 BasicText(hint, style = text.copy(color = style.viewerColors.fieldHint), maxLines = kind.hintLines)
                             }
-                            Box(Modifier.onGloballyPositioned(onTextPlaced)) { field() }
+                            Box(Modifier.fillMaxWidth().onGloballyPositioned(onTextPlaced), propagateMinConstraints = true) { field() }
                         }
                         if (errorText != null) {
                             Box(Modifier.align(Alignment.CenterEnd).offset(x = ERROR_ICON_MARGIN).requiredSize(ERROR_ICON)) {

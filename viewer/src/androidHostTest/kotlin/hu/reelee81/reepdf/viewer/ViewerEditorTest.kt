@@ -522,6 +522,27 @@ class ViewerEditorTest {
     }
 
     @Test
+    fun thePagesAreCoveredWhileAPanelOrTheToolRowIsOpen() {
+        editing()
+        assertFalse(editor.coversPages)
+
+        editor.tapGroup()
+        assertNull(editor.panel)
+        assertTrue(editor.coversPages)
+        editor.tapTool(ViewerEditTool.HIGHLIGHTER)
+        editor.tapTool(ViewerEditTool.HIGHLIGHTER)
+        assertTrue(editor.coversPages)
+        editor.closePanel()
+        assertFalse(editor.coversPages)
+
+        editor.tapSwatch()
+        assertFalse(editor.rowOpen)
+        assertTrue(editor.coversPages)
+        editor.hidePanel()
+        assertFalse(editor.coversPages)
+    }
+
+    @Test
     fun theEraserTheSwatchAndOutsideTouchesCloseTheToolRow() {
         editing()
 

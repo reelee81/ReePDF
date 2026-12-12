@@ -62,7 +62,9 @@ import org.jetbrains.compose.resources.stringResource
 
 internal enum class ViewerDragEnd { DONE, GESTURE, PAN }
 
-internal enum class ViewerPress { TAP, PAN, PINCH }
+internal enum class ViewerPress { TAP, PAN, PINCH, CANCEL }
+
+internal enum class EdgeDragEnd { MOVED, STILL, PINCH, CANCEL }
 
 internal typealias ViewerDrag = suspend AwaitPointerEventScope.(PointerInputChange) -> ViewerDragEnd
 
@@ -327,7 +329,7 @@ internal fun autoScrollDrag(
     moveTo: (x: Float, y: Float) -> Unit,
     end: () -> Unit
 ): ViewerDrag = { down ->
-    val zoomNext = try {
+    val drag = try {
         edgeScrollDrag(
             down = down,
             clock = clock,
@@ -336,12 +338,13 @@ internal fun autoScrollDrag(
                 Offset(edgeStep(finger.x, size.width, edge, maxStep * scale), edgeStep(finger.y, size.height, edge, maxStep * scale))
             },
             scroll = { step -> surface.scrollBy(step.x.toDouble(), step.y.toDouble()) },
-            moveTo = { finger -> moveTo(finger.x, finger.y) }
+            moveTo = { finger, _ -> moveTo(finger.x, finger.y) },
+            stillFingerScrolls = true
         )
     } finally {
         end()
     }
-    if (zoomNext) ViewerDragEnd.GESTURE else ViewerDragEnd.DONE
+    if (drag == EdgeDragEnd.PINCH) ViewerDragEnd.GESTURE else ViewerDragEnd.DONE
 }
 
 internal suspend fun AwaitPointerEventScope.edgeScrollDrag(
@@ -350,18 +353,20 @@ internal suspend fun AwaitPointerEventScope.edgeScrollDrag(
     secondFingerEnds: Boolean,
     step: (finger: Offset, scale: Float) -> Offset,
     scroll: (Offset) -> Unit,
-    moveTo: (Offset) -> Unit
-): Boolean {
-    val finger = EdgeFinger(down.position)
+    moveTo: (finger: Offset, moved: Boolean) -> Unit,
+    stillFingerScrolls: Boolean = false
+): EdgeDragEnd {
+    val finger = EdgeFinger(down.position, viewConfiguration.touchSlop)
+    currentEvent.changes.firstOrNull { it.id == down.id }?.let { finger.moveTo(it.position) }
     val ticker = clock.launch {
         var last = -1L
         while (true) {
             withFrameNanos { now ->
-                if (last >= 0L) {
+                if (last >= 0L && (finger.moved || stillFingerScrolls)) {
                     val delta = step(finger.position, autoScrollScale(now - last))
                     if (delta != Offset.Zero) {
                         scroll(delta)
-                        moveTo(finger.position)
+                        moveTo(finger.position, finger.moved)
                     }
                 }
                 last = now
@@ -369,22 +374,36 @@ internal suspend fun AwaitPointerEventScope.edgeScrollDrag(
         }
     }
     try {
-        while (true) {
+        while (currentEvent.changes.any { it.id == down.id && it.pressed }) {
             val event = awaitPointerEvent()
-            if (secondFingerEnds && event.changes.count { it.pressed } > 1) return true
+            if (secondFingerEnds && event.changes.count { it.pressed } > 1) return EdgeDragEnd.PINCH
             val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (change.isTakenAway) return EdgeDragEnd.CANCEL
             change.consume()
             if (!change.pressed) break
-            finger.position = change.position
-            moveTo(finger.position)
+            finger.moveTo(change.position)
+            moveTo(finger.position, finger.moved)
         }
     } finally {
         ticker.cancel()
     }
-    return false
+    return if (finger.moved) EdgeDragEnd.MOVED else EdgeDragEnd.STILL
 }
 
-private class EdgeFinger(var position: Offset)
+private class EdgeFinger(private val start: Offset, private val slop: Float) {
+    var position = start
+        private set
+    var moved = false
+        private set
+
+    fun moveTo(place: Offset) {
+        position = place
+        if ((place - start).getDistance() > slop) moved = true
+    }
+}
+
+internal val PointerInputChange.isTakenAway: Boolean
+    get() = !pressed && isConsumed
 
 internal fun autoScrollScale(elapsedNanos: Long): Float =
     elapsedNanos.coerceIn(0L, AUTO_SCROLL_LONGEST_FRAMES * AUTO_SCROLL_FRAME_NANOS) / AUTO_SCROLL_FRAME_NANOS.toFloat()
@@ -394,6 +413,7 @@ internal suspend fun AwaitPointerEventScope.awaitPress(surface: ViewerSurface, d
         val event = awaitPointerEvent()
         if (event.changes.count { it.pressed } > 1) return ViewerPress.PINCH
         val change = event.changes.firstOrNull { it.id == down.id } ?: return ViewerPress.TAP
+        if (change.isTakenAway) return ViewerPress.CANCEL
         change.consume()
         if (!change.pressed) return ViewerPress.TAP
         if (startsPan(surface, down, change)) return ViewerPress.PAN

@@ -246,6 +246,14 @@ class PdfViewer : AppCompatActivity(), ViewerActions {
         ClipData.newPlainText(getString(R.string.pdf_clipboard_label), text).let(clipboard::setPrimaryClip)
     }
 
+    override fun clipboardHasText(): Boolean =
+        getSystemService(ClipboardManager::class.java)?.primaryClipDescription?.hasMimeType("text/*") == true
+
+    override fun clipboardText(): String? {
+        val clip = getSystemService(ClipboardManager::class.java)?.primaryClip ?: return null
+        return if (clip.itemCount > 0) clip.getItemAt(0).text?.toString() else null
+    }
+
     override fun onMessage(text: String) {
         Toast.makeText(this, text, Toast.LENGTH_LONG).show()
     }

@@ -113,6 +113,7 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                         state = state,
                         colors = viewerColors,
                         fontFamily = fontFamily,
+                        actions = actions,
                         onTap = {
                             hideKeyboard()
                             focusManager.clearFocus()
