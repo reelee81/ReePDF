@@ -110,7 +110,6 @@ class MainValues {
 object MainSettings {
     const val STORE_NAME = "ReePDFPrefs"
     const val THEME_MODE = "theme_mode"
-    const val THEME_SYSTEM = "system"
     const val LAST_LOADED_PROFILE = "key_last_loaded_profile"
     const val FIRST_RUN = "key_first_run_initialized"
     const val EDITOR = "reeprofile_editor"
@@ -179,7 +178,7 @@ object MainSettings {
             for (profile in SettingsProfile.entries) put(profile.key(setting), setting.defaultValue(profile, templates))
         }
         put(LAST_LOADED_PROFILE, EditorTransfer.Value.Text(SettingsProfile.ONE.id))
-        put(THEME_MODE, EditorTransfer.Value.Text(THEME_SYSTEM))
+        put(THEME_MODE, EditorTransfer.Value.Text(MainTheme.SYSTEM.stored))
         put(FIRST_RUN, EditorTransfer.Value.Flag(true))
     }
 
@@ -188,6 +187,10 @@ object MainSettings {
         store.write(firstRun(templates))
         return true
     }
+
+    fun theme(store: SettingsStore): MainTheme = MainTheme.of(store.text(THEME_MODE))
+
+    fun themeValue(theme: MainTheme): Map<String, EditorTransfer.Value> = mapOf(THEME_MODE to EditorTransfer.Value.Text(theme.stored))
 
     fun readCurrent(store: SettingsStore, templates: FileNameTemplates): MainValues =
         read(store, templates, SettingsProfile.ONE) { it.current }

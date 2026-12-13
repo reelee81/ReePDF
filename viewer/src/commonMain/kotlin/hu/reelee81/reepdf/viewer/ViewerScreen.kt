@@ -103,7 +103,8 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                     ViewerTopBar(
                         title = state.title,
                         actions = bar,
-                        colors = colors,
+                        colors = viewerColors,
+                        background = colors.pdfViewerSbBgColor.default,
                         fontFamily = fontFamily,
                         onBack = actions::onBack
                     )

@@ -99,6 +99,7 @@ fun pageCropperView(
 fun mainDialogView(
     context: Context,
     dialogs: MainScreenDialogs,
+    menu: MainScreenMenu,
     signatures: MainScreenSignatures,
     operations: MainScreenOperations,
     works: MainScreenWorks,
@@ -112,9 +113,23 @@ fun mainDialogView(
         setContent {
             AsInflated(inflated) {
                 AutofillEndsWithTheScreen(dialogs)
-                FieldTextMenus { MainDialogLayer(dialogs, signatures, operations, works, fontFamily, dimensionResource(mainPanelWidth)) }
+                FieldTextMenus { MainDialogLayer(dialogs, menu, signatures, operations, works, fontFamily, dimensionResource(mainPanelWidth)) }
             }
         }
+    }
+}
+
+fun showMainTopBar(
+    view: ComposeView,
+    screen: MainScreenState,
+    regularFont: Int,
+    mediumFont: Int,
+    inflated: Configuration,
+    tooltip: (String, IntRect) -> Unit
+) {
+    val fontFamily = fontFamily(regularFont, mediumFont)
+    view.setContent {
+        AsInflated(inflated) { MainTopBar(screen, fontFamily, tooltip) }
     }
 }
 

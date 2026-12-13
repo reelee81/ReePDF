@@ -43,7 +43,8 @@ enum class MainDialog {
     POSITION,
     MAX_COORDINATES,
     IMPORT_WARNINGS,
-    EXIT_APP
+    EXIT_APP,
+    MENU
 }
 
 sealed interface MainBack {

@@ -72,7 +72,7 @@ internal fun ViewerEditBar(
     modifier: Modifier = Modifier
 ) {
     val settings = editor.settings
-    val iconColor = colors.toolbarNavigationIconColor.default
+    val iconColor = viewerColors.toolbarIcon
     BoxWithConstraints(modifier.fillMaxWidth().height(BAR_HEIGHT).background(colors.pdfViewerSbBgColor.default)) {
         val width = maxWidth.value
         LaunchedEffect(width) { scroll.scrollTo(0) }
@@ -180,7 +180,7 @@ internal fun ViewerToolRow(editor: ViewerEditor, colors: ReeColors, viewerColors
                         .alpha(if (tool.enabled) 1f else DISABLED_ALPHA)
                 ) {
                     if (chosen) Box(Modifier.size(ACTIVE_SIZE).background(colors.pdfViewerSbBgColor.default, CircleShape))
-                    BarIcon(toolIcon(tool, editor), if (chosen) colors.toolbarNavigationIconColor.default else viewerColors.activeToolIcon)
+                    BarIcon(toolIcon(tool, editor), if (chosen) viewerColors.toolbarIcon else viewerColors.activeToolIcon)
                 }
             }
         }

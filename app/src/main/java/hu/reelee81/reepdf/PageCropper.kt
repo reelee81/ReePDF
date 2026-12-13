@@ -38,6 +38,7 @@ class PageCropper : AppCompatActivity(), PageCropperActions {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FrameAfterReturn.follow(this)
         SystemBarsCompat.applyViewerBars(this)
 
         model = ViewModelProvider(this)[PageCropperModel::class.java]

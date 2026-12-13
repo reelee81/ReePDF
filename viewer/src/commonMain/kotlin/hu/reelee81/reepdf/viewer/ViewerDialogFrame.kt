@@ -187,12 +187,11 @@ internal fun ViewerIconButton(button: ViewerDialogButton, colors: ViewerColors, 
         pressed -> colors.textButton.of(ReeColorState.PRESSED)
         else -> colors.textButton.default
     }
-    val pressedBackground = colors.textButtonPressed.copy(alpha = PRESSED_ALPHA)
     Box(
         modifier.padding(top = BUTTON_TOP, bottom = BUTTON_BOTTOM)
             .heightIn(min = BUTTON_HEIGHT)
             .widthIn(min = BUTTON_MIN_WIDTH)
-            .background(if (pressed) pressedBackground else Color.Transparent, RoundedCornerShape(BUTTON_RADIUS))
+            .background(if (pressed) colors.pressedBackground else Color.Transparent, RoundedCornerShape(BUTTON_RADIUS))
             .viewerTooltip(button.label)
             .clickable(enabled = button.enabled, interactionSource = interaction, indication = null, role = Role.Button, onClick = button.onClick)
             .semantics { contentDescription = button.label },
@@ -201,6 +200,9 @@ internal fun ViewerIconButton(button: ViewerDialogButton, colors: ViewerColors, 
         Image(rememberVectorPainter(button.icon), null, Modifier.size(BUTTON_ICON), colorFilter = ColorFilter.tint(tint))
     }
 }
+
+internal val ViewerColors.pressedBackground: Color
+    get() = textButtonPressed.copy(alpha = PRESSED_ALPHA)
 
 internal class DialogScroll(val state: ScrollState) {
     private val shown = Animatable(0f)
@@ -286,7 +288,7 @@ internal fun dialogWidth(availableWidth: Dp, mainPanelWidth: Dp): Dp = minOf(ava
 
 internal val DIALOG_EDGE = 16.dp
 private val NO_PADDING = PaddingValues(0.dp)
-private val PANEL_SHAPE = RoundedCornerShape(12.dp)
+internal val PANEL_SHAPE = RoundedCornerShape(12.dp)
 private val TITLE_TOP = 16.dp
 private val TITLE_SIZE = 18.dp
 private val LINK_SIZE = 14.dp

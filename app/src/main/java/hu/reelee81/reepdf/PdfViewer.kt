@@ -68,6 +68,7 @@ class PdfViewer : AppCompatActivity(), ViewerActions {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FrameAfterReturn.follow(this)
         serviceScreen.show()
         applySystemBars()
 

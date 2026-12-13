@@ -147,6 +147,7 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun MainDialogLayer(
     dialogs: MainScreenDialogs,
+    menu: MainScreenMenu,
     signatures: MainScreenSignatures,
     operations: MainScreenOperations,
     works: MainScreenWorks,
@@ -173,6 +174,7 @@ fun MainDialogLayer(
             key(dialog) {
                 when (dialog) {
                     is MainScreenDialog.SignatureChooser -> SignatureChooser(dialog, dialogs, signatures, style)
+                    MainScreenDialog.Menu -> MainMenu(menu, style.viewerColors, style.fontFamily)
                     MainScreenDialog.ExitApp -> ExitQuestion(dialogs, style)
                     is MainScreenDialog.MaxCoordinates -> MaxCoordinates(dialog, dialogs, style)
                     is MainScreenDialog.ImportWarnings -> ImportWarnings(dialog, dialogs, style)

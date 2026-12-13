@@ -52,7 +52,8 @@ fun SignaturePlacerScreen(state: SignaturePlacerState, actions: SignaturePlacerA
                 ViewerTopBar(
                     title = stringResource(Res.string.signature_position),
                     actions = listOf(save),
-                    colors = colors,
+                    colors = viewerColors,
+                    background = colors.pdfViewerSbBgColor.default,
                     fontFamily = fontFamily,
                     onBack = actions::onBack
                 )

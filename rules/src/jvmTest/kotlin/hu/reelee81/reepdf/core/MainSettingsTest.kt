@@ -98,6 +98,19 @@ class MainSettingsTest {
     }
 
     @Test
+    fun theStoredThemesKeepTheirNamesAndAnythingElseFollowsTheSystem() {
+        assertEquals(listOf("light", "dark", "system"), MainTheme.entries.map { it.stored })
+        for (theme in MainTheme.entries) {
+            val store = MapStore("theme_mode" to "dark")
+            store.write(MainSettings.themeValue(theme))
+            assertEquals(mapOf("theme_mode" to theme.stored), store.values)
+            assertEquals(theme, MainSettings.theme(store))
+        }
+        assertEquals(MainTheme.SYSTEM, MainSettings.theme(MapStore()))
+        assertEquals(MainTheme.SYSTEM, MainSettings.theme(MapStore("theme_mode" to "Dark")))
+    }
+
+    @Test
     fun theObsoleteKeysAreTheFormerScreenNotesAndCancelBackups() {
         assertEquals(
             listOf(

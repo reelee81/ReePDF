@@ -204,6 +204,14 @@ class ViewerColorsTest {
     }
 
     @Test
+    fun theTopBarAndMenuColorsKeepTheOldValues() {
+        assertEquals(
+            listOf("#FF000000", "#FF000000", "#FFFF5C00", "#FFFFFFFF", "#FFFFFFFF", "#FFFF5C00"),
+            listOf(ViewerColors.light, ViewerColors.dark).flatMap { listOf(it.toolbarIcon, it.toolbarTitle, it.menuMark) }.map(::hex)
+        )
+    }
+
+    @Test
     fun stateRulesApplyInOrderBeforeTheDefault() {
         val color = ViewerColors.light.switchThumb
         assertEquals(ReePalette.light.darkLight095, color.of())

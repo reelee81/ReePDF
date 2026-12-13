@@ -114,6 +114,14 @@
     <string name="app_name">ReePDF</string>
     <string name="battery_optimization">Battery optimization</string>
     <string name="allow_notifications">Allow notifications</string>
+    <string name="theme_light">Light theme</string>
+    <string name="theme_dark">Dark theme</string>
+    <string name="theme_phone">Phone theme</string>
+    <string name="allow_notifications_turned_off">Allow notifications – turned off</string>
+    <string name="save_settings_to_storage">Save profile settings</string>
+    <string name="load_settings_from_storage">Load profile settings</string>
+    <string name="about_app">About the app</string>
+    <string name="menu">Menu</string>
     <string name="signature_image_too_large">The signature image is too large.</string>
     <string name="max_coordinates_x_y_mm">Max coordinates X: %1$d mm, Y: %2$d mm</string>
     <string name="import_warnings_title">Incomplete import</string>

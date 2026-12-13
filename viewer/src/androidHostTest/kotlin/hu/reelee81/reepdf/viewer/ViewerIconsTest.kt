@@ -10,8 +10,7 @@ import org.w3c.dom.Element
 
 class ViewerIconsTest {
     @Test
-    fun arrowBackMatchesTheAppIcon() =
-        assertMatches(File("../app/src/main/res/drawable/ic_arrow_back_24.xml"), ViewerIcons.ARROW_BACK_PATH)
+    fun arrowBackMatchesItsDesign() = assertMatchesDesign("ic_arrow_back_24", ViewerIcons.ARROW_BACK_PATH)
 
     @Test
     fun editMatchesItsDesign() = assertMatchesDesign("ic_edit_24", ViewerIcons.EDIT_PATH)
@@ -223,6 +222,12 @@ class ViewerIconsTest {
     fun shareMatchesItsDesign() = assertMatchesDesign("ic_share_24", ViewerIcons.SHARE_PATH)
 
     @Test
+    fun menuMatchesItsDesign() = assertMatchesDesign("ic_menu_screen_24", ViewerIcons.MENU_PATH)
+
+    @Test
+    fun exclamationMatchesItsDesign() = assertMatchesDesign("ic_exclamation_24", ViewerIcons.EXCLAMATION_PATH)
+
+    @Test
     fun everyPathParses() {
         for (path in paths) {
             assertTrue(addPathNodes(path).isNotEmpty())
@@ -300,7 +305,9 @@ class ViewerIconsTest {
         ViewerIcons.PASSWORD_PATH,
         ViewerIcons.PRINT_PATH,
         ViewerIcons.DOWNLOAD_PATH,
-        ViewerIcons.SHARE_PATH
+        ViewerIcons.SHARE_PATH,
+        ViewerIcons.MENU_PATH,
+        ViewerIcons.EXCLAMATION_PATH
     ) + ViewerIcons.POSITION_PATHS
 
     private fun drawnPaths(folder: File): List<String> =

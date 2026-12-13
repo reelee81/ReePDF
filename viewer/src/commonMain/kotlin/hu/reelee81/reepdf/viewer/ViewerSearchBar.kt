@@ -79,7 +79,7 @@ internal fun ViewerSearchBar(
         }
     }
     val density = LocalDensity.current
-    val iconTint = ColorFilter.tint(colors.toolbarNavigationIconColor.default)
+    val iconTint = ColorFilter.tint(viewerColors.toolbarIcon)
     val textStyle = TextStyle(
         color = viewerColors.searchText,
         fontSize = with(density) { TEXT_SIZE.toSp() },

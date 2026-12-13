@@ -1,23 +1,29 @@
 package hu.reelee81.reepdf
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import androidx.appcompat.widget.Toolbar
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.core.graphics.createBitmap
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import hu.reelee81.reepdf.core.MainDialog
+import hu.reelee81.reepdf.core.MainMenuItem
+import hu.reelee81.reepdf.core.MainSettings
+import hu.reelee81.reepdf.core.MainTheme
+import hu.reelee81.reepdf.viewer.MainMenuTags
 import hu.reelee81.reepdf.viewer.MainProgressWindow
 import hu.reelee81.reepdf.viewer.MainScreenDialog
 import hu.reelee81.reepdf.viewer.MainScreenDialogs
@@ -28,6 +34,10 @@ class ProbeDialogs(private val screen: MainActivity) {
         val first = intent.getStringExtra(FIRST)
         return when (intent.getStringExtra(COMMAND)) {
             "menu" -> menu(first)
+            "theme" -> theme(first)
+            "menuOpen" -> menuOpen()
+            "menuKey" -> menuKey()
+            "menuMark" -> menuMark(first)
             "orient" -> ProbeWindow.orient(screen, first)
             "secure" -> secure(first)
             "pw" -> password(first.orEmpty())
@@ -67,10 +77,41 @@ class ProbeDialogs(private val screen: MainActivity) {
     }
 
     private fun menu(name: String?): String {
-        val id = MENU[name] ?: return "error=menu"
-        val menu = screen.findViewById<Toolbar>(R.id.toolbar)?.menu ?: return "error=toolbar"
-        if (menu.findItem(id) == null) return "error=missing"
-        return if (menu.performIdentifierAction(id, 0)) "ok=1" else "error=refused"
+        val item = MENU[name] ?: return "error=menu"
+        if (!dialogs().mayOpen) return "error=refused"
+        val menu = screen.screen.menu
+        menu.open()
+        menu.choose(item)
+        return if (menu.isOpen) "error=refused" else "ok=1"
+    }
+
+    private fun menuOpen(): String {
+        val menu = screen.screen.menu
+        menu.open()
+        return if (menu.isOpen) "ok=1" else "error=refused"
+    }
+
+    private fun menuKey(): String {
+        val decor = screen.window.decorView
+        val handled = listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).map { decor.dispatchKeyEvent(KeyEvent(it, KeyEvent.KEYCODE_MENU)) }
+        return "ok=1|handled=${handled.joinToString(",", transform = ::flag)}|menuShown=${flag(screen.screen.menu.isOpen)}"
+    }
+
+    private fun menuMark(value: String?): String {
+        val off = when (value) {
+            "off" -> true
+            "real" -> !PdfProcessingNotifications.areOn(screen)
+            else -> return "error=value"
+        }
+        screen.screen.menu.notificationsTurned(!off)
+        return "ok=1|menuMark=${flag(off)}"
+    }
+
+    private fun theme(name: String?): String {
+        val theme = MainTheme.entries.firstOrNull { it.stored == name } ?: return "error=theme"
+        PrefsSettingsStore(screen.getSharedPreferences(EditorProfiles.APP_PREFS, Context.MODE_PRIVATE)).write(MainSettings.themeValue(theme))
+        screen.showTheme(theme)
+        return "ok=1"
     }
 
     private fun secured(): Boolean = (screen.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
@@ -246,6 +287,10 @@ class ProbeDialogs(private val screen: MainActivity) {
 
     private fun composePanel(layer: View): String? {
         val top = layerNames().lastOrNull() ?: return null
+        if (top == MENU_WINDOW) {
+            val panel = dialogNodes().lastOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == MainMenuTags.PANEL } ?: return null
+            return "$top:${ProbeSemantics.box(panel)}"
+        }
         if (layer.width <= 0 || layer.height <= 0) return null
         val rows = opaqueSpan(layer, 1, layer.height, layer.width / 2, 0) ?: return null
         val columns = opaqueSpan(layer, layer.width, 1, 0, (rows.first + rows.last) / 2) ?: return null
@@ -262,9 +307,9 @@ class ProbeDialogs(private val screen: MainActivity) {
         val pixels = IntArray(width * height)
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
         bitmap.recycle()
-        val first = pixels.indexOfFirst { Color.alpha(it) > OVERLAY_ALPHA }
+        val first = pixels.indexOfFirst { Color.alpha(it) >= PANEL_ALPHA }
         if (first < 0) return null
-        return first..pixels.indexOfLast { Color.alpha(it) > OVERLAY_ALPHA }
+        return first..pixels.indexOfLast { Color.alpha(it) >= PANEL_ALPHA }
     }
 
     private fun coordinatesText(): String {
@@ -298,11 +343,12 @@ class ProbeDialogs(private val screen: MainActivity) {
         private const val FIRST = "a"
 
         val COMMANDS = setOf(
-            "menu", "orient", "secure", "pw", "pwEye", "tsRow", "row", "rowEdit", "outside", "imeHide", "queueHold", "queueRelease"
+            "menu", "theme", "menuOpen", "menuKey", "menuMark", "orient", "secure", "pw", "pwEye", "tsRow", "row", "rowEdit", "outside", "imeHide", "queueHold", "queueRelease"
         ) + ProbeSemantics.COMMANDS
 
-        private const val OVERLAY_ALPHA = 0x80
+        private const val PANEL_ALPHA = 0xF0
         private const val PROGRESS_CANCEL = "progressCancel"
+        private const val MENU_WINDOW = "menu"
         private const val PROGRESS = "progress"
         private const val WORK = "work"
         private const val UPDATE = "update"
@@ -317,7 +363,8 @@ class ProbeDialogs(private val screen: MainActivity) {
             "position" to MainDialog.POSITION,
             "maxCoordinates" to MainDialog.MAX_COORDINATES,
             "importWarnings" to MainDialog.IMPORT_WARNINGS,
-            "exitApp" to MainDialog.EXIT_APP
+            "exitApp" to MainDialog.EXIT_APP,
+            MENU_WINDOW to MainDialog.MENU
         )
 
         private class Tap(
@@ -363,12 +410,12 @@ class ProbeDialogs(private val screen: MainActivity) {
         private fun nameOfKind(kind: MainDialog): String = DIALOGS.first { it.second == kind }.first
 
         private val MENU = mapOf(
-            "light" to R.id.action_theme_light,
-            "dark" to R.id.action_theme_dark,
-            "system" to R.id.action_theme_system,
-            "battery" to R.id.action_battery_optimization,
-            "notifications" to R.id.action_notifications,
-            "about" to R.id.action_about
+            "light" to MainMenuItem.THEME_LIGHT,
+            "dark" to MainMenuItem.THEME_DARK,
+            "system" to MainMenuItem.THEME_SYSTEM,
+            "battery" to MainMenuItem.BATTERY_OPTIMIZATION,
+            "notifications" to MainMenuItem.NOTIFICATIONS,
+            "about" to MainMenuItem.ABOUT
         )
 
         private const val PASSWORD_FIELD = "pwd_edittext"

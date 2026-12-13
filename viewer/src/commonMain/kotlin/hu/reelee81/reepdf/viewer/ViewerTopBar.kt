@@ -42,16 +42,17 @@ internal class ViewerBarAction(
 internal fun ViewerTopBar(
     title: String,
     actions: List<ViewerBarAction>,
-    colors: ReeColors,
+    colors: ViewerColors,
+    background: Color,
     fontFamily: FontFamily,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
-    val iconTint = ColorFilter.tint(colors.toolbarNavigationIconColor.default)
+    val iconTint = ColorFilter.tint(colors.toolbarIcon)
     val backLabel = stringResource(Res.string.viewer_back)
     val count = actions.size
-    ViewerBarRow(modifier.fillMaxWidth().height(BAR_HEIGHT).background(colors.pdfViewerSbBgColor.default)) {
+    ViewerBarRow(modifier.fillMaxWidth().height(BAR_HEIGHT).background(background)) {
         Box(
             Modifier.barSpan(0f, ViewerTopBarLayout.BACK)
                 .viewerTooltip(backLabel)
@@ -67,7 +68,7 @@ internal fun ViewerTopBar(
                 ViewerTopBarLayout.TITLE_START..ViewerTopBarLayout.TITLE_START + ViewerTopBarLayout.titleWidth(count, width)
             },
             style = TextStyle(
-                color = colors.toolbarTitleTextColor.default,
+                color = colors.toolbarTitle,
                 fontSize = with(density) { TITLE_SIZE.toSp() },
                 fontFamily = fontFamily,
                 fontWeight = FontWeight.Normal,

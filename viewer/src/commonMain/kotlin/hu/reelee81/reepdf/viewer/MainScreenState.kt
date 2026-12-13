@@ -5,8 +5,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import hu.reelee81.reepdf.core.EditorTransfer
 import hu.reelee81.reepdf.core.FileNameTemplates
+import hu.reelee81.reepdf.core.MainBack
 import hu.reelee81.reepdf.core.MainFailure
 import hu.reelee81.reepdf.core.MainField
+import hu.reelee81.reepdf.core.MainOperations
 import hu.reelee81.reepdf.core.MainValues
 import hu.reelee81.reepdf.core.SettingsProfile
 import hu.reelee81.reepdf.core.SettingsStore
@@ -97,6 +99,8 @@ class MainScreenState(
         works::ownWindowsChanged, fields::insertIntoName
     )
 
+    val menu: MainScreenMenu = MainScreenMenu(settings, dialogShell, this)
+
     val signatures: MainScreenSignatures = MainScreenSignatures(settings, shell, signatureShell, this)
 
     val isHeld: Boolean
@@ -115,6 +119,19 @@ class MainScreenState(
         if (!fingerHeld) return
         fingerHeld = false
         listShell.later(work::maybeRecreate)
+    }
+
+    fun back() {
+        val open = dialogs.reachable.asReversed().map { it.kind }
+        when (val back = MainOperations.back(open, operations.progressShown, works.isWorking, isHeld)) {
+            MainBack.Ignore -> Unit
+            is MainBack.Close -> dialogs.close(back.dialog)
+            MainBack.Exit -> requestExit()
+        }
+    }
+
+    fun requestExit() {
+        if (MainOperations.asksBeforeExit(list.count, list.reloading)) dialogs.open(MainScreenDialog.ExitApp) else dialogShell.exitApp()
     }
 
     internal fun showLayer() = dialogShell.showLayer(dialogs.shown.isNotEmpty() || operations.progressShown || works.isWorking)

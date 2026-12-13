@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainPages
+import hu.reelee81.reepdf.core.MainTheme
 import kotlinx.coroutines.CompletableDeferred
 
 interface MainDialogShell {
@@ -19,6 +20,9 @@ interface MainDialogShell {
     fun openNotificationSettings()
     fun openLink(url: String)
     fun writeEmail(address: String)
+    fun applyTheme(theme: MainTheme)
+    fun chooseSettingsTarget()
+    fun chooseSettingsFile()
 }
 
 enum class MainPasswordTitle {
@@ -86,6 +90,8 @@ sealed class MainScreenDialog(val kind: MainDialog) {
             const val GRAY_ROW = 3
         }
     }
+
+    data object Menu : MainScreenDialog(MainDialog.MENU)
 
     data object ExitApp : MainScreenDialog(MainDialog.EXIT_APP)
 

@@ -5,6 +5,8 @@ import androidx.compose.ui.graphics.lerp
 class ViewerColors private constructor(night: Boolean) {
     private val p = if (night) ReePalette.dark else ReePalette.light
 
+    val toolbarIcon = if (night) p.darkLight100 else p.darkLight000
+    val toolbarTitle = if (night) p.darkLight100 else p.darkLight000
     val scroller = if (night) p.darkLight020 else p.darkLight080
     val scrollerText = if (night) p.darkLight090 else p.darkLight010
     val scrollerIcon = if (night) p.darkLight080 else p.darkLight025
@@ -42,6 +44,7 @@ class ViewerColors private constructor(night: Boolean) {
         ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight065)
     )
     val chooserLine = (if (night) p.white else p.black).copy(alpha = CHOOSER_LINE_ALPHA)
+    val menuMark = p.orange100
     val progressText = if (night) p.darkLight100 else p.darkLight000
     val progressIndicator = p.teal100
     val progressTrack = if (night) p.darkLight025 else p.darkLight100

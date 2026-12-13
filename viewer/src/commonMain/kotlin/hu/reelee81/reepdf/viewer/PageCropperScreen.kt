@@ -90,7 +90,8 @@ fun PageCropperScreen(
                 ViewerTopBar(
                     title = stringResource(Res.string.crop_title),
                     actions = listOf(save, allPages, reset),
-                    colors = colors,
+                    colors = viewerColors,
+                    background = colors.pdfViewerSbBgColor.default,
                     fontFamily = fontFamily,
                     onBack = actions::onBack
                 )

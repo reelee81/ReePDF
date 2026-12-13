@@ -13,11 +13,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content">
 
-        <com.google.android.material.appbar.MaterialToolbar
-            android:id="@+id/toolbar"
+        <androidx.compose.ui.platform.ComposeView
+            android:id="@+id/top_bar"
             android:layout_width="match_parent"
-            android:layout_height="@dimen/dp_56"
-            app:title="@string/app_name" />
+            android:layout_height="wrap_content" />
     </com.google.android.material.appbar.AppBarLayout>
 
     <androidx.core.widget.NestedScrollView

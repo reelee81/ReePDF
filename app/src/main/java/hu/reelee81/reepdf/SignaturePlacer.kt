@@ -45,6 +45,7 @@ class SignaturePlacer : AppCompatActivity(), SignaturePlacerActions {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FrameAfterReturn.follow(this)
         SystemBarsCompat.applyViewerBars(this)
 
         model = ViewModelProvider(this)[SignaturePlacerModel::class.java]

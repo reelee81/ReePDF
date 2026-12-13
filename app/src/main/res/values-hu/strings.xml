@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">ReePDF</string>
-    <string name="theme_light">Világos téma</string>
-    <string name="theme_dark">Sötét téma</string>
-    <string name="theme_phone">Telefon témája</string>
     <string name="settings_saved">Beállítások mentve</string>
     <string name="select_a_page">Válassz egy oldalt.</string>
     <string name="share_pdf_file">PDF fájl megosztása</string>
@@ -57,8 +54,6 @@
     <string name="image_decode_failed">Kép dekódolása sikertelen</string>
     <string name="pdf_saved_successfully">PDF sikeresen mentve.</string>
     <string name="workspace_files_cleared">A munkafájlok törlődtek, a lapok listája kiürült.</string>
-    <string name="save_settings_to_storage">Profilbeállítások mentése</string>
-    <string name="load_settings_from_storage">Profilbeállítások betöltése</string>
     <string name="msg_prefs_saved_success">Profilbeállítások fájlba mentve.</string>
     <string name="msg_prefs_save_failed">Mentés sikertelen: %1$s</string>
     <string name="msg_prefs_loaded_success">Profilbeállítások sikeresen betöltve.</string>
@@ -73,13 +68,7 @@
     <string name="failed_to_replace_original_pdf_with_encrypted_version">Az eredeti PDF titkosított verzióra cserélése sikertelen</string>
     <string name="failed_to_rename_encrypted_pdf">A titkosított PDF átnevezése sikertelen</string>
     <string name="output_name_reserved">Ezt a fájlnevet az app munkafájljai használják. Válassz másik nevet.</string>
-    <string name="battery_optimization">Akkumulátor-optimalizálás</string>
-    <string name="allow_notifications">Értesítések engedélyezése</string>
-    <string name="allow_notifications_turned_off">Értesítések engedélyezése – kikapcsolva</string>
     <string name="pdf_edits_save_failed">A PDF-módosítások mentése sikertelen: %1$s</string>
-    <string name="about_app">Alkalmazás névjegye</string>
     <string name="no_app_can_open_link">Nincs olyan alkalmazás, ami meg tudja nyitni a linket</string>
     <string name="no_email_app">Nincs e-mail-küldő alkalmazás</string>
-    <string name="viewer_back">Vissza</string>
-    <string name="menu">Menü</string>
 </resources>

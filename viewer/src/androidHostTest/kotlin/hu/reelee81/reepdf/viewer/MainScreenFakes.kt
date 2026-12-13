@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainProgressText
+import hu.reelee81.reepdf.core.MainTheme
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PdfOperationKind
@@ -391,6 +392,18 @@ internal class FakeDialogShell(private val calls: MutableList<String>) : MainDia
 
     override fun writeEmail(address: String) {
         calls += "email $address"
+    }
+
+    override fun applyTheme(theme: MainTheme) {
+        calls += "theme $theme"
+    }
+
+    override fun chooseSettingsTarget() {
+        calls += "settingsTarget"
+    }
+
+    override fun chooseSettingsFile() {
+        calls += "settingsFile"
     }
 }
 

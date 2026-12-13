@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">ReePDF</string>
-    <string name="theme_light">Light theme</string>
-    <string name="theme_dark">Dark theme</string>
-    <string name="theme_phone">Phone theme</string>
     <string name="settings_saved">Settings saved</string>
     <string name="select_a_page">Select a page.</string>
     <string name="share_pdf_file">Share PDF file</string>
@@ -58,8 +55,6 @@
     <string name="image_decode_failed">Image decode failed</string>
     <string name="pdf_saved_successfully">PDF saved successfully.</string>
     <string name="workspace_files_cleared">The working files were deleted, the page list has been cleared.</string>
-    <string name="save_settings_to_storage">Save profile settings</string>
-    <string name="load_settings_from_storage">Load profile settings</string>
     <string name="msg_prefs_saved_success">Profile settings saved to file.</string>
     <string name="msg_prefs_save_failed">Save failed: %1$s</string>
     <string name="msg_prefs_loaded_success">Profile settings loaded successfully.</string>
@@ -74,13 +69,7 @@
     <string name="failed_to_replace_original_pdf_with_encrypted_version">Failed to replace original PDF with encrypted version</string>
     <string name="failed_to_rename_encrypted_pdf">Failed to rename encrypted PDF</string>
     <string name="output_name_reserved">This file name is used by the app\'s working files. Choose another name.</string>
-    <string name="battery_optimization">Battery optimization</string>
-    <string name="allow_notifications">Allow notifications</string>
-    <string name="allow_notifications_turned_off">Allow notifications – turned off</string>
     <string name="pdf_edits_save_failed">Saving PDF edits failed: %1$s</string>
-    <string name="about_app">About the app</string>
     <string name="no_app_can_open_link">No app can open the link</string>
     <string name="no_email_app">No email app found</string>
-    <string name="viewer_back">Back</string>
-    <string name="menu">Menu</string>
 </resources>

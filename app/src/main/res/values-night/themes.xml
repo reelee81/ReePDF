@@ -12,16 +12,12 @@
     <!-- BASE THEME -->
     <style name="Base.Theme.ReePDF" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:colorBackground">@color/app_background_color</item>
-        <item name="actionBarSize">@dimen/dp_56</item>
         <item name="android:statusBarColor">@color/app_background_color</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="fontFamily">@font/roboto</item>
         <item name="android:fontFamily">@font/roboto</item>
 
         <item name="appBarLayoutStyle">@style/Widget.ReePDF.AppBar</item>
-        <item name="toolbarStyle">@style/Widget.ReePDF.Toolbar</item>
-        <item name="actionOverflowButtonStyle">@style/ReePDFOverflowButton</item>
-        <item name="actionOverflowMenuStyle">@style/ReePDFOverflowMenu</item>
         <item name="android:textViewStyle">@style/Widget.ReePDF.TextView</item>
     </style>
 
@@ -31,61 +27,6 @@
         <item name="elevation">@dimen/dp_0</item>
         <item name="android:stateListAnimator">@null</item>
         <item name="liftOnScroll">false</item>
-    </style>
-
-    <!-- TOOLBAR -->
-    <!-- overflow menu (text size) -->
-    <style name="TextAppearance.ReePDF.PopupMenuItem" parent="TextAppearance.Material3.BodyMedium">
-        <item name="android:textSize">@dimen/dp_14</item>
-        <item name="fontFamily">@font/roboto</item>
-        <item name="android:fontFamily">@font/roboto</item>
-    </style>
-
-    <!-- overflow menu (text color) -->
-    <style name="Widget.ReePDF.PopupMenu.TextView" parent="Widget.AppCompat.TextView">
-        <item name="android:textColor">@color/menu_text_color</item>
-    </style>
-
-    <!-- overflow menu (text size settings) -->
-    <style name="ThemeOverlay.ReePDF.ToolbarPopup" parent="ThemeOverlay.Material3.Dark">
-        <item name="textAppearanceLargePopupMenu">@style/TextAppearance.ReePDF.PopupMenuItem</item>
-        <item name="textAppearanceSmallPopupMenu">@style/TextAppearance.ReePDF.PopupMenuItem</item>
-        <item name="android:textAppearanceLargePopupMenu">@style/TextAppearance.ReePDF.PopupMenuItem</item>
-        <item name="android:textAppearanceSmallPopupMenu">@style/TextAppearance.ReePDF.PopupMenuItem</item>
-
-        <item name="android:textViewStyle">@style/Widget.ReePDF.PopupMenu.TextView</item>
-    </style>
-
-    <!-- overflow button (menu icon color) -->
-    <style name="ReePDFOverflowButton" parent="Widget.AppCompat.ActionButton.Overflow">
-        <item name="android:tint">@color/ic_custom_icon_color</item>
-    </style>
-
-    <!-- overflow menu (menu background color) -->
-    <style name="ReePDFOverflowMenu" parent="Widget.Material3.PopupMenu.Overflow">
-        <item name="android:popupBackground">@drawable/menu_bg_overflow_popup</item>
-    </style>
-
-    <style name="TextAppearance.ReePDF.ToolbarTitle.NoScale" parent="TextAppearance.Material3.TitleMedium">
-        <item name="android:textSize">@dimen/dp_20</item>
-        <item name="lineHeight">@dimen/dp_24</item>
-        <item name="fontFamily">@font/roboto</item>
-        <item name="android:fontFamily">@font/roboto</item>
-    </style>
-
-    <style name="Widget.ReePDF.Toolbar" parent="Widget.Material3.Toolbar.Surface">
-        <item name="android:backgroundTint">@color/app_background_color</item>
-        <item name="android:backgroundTintMode">src_in</item>
-        <item name="titleCentered">false</item>
-        <item name="titleTextColor">@color/toolbar_title_text_color</item>
-        <item name="subtitleTextColor">@color/toolbar_subtitle_text_color</item>
-        <item name="navigationIconTint">@color/toolbar_navigation_icon_color</item>
-        <item name="android:windowElevation">@dimen/dp_0</item>
-        <item name="elevation">@dimen/dp_0</item>
-        <item name="android:stateListAnimator">@null</item>
-
-        <item name="popupTheme">@style/ThemeOverlay.ReePDF.ToolbarPopup</item>
-        <item name="titleTextAppearance">@style/TextAppearance.ReePDF.ToolbarTitle.NoScale</item>
     </style>
 
     <!-- NORMAL TEXT -->

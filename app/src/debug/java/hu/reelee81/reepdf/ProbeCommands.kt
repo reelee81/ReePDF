@@ -5,7 +5,6 @@ import android.net.Uri
 import android.os.SystemClock
 import android.view.View
 import android.view.WindowManager
-import androidx.appcompat.widget.Toolbar
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainFields
@@ -133,7 +132,8 @@ class ProbeCommands(private val screen: MainActivity) {
             "focus=${focus ?: "none"}",
             "cursor=$cursor",
             "hold=${flag(ProbeHold.held)}",
-            "menuShown=${flag(screen.findViewById<Toolbar>(R.id.toolbar)?.isOverflowMenuShowing == true)}",
+            "menuShown=${flag(screen.screen.menu.isOpen)}",
+            "menuMark=${flag(screen.screen.menu.notificationsOff)}",
             "instance=${System.identityHashCode(screen)}"
         ) + errors + buttons + list + operations + restored() + ProbeDialogs(screen).state()).joinToString("|")
     }
@@ -218,9 +218,9 @@ class ProbeCommands(private val screen: MainActivity) {
     }
 
     private fun menuClose(): String {
-        val toolbar = screen.findViewById<Toolbar>(R.id.toolbar) ?: return "error=toolbar"
-        val shown = toolbar.isOverflowMenuShowing
-        toolbar.hideOverflowMenu()
+        val menu = screen.screen.menu
+        val shown = menu.isOpen
+        menu.close()
         return "ok=1|was=${flag(shown)}"
     }
 

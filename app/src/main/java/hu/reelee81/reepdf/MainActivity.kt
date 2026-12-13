@@ -27,17 +27,13 @@ import android.print.PrintManager
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.Settings
-import android.text.SpannableString
-import android.text.Spanned
 import android.util.Log
-import android.view.Menu
-import android.view.MenuItem
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
-import android.widget.ImageButton
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResultLauncher
@@ -46,9 +42,6 @@ import androidx.annotation.RequiresApi
 import androidx.annotation.WorkerThread
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.appcompat.content.res.AppCompatResources
-import androidx.appcompat.widget.ActionMenuView
-import androidx.appcompat.widget.TooltipCompat
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntRect
 import androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
@@ -58,7 +51,6 @@ import androidx.core.content.edit
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import androidx.core.view.isVisible
-import androidx.core.view.MenuCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.NestedScrollView
@@ -78,7 +70,6 @@ import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.IncomingFileKind
 import hu.reelee81.reepdf.core.IncomingFileKind.isSupportedImageFileName
 import hu.reelee81.reepdf.core.IncomingFileKind.isSupportedImageMime
-import hu.reelee81.reepdf.core.MainBack
 import hu.reelee81.reepdf.core.MainCropResult
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainFailure
@@ -90,6 +81,7 @@ import hu.reelee81.reepdf.core.MainPlacerResult
 import hu.reelee81.reepdf.core.MainProgressText
 import hu.reelee81.reepdf.core.MainScreenSaved
 import hu.reelee81.reepdf.core.MainSettings
+import hu.reelee81.reepdf.core.MainTheme
 import hu.reelee81.reepdf.core.MainValues
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.OutputFileName
@@ -135,7 +127,6 @@ import hu.reelee81.reepdf.viewer.MainListView
 import hu.reelee81.reepdf.viewer.MainOperationShell
 import hu.reelee81.reepdf.viewer.MainPlacerRequest
 import hu.reelee81.reepdf.viewer.MainReload
-import hu.reelee81.reepdf.viewer.MainScreenDialog
 import hu.reelee81.reepdf.viewer.MainScreenMessage
 import hu.reelee81.reepdf.viewer.MainScreenProfiles
 import hu.reelee81.reepdf.viewer.MainScreenRunner
@@ -160,6 +151,7 @@ import hu.reelee81.reepdf.viewer.MainPanelActions
 import hu.reelee81.reepdf.viewer.MainPanelPlaces
 import hu.reelee81.reepdf.viewer.showMainList
 import hu.reelee81.reepdf.viewer.showMainPanels
+import hu.reelee81.reepdf.viewer.showMainTopBar
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -557,6 +549,12 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this@MainActivity, getString(R.string.no_email_app), Toast.LENGTH_SHORT).show()
             }
         }
+
+        override fun applyTheme(theme: MainTheme) = showTheme(theme)
+
+        override fun chooseSettingsTarget() = launchSaveSharedPreferences()
+
+        override fun chooseSettingsFile() = launchLoadSharedPreferences()
     }
 
     private val screenSignatures: MainSignatureShell = object : MainSignatureShell {
@@ -719,8 +717,6 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
 
-                invalidateOptionsMenu()
-
                 val profile = synchronized(prefsBackupLock) {
                     settings.text(MainSettings.LAST_LOADED_PROFILE) ?: ""
                 }
@@ -739,7 +735,6 @@ class MainActivity : AppCompatActivity() {
     private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     private val serviceScreen = PdfProcessingForegroundService.screen()
-    private var notificationsMenuItem: MenuItem? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
 
@@ -749,30 +744,10 @@ class MainActivity : AppCompatActivity() {
             screen.operations.freshStart()
         }
 
-        val theme = synchronized(prefsBackupLock) {
-            settings.text(MainSettings.THEME_MODE) ?: MainSettings.THEME_SYSTEM
-        }
-
-        if (Build.VERSION.SDK_INT >= VERSION_CODES.S) {
-            val uiModeManager = getSystemService(UI_MODE_SERVICE) as UiModeManager
-            val appNightMode = when (theme) {
-                "light" -> UiModeManager.MODE_NIGHT_NO
-                "dark" -> UiModeManager.MODE_NIGHT_YES
-                else -> UiModeManager.MODE_NIGHT_AUTO
-            }
-            uiModeManager.setApplicationNightMode(appNightMode)
-
-            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
-        } else {
-            val mode = when (theme) {
-                "light" -> AppCompatDelegate.MODE_NIGHT_NO
-                "dark" -> AppCompatDelegate.MODE_NIGHT_YES
-                else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-            }
-            AppCompatDelegate.setDefaultNightMode(mode)
-        }
+        showTheme(synchronized(prefsBackupLock) { MainSettings.theme(settings) })
 
         super.onCreate(savedInstanceState)
+        FrameAfterReturn.follow(this)
 
         PdfProcessingNotifications.createChannelIfNeeded(this)
 
@@ -835,13 +810,6 @@ class MainActivity : AppCompatActivity() {
             SystemBarsCompat.applyNavBarColor(this, navColor)
         }
 
-        setSupportActionBar(binding.toolbar)
-
-        setThemedBackArrow()
-        binding.toolbar.setNavigationOnClickListener { requestExit() }
-        binding.toolbar.navigationContentDescription = getString(R.string.viewer_back)
-        binding.toolbar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> attachToolbarTooltips() }
-
         signaturesDir = File(File(applicationInfo.dataDir, "files"), "Signatures")
 
         localizeDefaultFileNameTemplatesInPrefs()
@@ -900,6 +868,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val topBar = binding.topBar
+        showMainTopBar(topBar, screen, R.font.roboto_regular, R.font.roboto_medium, inflatedConfiguration) { text, area ->
+            labelTooltip.show(topBar, text, Rect(area.left, area.top, area.right, area.bottom))
+        }
+
         val listCard = binding.listCard
         showMainList(listCard, screen, listView, listActions, R.font.roboto_regular, R.font.roboto_medium, inflatedConfiguration) { text, area ->
             labelTooltip.show(listCard, text, Rect(area.left, area.top, area.right, area.bottom))
@@ -930,23 +903,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (!::binding.isInitialized) {
-                    requestExit()
-                    return
-                }
-                val open = screen.dialogs.reachable.asReversed().map { it.kind }
-                when (val back = MainOperations.back(open, screen.operations.progressShown, screen.works.isWorking, screen.isHeld)) {
-                    MainBack.Ignore -> Unit
-                    is MainBack.Close -> screen.dialogs.close(back.dialog)
-                    MainBack.Exit -> requestExit()
-                }
-            }
+            override fun handleOnBackPressed() = screen.back()
         })
     }
 
     private fun dialogLayer(): View = dialogLayer ?: mainDialogView(
-        this, screen.dialogs, screen.signatures, screen.operations, screen.works, R.font.roboto_regular, R.font.roboto_medium,
+        this, screen.dialogs, screen.menu, screen.signatures, screen.operations, screen.works, R.font.roboto_regular, R.font.roboto_medium,
         R.dimen.dp_9999_main, inflatedConfiguration
     ).also { layer ->
         layer.isClickable = true
@@ -960,14 +922,6 @@ class MainActivity : AppCompatActivity() {
     private fun showDialogLayer(shown: Boolean) {
         val layer = if (shown) dialogLayer() else dialogLayer ?: return
         layer.isVisible = shown
-    }
-
-    private fun requestExit() {
-        if (!::binding.isInitialized || !MainOperations.asksBeforeExit(screen.list.count, screen.list.reloading)) {
-            finishAndRemoveTask()
-            return
-        }
-        screen.dialogs.open(MainScreenDialog.ExitApp)
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -1366,6 +1320,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean = touches.dispatch(ev)
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode != KeyEvent.KEYCODE_MENU) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_UP) screen.menu.keyPressed()
+        return true
+    }
+
     private fun dispatchOwnerTouch(ev: MotionEvent): Boolean {
         labelTooltip.onTouch(ev)
         if (screen.dialogs.isOpen(MainDialog.PASSWORD)) {
@@ -1439,10 +1399,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun fileNameTemplates(): FileNameTemplates =
         FileNameTemplates(getString(R.string.default_tmpl_reeprofile1), getString(R.string.default_tmpl_reeprofile2))
-
-    private fun storeSettings(values: Map<String, EditorTransfer.Value>) {
-        synchronized(prefsBackupLock) { settings.write(values) }
-    }
 
     private fun placerResultOf(intent: Intent?, saved: Boolean): MainPlacerResult? {
         val path = intent?.getStringExtra(SignaturePlacer.EXTRA_SIGNATURE) ?: return null
@@ -2626,28 +2582,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun attachToolbarTooltips() {
-        val toolbar = binding.toolbar
-        val children = (0 until toolbar.childCount).map(toolbar::getChildAt)
-        val back = children.filterIsInstance<ImageButton>().firstOrNull { it.drawable != null && it.drawable === toolbar.navigationIcon }
-        val menu = children.filterIsInstance<ActionMenuView>()
-            .flatMap { bar -> (0 until bar.childCount).map(bar::getChildAt) }
-            .firstOrNull { (it.layoutParams as? ActionMenuView.LayoutParams)?.isOverflowButton == true }
-        menu?.contentDescription = getString(R.string.menu)
-        val views = listOfNotNull(back, menu)
-        views.forEach { TooltipCompat.setTooltipText(it, null) }
-        labelTooltip.attach(views)
-    }
-
-    private fun setThemedBackArrow() {
-        binding.toolbar.navigationIcon = AppCompatResources.getDrawable(this, R.drawable.ic_arrow_back_24)
-    }
-
     override fun onResume() {
         super.onResume()
         resumeProcessingService()
-        updateNotificationsMenuItem()
-        setThemedBackArrow()
+        screen.menu.notificationsTurned(PdfProcessingNotifications.areOn(this))
         screen.resumed()
         runCatching { snapshotInitialPrefsIfNeeded() }
 
@@ -2663,17 +2601,6 @@ class MainActivity : AppCompatActivity() {
         binding.root.post(workspaceFilesCheck)
     }
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.menu_main, menu)
-
-        MenuCompat.setGroupDividerEnabled(menu, true)
-
-        notificationsMenuItem = menu.findItem(R.id.action_notifications)
-        updateNotificationsMenuItem()
-
-        return true
-    }
-
     private fun resumeProcessingService() {
         val decor = window.decorView
         if (!decor.isAttachedToWindow) {
@@ -2684,67 +2611,6 @@ class MainActivity : AppCompatActivity() {
         val operations = screen.operations
         if (::binding.isInitialized && operations.progressShown && operations.notifies()) {
             PdfProcessingForegroundService.startIfNotRunning(this, operations.message, operations.notified)
-        }
-    }
-
-    private fun updateNotificationsMenuItem() {
-        val item = notificationsMenuItem ?: return
-        val title = getString(R.string.allow_notifications)
-        val icon = if (PdfProcessingNotifications.areOn(this)) {
-            null
-        } else {
-            AppCompatResources.getDrawable(this, R.drawable.ic_exclamation_24)?.mutate()
-        }
-        if (icon == null) {
-            item.title = title
-            item.contentDescription = null
-            return
-        }
-        icon.setTint(ContextCompat.getColor(this, R.color.menu_notifications_off_icon_color))
-        icon.setBounds(0, 0, icon.intrinsicWidth, icon.intrinsicHeight)
-        item.title = SpannableString(title + Char(0xFFFC)).apply {
-            setSpan(
-                TrailingIconSpan(icon, resources.getDimensionPixelSize(R.dimen.dp_8)),
-                title.length,
-                length,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-            )
-        }
-        item.contentDescription = getString(R.string.allow_notifications_turned_off)
-    }
-
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        return when (item.itemId) {
-            R.id.action_theme_light -> { setThemeMode("light"); true }
-            R.id.action_theme_dark  -> { setThemeMode("dark");  true }
-            R.id.action_theme_system-> { setThemeMode("system");true }
-
-            R.id.action_battery_optimization -> {
-                screen.dialogs.open(MainScreenDialog.BatteryOptimization)
-                true
-            }
-
-            R.id.action_notifications -> {
-                screen.dialogs.open(MainScreenDialog.Notifications)
-                true
-            }
-
-            R.id.action_save -> {
-                launchSaveSharedPreferences()
-                true
-            }
-
-            R.id.action_load -> {
-                launchLoadSharedPreferences()
-                true
-            }
-
-            R.id.action_about -> {
-                screen.dialogs.open(MainScreenDialog.About)
-                true
-            }
-
-            else -> super.onOptionsItemSelected(item)
         }
     }
 
@@ -2794,27 +2660,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setThemeMode(mode: String) {
-        storeSettings(mapOf(MainSettings.THEME_MODE to EditorTransfer.Value.Text(mode)))
-
-        val nightMode = when (mode) {
-            "light" -> AppCompatDelegate.MODE_NIGHT_NO
-            "dark" -> AppCompatDelegate.MODE_NIGHT_YES
-            else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-        }
-
+    internal fun showTheme(theme: MainTheme) {
         if (Build.VERSION.SDK_INT >= VERSION_CODES.S) {
             val uiModeManager = getSystemService(UI_MODE_SERVICE) as UiModeManager
-            val appNightMode = when (mode) {
-                "light" -> UiModeManager.MODE_NIGHT_NO
-                "dark" -> UiModeManager.MODE_NIGHT_YES
-                else -> UiModeManager.MODE_NIGHT_AUTO
+            val appNightMode = when (theme) {
+                MainTheme.LIGHT -> UiModeManager.MODE_NIGHT_NO
+                MainTheme.DARK -> UiModeManager.MODE_NIGHT_YES
+                MainTheme.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
             }
             uiModeManager.setApplicationNightMode(appNightMode)
 
             AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
         } else {
-            AppCompatDelegate.setDefaultNightMode(nightMode)
+            val mode = when (theme) {
+                MainTheme.LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
+                MainTheme.DARK -> AppCompatDelegate.MODE_NIGHT_YES
+                MainTheme.SYSTEM -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+            }
+            AppCompatDelegate.setDefaultNightMode(mode)
         }
     }
 }

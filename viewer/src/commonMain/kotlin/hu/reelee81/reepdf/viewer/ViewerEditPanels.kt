@@ -106,7 +106,7 @@ internal fun ViewerEditPanels(
     val row = editor.rowOpen
     val tool = editor.settings.swatchTool
     BoxWithConstraints(modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().pointerInput(editor) { closeOnTouch(editor) })
+        Box(Modifier.fillMaxSize().pointerInput(editor) { closeOnTouch(editor::closePanel) })
         val rowScroll = remember(row, maxWidth) { ScrollState(0) }
         if (row) ViewerToolRow(editor, colors, viewerColors, maxWidth, rowScroll)
         if (panel == null) return@BoxWithConstraints
@@ -234,14 +234,14 @@ private fun panelBody(size: Size, density: Density): RoundRect = with(density) {
     RoundRect(0f, TAIL_HEIGHT.toPx(), size.width, size.height, CornerRadius(PANEL_RADIUS.toPx()))
 }
 
-private suspend fun PointerInputScope.closeOnTouch(editor: ViewerEditor) {
+internal suspend fun PointerInputScope.closeOnTouch(close: () -> Unit) {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false).consume()
         do {
             val event = awaitPointerEvent()
             event.changes.forEach { it.consume() }
         } while (event.changes.any { it.pressed })
-        editor.closePanel()
+        close()
     }
 }
 
