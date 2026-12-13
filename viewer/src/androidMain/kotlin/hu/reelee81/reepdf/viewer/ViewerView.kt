@@ -9,22 +9,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntRect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlinx.coroutines.launch
 
 fun viewerView(
     context: Context,
@@ -96,94 +94,42 @@ fun pageCropperView(
     }
 }
 
-fun mainDialogView(
+fun mainScreenView(
     context: Context,
-    dialogs: MainScreenDialogs,
-    menu: MainScreenMenu,
-    signatures: MainScreenSignatures,
-    operations: MainScreenOperations,
-    works: MainScreenWorks,
+    screen: MainScreenState,
+    root: MainRootView,
+    list: MainListView,
+    places: MainPanelPlaces,
+    listActions: MainListActions,
+    panelActions: MainPanelActions,
     regularFont: Int,
     mediumFont: Int,
     mainPanelWidth: Int,
+    gap: Int,
     inflated: Configuration
 ): View {
     val fontFamily = fontFamily(regularFont, mediumFont)
     return ComposeView(context).apply {
         setContent {
             AsInflated(inflated) {
-                AutofillEndsWithTheScreen(dialogs)
-                FieldTextMenus { MainDialogLayer(dialogs, menu, signatures, operations, works, fontFamily, dimensionResource(mainPanelWidth)) }
+                AutofillEndsWithTheScreen(screen.dialogs)
+                val relayout = rememberRelayout()
+                FieldTextMenus {
+                    MainScreen(
+                        screen, root, list, places, listActions, panelActions, fontFamily, dimensionResource(mainPanelWidth), dimensionResource(gap),
+                        relayout
+                    )
+                }
             }
         }
     }
 }
 
-fun showMainTopBar(
-    view: ComposeView,
-    screen: MainScreenState,
-    regularFont: Int,
-    mediumFont: Int,
-    inflated: Configuration,
-    tooltip: (String, IntRect) -> Unit
-) {
-    val fontFamily = fontFamily(regularFont, mediumFont)
-    view.setContent {
-        AsInflated(inflated) { MainTopBar(screen, fontFamily, tooltip) }
-    }
-}
-
-fun showMainList(
-    view: ComposeView,
-    screen: MainScreenState,
-    list: MainListView,
-    actions: MainListActions,
-    regularFont: Int,
-    mediumFont: Int,
-    inflated: Configuration,
-    tooltip: (String, IntRect) -> Unit
-) {
-    val fontFamily = fontFamily(regularFont, mediumFont)
-    view.setContent {
-        AsInflated(inflated) {
-            MainListCard(
-                screen,
-                list,
-                actions,
-                fontFamily,
-                tooltip,
-                { view.parent?.requestDisallowInterceptTouchEvent(true) },
-                Modifier.nestedScroll(rememberNestedScrollInteropConnection())
-            )
-        }
-    }
-}
-
-fun showMainPanels(
-    top: ComposeView,
-    bottom: ComposeView,
-    screen: MainScreenState,
-    places: MainPanelPlaces,
-    actions: MainPanelActions,
-    regularFont: Int,
-    mediumFont: Int,
-    gap: Int,
-    inflated: Configuration,
-    tooltip: (View, String, IntRect) -> Unit
-) {
-    val fontFamily = fontFamily(regularFont, mediumFont)
-    val topTooltip: (String, IntRect) -> Unit = { text, area -> tooltip(top, text, area) }
-    val bottomTooltip: (String, IntRect) -> Unit = { text, area -> tooltip(bottom, text, area) }
-    top.setContent {
-        AsInflated(inflated) {
-            FieldTextMenus { MainTopPanel(screen, places, actions, fontFamily, dimensionResource(gap), topTooltip) }
-        }
-    }
-    bottom.setContent {
-        AsInflated(inflated) {
-            FieldTextMenus { MainBottomPanel(screen, places, actions, fontFamily, dimensionResource(gap), bottomTooltip) }
-        }
-    }
+@Composable
+private fun rememberRelayout(): () -> Unit {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    return remember(view, scope) { { scope.launch { view.requestLayout() } } }
 }
 
 @Composable

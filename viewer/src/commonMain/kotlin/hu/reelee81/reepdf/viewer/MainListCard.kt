@@ -21,7 +21,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -47,7 +46,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.times
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -103,23 +101,18 @@ interface MainListActions {
 internal expect fun twoDecimals(value: Float): String
 
 @Composable
-fun MainListCard(
+internal fun MainListCard(
     screen: MainScreenState,
     view: MainListView,
     actions: MainListActions,
     fontFamily: FontFamily,
-    tooltip: (String, IntRect) -> Unit,
-    pressed: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val style = rememberMainListStyle(fontFamily)
-    val tooltips = remember(tooltip) { ViewerTooltipState(tooltip) }
     val reorder = remember(screen, view, style) { MainListReorder(screen, view, style.metrics) }
-    CompositionLocalProvider(LocalViewerTooltip provides tooltips) {
-        Column(modifier.fillMaxWidth().onPlaced { tooltips.host = it }.background(style.colors.listCard)) {
-            MainListHeader(screen, view, style)
-            MainListGrid(screen, view, actions, style, reorder, pressed)
-        }
+    Column(modifier.fillMaxWidth().background(style.colors.listCard)) {
+        MainListHeader(screen, view, style)
+        MainListGrid(screen, view, actions, style, reorder, Modifier.weight(1f))
     }
 }
 
@@ -252,9 +245,9 @@ private fun MainListHeader(screen: MainScreenState, view: MainListView, style: M
     val buttons = list.buttons
     val icons = style.icons
     val texts = style.texts
-    val end = Modifier.width(HEADER).fillMaxHeight()
+    val end = Modifier.width(MAIN_LIST_HEADER).fillMaxHeight()
     val middle = Modifier.fillMaxHeight()
-    Row(Modifier.fillMaxWidth().height(HEADER), horizontalArrangement = Arrangement.spacedBy(HEADER_GAP)) {
+    Row(Modifier.fillMaxWidth().height(MAIN_LIST_HEADER), horizontalArrangement = Arrangement.spacedBy(HEADER_GAP)) {
         HeaderCheck(list, buttons, style, end)
         HeaderButton("list_start", texts.start, icons.listStart, buttons.hasPages, style, middle.weight(1f)) {
             screen.unlessHeld { view.reveal(0) }
@@ -285,7 +278,7 @@ private fun HeaderCheck(list: MainScreenList, buttons: MainListButtons, style: M
     val iconSize = style.metrics.icon
     Box(
         modifier.testTag("all_select")
-            .viewerTooltip(label)
+            .viewerTooltip(label, ignoresScrollStop = true)
             .semantics {
                 contentDescription = label
                 if (state == ToggleableState.Indeterminate) stateDescription = someSelected
@@ -324,7 +317,7 @@ private fun HeaderButton(
     val iconSize = style.metrics.icon
     Box(
         modifier.testTag(tag)
-            .viewerTooltip(label)
+            .viewerTooltip(label, ignoresScrollStop = true)
             .semantics { contentDescription = label }
             .clickable(enabled = enabled, interactionSource = null, indication = null, role = Role.Button, onClick = onClick)
             .drawBehind { drawIcon(icon, color, iconSize) }
@@ -338,10 +331,9 @@ private fun MainListGrid(
     actions: MainListActions,
     style: MainListStyle,
     reorder: MainListReorder,
-    pressed: () -> Unit
+    modifier: Modifier
 ) {
     val list = screen.list
-    val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val scroller = remember(view, style) { MainListScroller(list, view, style.metrics) }
@@ -351,13 +343,12 @@ private fun MainListGrid(
             view.laidOut(info)
         }
     }
-    val height = view.height
-    Box(Modifier.fillMaxWidth().height(if (height > 0) with(density) { height.toDp() } else LIST_HEIGHT)) {
+    Box(modifier.fillMaxWidth()) {
         LazyVerticalGrid(
             columns = MainListGridCells,
             modifier = Modifier.testTag("list")
                 .fillMaxSize()
-                .pointerInput(reorder, scroller) { watchList(reorder, scroller, scope, haptics, pressed) },
+                .pointerInput(reorder, scroller) { watchList(reorder, scroller, scope, haptics) },
             state = view.grid,
             contentPadding = PaddingValues(start = LIST_SIDE, top = LIST_TOP, end = LIST_SIDE, bottom = LIST_BOTTOM)
         ) {
@@ -575,14 +566,14 @@ private fun DrawScope.drawThumbnail(image: ImageBitmap) {
 
 private fun centered(space: Int, size: Int): Int = Alignment.CenterHorizontally.align(size, space, LayoutDirection.Ltr)
 
-private val LIST_HEIGHT = 420.dp
+internal val MAIN_LIST_MINIMUM = 420.dp
+internal val MAIN_LIST_HEADER = 32.dp
 private val LETTER_SPACING = 0.0178571429.em
 private val RECHECK_DELAY = 1.seconds
 private const val POINTS_PER_INCH = 72f
 private const val CM_PER_INCH = 2.54f
 private val ICON = 24.dp
 private val TEXT = 11.dp
-private val HEADER = 32.dp
 private val HEADER_GAP = 20.dp
 private val THUMB_WIDTH = 112.dp
 private val THUMB_HEIGHT = 158.dp

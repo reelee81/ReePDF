@@ -12,33 +12,46 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.relocation.bringIntoView
 
-internal fun Modifier.textFieldInView(): Modifier = this then TextFieldInView
+internal interface TextFieldReveal {
+    val pending: Float
+    fun reveal()
+}
+
+internal fun Modifier.textFieldInView(reveal: TextFieldReveal? = null): Modifier = this then TextFieldInView(reveal)
 
 internal fun textFieldRequest(requested: Rect, fieldHeight: Float): Rect =
     Rect(requested.left, minOf(requested.top, 0f), requested.right, maxOf(requested.bottom, fieldHeight))
 
-private data object TextFieldInView : ModifierNodeElement<TextFieldInViewNode>() {
-    override fun create() = TextFieldInViewNode()
+private data class TextFieldInView(val reveal: TextFieldReveal?) : ModifierNodeElement<TextFieldInViewNode>() {
+    override fun create() = TextFieldInViewNode(reveal)
 
-    override fun update(node: TextFieldInViewNode) = Unit
+    override fun update(node: TextFieldInViewNode) {
+        node.reveal = reveal
+    }
 
     override fun InspectorInfo.inspectableProperties() {
         name = "textFieldInView"
+        properties["reveal"] = reveal
     }
 }
 
-internal class TextFieldInViewNode : Modifier.Node(), FocusPropertiesModifierNode, BringIntoViewModifierNode {
+internal open class TextFieldInViewNode(var reveal: TextFieldReveal? = null) :
+    Modifier.Node(), FocusPropertiesModifierNode, BringIntoViewModifierNode {
     override fun applyFocusProperties(focusProperties: FocusProperties) {
         focusProperties.focusRect = FocusProperties.UnsetFocusRect
     }
 
     override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
-        bringIntoView {
-            if (!isAttached || !childCoordinates.isAttached) return@bringIntoView null
+        reveal?.reveal()
+        passOn {
+            if (!isAttached || !childCoordinates.isAttached) return@passOn null
             val field = requireLayoutCoordinates()
             boundsProvider()
                 ?.translate(field.localPositionOf(childCoordinates, Offset.Zero))
                 ?.let { textFieldRequest(it, field.size.height.toFloat()) }
+                ?.translate(0f, reveal?.pending ?: 0f)
         }
     }
+
+    protected open suspend fun passOn(bounds: () -> Rect?) = bringIntoView(bounds)
 }

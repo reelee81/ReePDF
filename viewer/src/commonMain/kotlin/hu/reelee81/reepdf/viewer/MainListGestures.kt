@@ -271,11 +271,9 @@ internal suspend fun PointerInputScope.watchList(
     reorder: MainListReorder,
     scroller: MainListScroller,
     scope: CoroutineScope,
-    haptics: HapticFeedback,
-    pressed: () -> Unit
+    haptics: HapticFeedback
 ) = awaitEachGesture {
-    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-    pressed()
+    val down = awaitFirstDown(pass = PointerEventPass.Initial)
     reorder.onButton = false
     if (scroller.grab(down.position)) {
         down.consume()

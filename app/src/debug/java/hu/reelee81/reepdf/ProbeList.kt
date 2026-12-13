@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
 
 class ProbeList(private val screen: MainActivity) {
     private val card: View
-        get() = screen.findViewById(R.id.list_card)
+        get() = ProbeMain(screen).host
 
     sealed interface Lookup {
         class Found(val node: SemanticsNode) : Lookup

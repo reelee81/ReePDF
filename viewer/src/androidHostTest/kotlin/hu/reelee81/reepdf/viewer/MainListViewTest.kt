@@ -133,13 +133,6 @@ class MainListViewTest {
         assertEquals(0, asks)
     }
 
-    @Test
-    fun theListHeightStartsUnsetAndFollowsTheShell() {
-        assertEquals(0, view.height)
-        view.resize(1155)
-        assertEquals(1155, view.height)
-    }
-
     private fun runPosted() {
         while (posted.isNotEmpty()) posted.removeFirst()()
     }

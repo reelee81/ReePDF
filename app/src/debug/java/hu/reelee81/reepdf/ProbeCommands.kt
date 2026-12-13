@@ -49,7 +49,7 @@ class ProbeCommands(private val screen: MainActivity) {
             "listBox" -> ProbeList(screen).list()
             "scrollerBox" -> ProbeList(screen).scroller()
             "viewBox" -> viewBox(first)
-            "tooltip" -> ProbeViews.tooltip()
+            "tooltip" -> ProbeMain(screen).tooltip()
             "menuClose" -> menuClose()
             "icon" -> iconInfo(first)
             "saveXml" -> file(first, screen::writeSettingsXml)
@@ -157,7 +157,7 @@ class ProbeCommands(private val screen: MainActivity) {
             "built=$built",
             "listFirst=$first",
             "listOffset=$offset",
-            "rootScroll=${screen.findViewById<View>(R.id.root_scroll).scrollY}"
+            "rootScroll=${screen.mainRoot.scrolled}"
         )
     }
 
@@ -289,9 +289,9 @@ class ProbeCommands(private val screen: MainActivity) {
 
     private fun scrollRoot(value: String?): String {
         val y = value?.toIntOrNull()?.takeIf { it >= 0 } ?: return "error=value"
-        val root = screen.findViewById<View>(R.id.root_scroll)
-        root.scrollTo(0, y)
-        return "ok=1|rootScroll=${root.scrollY}"
+        val root = screen.mainRoot
+        root.scrollTo(y)
+        return "ok=1|rootScroll=${root.scrolled}"
     }
 
     private fun thumbBox(name: String?): String {

@@ -133,11 +133,11 @@ class MainScreenWorksTest {
         assertEquals(MainChange.Rotate(listOf(0)), work.started.single().change)
         assertNull(works.current)
         assertTrue(operations.operationShown)
+        assertTrue(state.layerShown)
         assertTrue(operations.defersRecreation)
         assertEquals(
             listOf(
-                "acceptProgress", "resetProgress", "layer true", "showOperation", "lock", "render cancelAll", "launch ROTATION", "start 1",
-                "layer true", "maybeRecreate"
+                "acceptProgress", "resetProgress", "showOperation", "lock", "render cancelAll", "launch ROTATION", "start 1", "maybeRecreate"
             ),
             calls
         )
@@ -345,7 +345,7 @@ class MainScreenWorksTest {
                 assertNull("$kind", works.current)
                 assertTrue("$kind", operations.canStart(MainStarter.USER))
                 settle()
-                assertEquals("$kind", listOf("layer true", "layer false", "maybeRecreate", "cancelled"), calls)
+                assertEquals("$kind", listOf("maybeRecreate", "cancelled"), calls)
             } else {
                 settle()
                 assertSame("$kind", work, works.current)
@@ -383,16 +383,37 @@ class MainScreenWorksTest {
     }
 
     @Test
-    fun theLayerShowsFromTheStartOfTheWorkAndTheDeferredRecreationRunsAfterIt() {
+    fun theLayerShowsFromTheStartOfTheWorkToItsEnd() {
+        val gate = CompletableDeferred<Unit>()
+        works.start(MainWorkKind.PROFILE_SAVE) { gate.await() }
+        assertTrue(state.layerShown)
+        gate.complete(Unit)
+        settle()
+        assertFalse(state.layerShown)
+        works.start(MainWorkKind.READING_FILE) { work ->
+            calls += "answer ${work.askInputPassword("locked.pdf", wrong = false)}"
+            CompletableDeferred<Unit>().await()
+        }
+        assertTrue(dialogs.isOpen(MainDialog.PASSWORD))
+        dialogs.close(MainDialog.PASSWORD)
+        settle()
+        assertTrue("answer null" in calls)
+        assertTrue(state.layerShown)
+        works.cancelPressed()
+        assertFalse(state.layerShown)
+    }
+
+    @Test
+    fun theDeferredRecreationRunsAfterTheWork() {
         val timers = listShell.waiting
         val gate = CompletableDeferred<Unit>()
         works.start(MainWorkKind.PROFILE_SAVE) { gate.await() }
-        assertEquals(listOf("layer true"), calls)
+        assertTrue(calls.isEmpty())
         assertTrue(operations.defersRecreation)
         assertEquals(timers + 1, listShell.waiting)
         gate.complete(Unit)
         settle()
-        assertEquals(listOf("layer true", "layer false", "maybeRecreate"), calls)
+        assertEquals(listOf("maybeRecreate"), calls)
         assertFalse(operations.defersRecreation)
         assertEquals(timers, listShell.waiting)
         listShell.advance(1_000)

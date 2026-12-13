@@ -3,7 +3,6 @@ package hu.reelee81.reepdf
 import android.net.Uri
 import android.os.Build
 import android.view.KeyEvent
-import android.view.View
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.AccessibilityAction
@@ -24,7 +23,10 @@ class ProbePanels(private val screen: MainActivity) {
     private val fields = screen.screen.fields
     private val places = screen.panelPlaces
 
-    fun node(tag: String): ProbeList.Hit? = hosts().flatMap(ProbeList::hits).firstOrNull { tag(it) == tag }
+    fun node(tag: String): ProbeList.Hit? {
+        val main = ProbeMain(screen)
+        return main.panels().firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == tag }?.let { ProbeList.Hit(it, main.host) }
+    }
 
     fun text(field: MainField): String = fields.text(field)
 
@@ -147,8 +149,6 @@ class ProbePanels(private val screen: MainActivity) {
     private fun act(hit: ProbeList.Hit, key: SemanticsPropertyKey<AccessibilityAction<() -> Boolean>>) {
         hit.node.config.getOrNull(key)?.action?.invoke()
     }
-
-    private fun hosts(): List<View> = listOf(screen.findViewById(R.id.top_controls), screen.findViewById(R.id.bottom_controls))
 
     private fun tag(hit: ProbeList.Hit): String? = hit.node.config.getOrNull(SemanticsProperties.TestTag)
 

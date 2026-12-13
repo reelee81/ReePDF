@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -104,6 +105,7 @@ internal fun ViewerDialogPanel(
     Column(
         Modifier.dialogFrame(mainPanelWidth)
             .fillMaxWidth()
+            .testTag(DIALOG_PANEL_TAG)
             .onPlaced { column.coordinates = it }
             .viewerShadow(PANEL_SHAPE)
             .graphicsLayer()
@@ -285,6 +287,8 @@ internal fun Modifier.dialogScroll(scroll: DialogScroll, color: Color, insets: P
 private fun Modifier.dialogFrame(mainPanelWidth: Dp): Modifier = widthIn(max = mainPanelWidth).padding(DIALOG_EDGE)
 
 internal fun dialogWidth(availableWidth: Dp, mainPanelWidth: Dp): Dp = minOf(availableWidth, mainPanelWidth) - DIALOG_EDGE * 2
+
+const val DIALOG_PANEL_TAG = "dialog_panel"
 
 internal val DIALOG_EDGE = 16.dp
 private val NO_PADDING = PaddingValues(0.dp)

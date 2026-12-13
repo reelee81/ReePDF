@@ -19,8 +19,6 @@ class MainListView(private val platform: MainListPlatform) : MainListShell {
     internal val grid = LazyGridState()
     internal var bound by mutableIntStateOf(0)
         private set
-    var height by mutableIntStateOf(0)
-        private set
     var scrollerThumb: IntRect? = null
         internal set
     private val waiters = HashMap<String, MutableList<(ImageBitmap) -> Unit>>()
@@ -89,10 +87,6 @@ class MainListView(private val platform: MainListPlatform) : MainListShell {
 
     val laidOutCount: Int
         get() = grid.layoutInfo.totalItemsCount
-
-    fun resize(px: Int) {
-        height = px
-    }
 
     internal fun waitFor(key: String, arrived: (ImageBitmap) -> Unit): () -> Unit {
         waiters.getOrPut(key) { ArrayList(1) } += arrived

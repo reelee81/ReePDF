@@ -95,13 +95,16 @@ class MainScreenState(
     val startup: MainScreenStartup = MainScreenStartup(scope, runner, startupShell, work, shell, this)
 
     val dialogs: MainScreenDialogs = MainScreenDialogs(
-        version, dialogShell, list::currentPosition, operations::position, ::showLayer, ::isHeld, works::current, works::opening,
-        works::ownWindowsChanged, fields::insertIntoName
+        version, dialogShell, list::currentPosition, operations::position, ::isHeld, works::current, works::opening, works::ownWindowsChanged,
+        fields::insertIntoName
     )
 
     val menu: MainScreenMenu = MainScreenMenu(settings, dialogShell, this)
 
     val signatures: MainScreenSignatures = MainScreenSignatures(settings, shell, signatureShell, this)
+
+    val layerShown: Boolean
+        get() = dialogs.shown.isNotEmpty() || operations.progressShown || works.isWorking
 
     val isHeld: Boolean
         get() = list.dragging || fingerHeld
@@ -133,8 +136,6 @@ class MainScreenState(
     fun requestExit() {
         if (MainOperations.asksBeforeExit(list.count, list.reloading)) dialogs.open(MainScreenDialog.ExitApp) else dialogShell.exitApp()
     }
-
-    internal fun showLayer() = dialogShell.showLayer(dialogs.shown.isNotEmpty() || operations.progressShown || works.isWorking)
 
     fun started() {
         isStarted = true

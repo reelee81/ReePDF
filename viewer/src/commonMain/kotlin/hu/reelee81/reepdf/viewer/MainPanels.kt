@@ -5,7 +5,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -33,8 +31,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -85,7 +81,6 @@ import hu.reelee81.reepdf.viewer.resources.save_reeprofile2
 import hu.reelee81.reepdf.viewer.resources.select_file
 import hu.reelee81.reepdf.viewer.resources.select_signature
 import hu.reelee81.reepdf.viewer.resources.share
-import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -93,7 +88,6 @@ interface MainPanelActions {
     fun print()
     fun save()
     fun share()
-    fun focused(field: MainField)
 }
 
 object MainPanelTags {
@@ -139,8 +133,6 @@ class MainPanelPlaces {
 
     var free: IntRect? by mutableStateOf(null)
 
-    fun fieldInWindow(field: MainField): Rect? = fieldBoxes[field]?.takeIf { it.isAttached }?.let { Rect(it.positionInWindow(), it.size.toSize()) }
-
     fun fieldOnScreen(field: MainField): Rect? = fieldBoxes[field]?.takeIf { it.isAttached }?.let { Rect(it.positionOnScreen(), it.size.toSize()) }
 
     fun textOnScreen(field: MainField): Rect? = textBoxes[field]?.takeIf { it.isAttached }?.let { Rect(it.positionOnScreen(), it.size.toSize()) }
@@ -148,6 +140,8 @@ class MainPanelPlaces {
     fun showKeyboard(field: MainField) {
         keyboards[field]?.show()
     }
+
+    internal fun box(field: MainField): LayoutCoordinates? = fieldBoxes[field]
 
     internal fun fieldPlaced(field: MainField, coordinates: LayoutCoordinates) {
         fieldBoxes[field] = coordinates
@@ -182,21 +176,19 @@ internal class MainFieldPress {
 }
 
 @Composable
-fun MainTopPanel(
+internal fun MainTopPanel(
     screen: MainScreenState,
     places: MainPanelPlaces,
-    actions: MainPanelActions,
+    inView: MainFieldsInView,
     fontFamily: FontFamily,
-    gap: Dp,
-    tooltip: (String, IntRect) -> Unit,
-    modifier: Modifier = Modifier
+    gap: Dp
 ) {
     val style = rememberMainPanelStyle(fontFamily)
     val fields = screen.fields
     val buttons = screen.list.buttons
     val rowColumnHint = stringResource(Res.string.row_column_hint_text)
     val marginPositionHint = stringResource(Res.string.margin_xy_hint_text)
-    MainPanelHost(places, tooltip, modifier) {
+    Column(Modifier.fillMaxWidth()) {
         ButtonRow {
             PanelButton(ViewerIcons.profile1Save, stringResource(Res.string.save_reeprofile1), true, style, MainPanelTags.SAVE_ONE) {
                 fields.saveProfile(SettingsProfile.ONE)
@@ -223,12 +215,12 @@ fun MainTopPanel(
                     .wrapContentHeight(Alignment.Bottom, unbounded = true)
             ) {
                 PanelField(
-                    screen, places, actions, MainField.X, MainFieldKind.FRAMED, marginPositionHint, style, Modifier.weight(1f),
+                    screen, places, inView, MainField.X, MainFieldKind.FRAMED, marginPositionHint, style, Modifier.weight(1f),
                     stringResource(Res.string.position_x)
                 )
                 Spacer(Modifier.width(PAIR_GAP))
                 PanelField(
-                    screen, places, actions, MainField.Y, MainFieldKind.FRAMED, marginPositionHint, style, Modifier.weight(1f),
+                    screen, places, inView, MainField.Y, MainFieldKind.FRAMED, marginPositionHint, style, Modifier.weight(1f),
                     stringResource(Res.string.position_y)
                 )
             }
@@ -240,7 +232,7 @@ fun MainTopPanel(
         Spacer(Modifier.height(ROW_GAP))
         Row(Modifier.fillMaxWidth().height(ROW), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                PanelField(screen, places, actions, MainField.ROWS, MainFieldKind.NUMBER, rowColumnHint, style, Modifier.weight(1f))
+                PanelField(screen, places, inView, MainField.ROWS, MainFieldKind.NUMBER, rowColumnHint, style, Modifier.weight(1f))
                 Spacer(Modifier.width(PAIR_GAP))
                 PanelIcon(ViewerIcons.row, stringResource(Res.string.row), MainIconSide.START, style, MainPanelTags.ROW_ICON)
             }
@@ -255,7 +247,7 @@ fun MainTopPanel(
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 PanelIcon(ViewerIcons.column, stringResource(Res.string.column), MainIconSide.END, style, MainPanelTags.COLUMN_ICON)
                 Spacer(Modifier.width(PAIR_GAP))
-                PanelField(screen, places, actions, MainField.COLUMNS, MainFieldKind.NUMBER, rowColumnHint, style, Modifier.weight(1f))
+                PanelField(screen, places, inView, MainField.COLUMNS, MainFieldKind.NUMBER, rowColumnHint, style, Modifier.weight(1f))
             }
         }
         Spacer(Modifier.height(SWITCH_GAP))
@@ -282,7 +274,7 @@ fun MainTopPanel(
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 PanelIcon(ViewerIcons.margin, stringResource(Res.string.margin), MainIconSide.END, style, MainPanelTags.MARGIN_ICON)
                 Spacer(Modifier.width(PAIR_GAP))
-                PanelField(screen, places, actions, MainField.MARGIN, MainFieldKind.NUMBER, marginPositionHint, style, Modifier.weight(1f))
+                PanelField(screen, places, inView, MainField.MARGIN, MainFieldKind.NUMBER, marginPositionHint, style, Modifier.weight(1f))
             }
         }
         Spacer(Modifier.height(SWITCH_GAP))
@@ -301,13 +293,13 @@ fun MainTopPanel(
 }
 
 @Composable
-fun MainBottomPanel(
+internal fun MainBottomPanel(
     screen: MainScreenState,
     places: MainPanelPlaces,
+    inView: MainFieldsInView,
     actions: MainPanelActions,
     fontFamily: FontFamily,
     gap: Dp,
-    tooltip: (String, IntRect) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val style = rememberMainPanelStyle(fontFamily)
@@ -322,7 +314,7 @@ fun MainBottomPanel(
             letterSpacing = FILE_TYPE_SPACING.em
         )
     }
-    MainPanelHost(places, tooltip, modifier) {
+    Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().height(NAME_ROW), verticalAlignment = Alignment.CenterVertically) {
             val passwordLabel = stringResource(Res.string.password_out_text)
             MainPanelIcon(
@@ -338,7 +330,7 @@ fun MainBottomPanel(
                 ViewerIcons.add, stringResource(Res.string.add_timestamp), style.viewerColors.panelAddIcon, MainIconSide.START,
                 Modifier.size(ICON).testTag(MainPanelTags.TIMESTAMP)
             ) { screen.dialogs.openTimestamp() }
-            PanelField(screen, places, actions, MainField.NAME, MainFieldKind.NAME, fields.hint, style, Modifier.weight(1f))
+            PanelField(screen, places, inView, MainField.NAME, MainFieldKind.NAME, fields.hint, style, Modifier.weight(1f))
             Spacer(Modifier.width(FILE_TYPE_GAP))
             BasicText(
                 stringResource(Res.string.file_type_text),
@@ -354,24 +346,6 @@ fun MainBottomPanel(
             Spacer(Modifier.width(gap))
             PanelButton(ViewerIcons.share, stringResource(Res.string.share), buttons.hasPages, style, MainPanelTags.SHARE, actions::share)
         }
-    }
-}
-
-@Composable
-private fun MainPanelHost(places: MainPanelPlaces, tooltip: (String, IntRect) -> Unit, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val tooltips = remember(tooltip) { ViewerTooltipState(tooltip) }
-    var column by remember { mutableStateOf<IntRect?>(null) }
-    val area = remember(places) { MainPanelArea({ column }, { places.free }) }
-    CompositionLocalProvider(LocalViewerTooltip provides tooltips, LocalMainPanelArea provides area) {
-        Column(
-            modifier.fillMaxWidth()
-                .onPlaced { tooltips.host = it }
-                .onGloballyPositioned {
-                    val left = it.positionInWindow().x.roundToInt()
-                    column = IntRect(left, 0, left + it.size.width, 0)
-                },
-            content = content
-        )
     }
 }
 
@@ -394,7 +368,7 @@ private fun RowScope.PanelIcon(icon: ImageVector, label: String, side: MainIconS
 private fun PanelField(
     screen: MainScreenState,
     places: MainPanelPlaces,
-    actions: MainPanelActions,
+    inView: MainFieldsInView,
     field: MainField,
     kind: MainFieldKind,
     hint: String,
@@ -411,7 +385,7 @@ private fun PanelField(
         places.keyboard(field, keyboard)
         onDispose { places.keyboard(field, null) }
     }
-    val input = remember(fields, places, actions, field, interaction, press) {
+    val input = remember(fields, places, field, interaction, press) {
         MainFieldInput(
             state = fields.state(field),
             keyboardOptions = if (field == MainField.NAME) NAME_KEYBOARD else NUMBER_KEYBOARD,
@@ -420,7 +394,6 @@ private fun PanelField(
             onFocusChanged = { focused ->
                 places.focusChanged(field, focused)
                 fields.onFocus(field, focused, press.pressed)
-                if (focused && fields.focused == field) actions.focused(field)
             },
             inputTransformation = fields.typing(field)
         )
@@ -429,7 +402,8 @@ private fun PanelField(
     MainPanelField(
         kind, input, hint, error, style, modifier, label,
         fieldModifier = Modifier.testTag(MainPanelTags.field(field)).onGloballyPositioned { places.fieldPlaced(field, it) },
-        onTextPlaced = { places.textPlaced(field, it) }
+        onTextPlaced = { places.textPlaced(field, it) },
+        reveal = inView.of(field)
     )
 }
 

@@ -2,27 +2,20 @@ package hu.reelee81.reepdf
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Rect
 import android.view.KeyEvent
-import android.view.View
-import android.view.ViewGroup
 import android.view.WindowManager
-import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
-import androidx.core.graphics.createBitmap
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.isVisible
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainMenuItem
 import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.MainTheme
+import hu.reelee81.reepdf.viewer.DIALOG_PANEL_TAG
 import hu.reelee81.reepdf.viewer.MainMenuTags
 import hu.reelee81.reepdf.viewer.MainProgressWindow
 import hu.reelee81.reepdf.viewer.MainScreenDialog
@@ -167,10 +160,7 @@ class ProbeDialogs(private val screen: MainActivity) {
         )
     }
 
-    private fun dialogNodes(): List<SemanticsNode> {
-        val root = (screen.dialogLayer as? ViewGroup)?.getChildAt(0) as? RootForTest ?: return emptyList()
-        return root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)
-    }
+    private fun dialogNodes(): List<SemanticsNode> = ProbeMain(screen).layer()
 
     private fun hideKeyboard() {
         WindowCompat.getInsetsController(screen.window, screen.window.decorView).hide(WindowInsetsCompat.Type.ime())
@@ -267,8 +257,6 @@ class ProbeDialogs(private val screen: MainActivity) {
         return "ok=1"
     }
 
-    private fun shownLayer(): View? = screen.dialogLayer?.takeIf { it.isVisible }
-
     private fun layerNames(): List<String> {
         val operations = screen.screen.operations
         return dialogs().shown.map { nameOfKind(it.kind) } +
@@ -279,37 +267,13 @@ class ProbeDialogs(private val screen: MainActivity) {
             )
     }
 
-    private fun order(): String = (if (shownLayer() == null) emptyList() else layerNames())
-        .joinToString(",")
-        .ifEmpty { "none" }
+    private fun order(): String = layerNames().joinToString(",").ifEmpty { "none" }
 
-    private fun panels(): String = shownLayer()?.let { layer -> runCatching { composePanel(layer) }.getOrNull() } ?: "none"
-
-    private fun composePanel(layer: View): String? {
-        val top = layerNames().lastOrNull() ?: return null
-        if (top == MENU_WINDOW) {
-            val panel = dialogNodes().lastOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == MainMenuTags.PANEL } ?: return null
-            return "$top:${ProbeSemantics.box(panel)}"
-        }
-        if (layer.width <= 0 || layer.height <= 0) return null
-        val rows = opaqueSpan(layer, 1, layer.height, layer.width / 2, 0) ?: return null
-        val columns = opaqueSpan(layer, layer.width, 1, 0, (rows.first + rows.last) / 2) ?: return null
-        val at = IntArray(2)
-        layer.getLocationOnScreen(at)
-        return "$top:${at[0] + columns.first},${at[1] + rows.first},${at[0] + columns.last + 1},${at[1] + rows.last + 1}"
-    }
-
-    private fun opaqueSpan(layer: View, width: Int, height: Int, left: Int, top: Int): IntRange? {
-        val bitmap = createBitmap(width, height)
-        val canvas = Canvas(bitmap)
-        canvas.translate(-left.toFloat(), -top.toFloat())
-        layer.draw(canvas)
-        val pixels = IntArray(width * height)
-        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-        bitmap.recycle()
-        val first = pixels.indexOfFirst { Color.alpha(it) >= PANEL_ALPHA }
-        if (first < 0) return null
-        return first..pixels.indexOfLast { Color.alpha(it) >= PANEL_ALPHA }
+    private fun panels(): String {
+        val top = layerNames().lastOrNull() ?: return "none"
+        val tag = if (top == MENU_WINDOW) MainMenuTags.PANEL else DIALOG_PANEL_TAG
+        val panel = dialogNodes().lastOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == tag } ?: return "none"
+        return "$top:${ProbeSemantics.box(panel)}"
     }
 
     private fun coordinatesText(): String {
@@ -346,7 +310,6 @@ class ProbeDialogs(private val screen: MainActivity) {
             "menu", "theme", "menuOpen", "menuKey", "menuMark", "orient", "secure", "pw", "pwEye", "tsRow", "row", "rowEdit", "outside", "imeHide", "queueHold", "queueRelease"
         ) + ProbeSemantics.COMMANDS
 
-        private const val PANEL_ALPHA = 0xF0
         private const val PROGRESS_CANCEL = "progressCancel"
         private const val MENU_WINDOW = "menu"
         private const val PROGRESS = "progress"

@@ -45,6 +45,8 @@ class ViewerColors private constructor(night: Boolean) {
     )
     val chooserLine = (if (night) p.white else p.black).copy(alpha = CHOOSER_LINE_ALPHA)
     val menuMark = p.orange100
+    val tooltipBackground = if (night) p.darkLight025 else p.darkLight100
+    val tooltipText = if (night) p.darkLight100 else p.darkLight000
     val progressText = if (night) p.darkLight100 else p.darkLight000
     val progressIndicator = p.teal100
     val progressTrack = if (night) p.darkLight025 else p.darkLight100

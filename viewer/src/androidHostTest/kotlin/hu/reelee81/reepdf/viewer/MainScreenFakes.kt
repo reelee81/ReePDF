@@ -366,10 +366,6 @@ internal class FakeRenderer(private val calls: MutableList<String>) : MainThumbn
 }
 
 internal class FakeDialogShell(private val calls: MutableList<String>) : MainDialogShell {
-    override fun showLayer(shown: Boolean) {
-        calls += "layer $shown"
-    }
-
     override fun passwordWindow(shown: Boolean) {
         calls += "password $shown"
     }

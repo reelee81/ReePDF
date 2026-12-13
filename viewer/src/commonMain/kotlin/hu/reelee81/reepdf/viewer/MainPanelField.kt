@@ -10,20 +10,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.then
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentDataType
@@ -55,6 +62,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import kotlinx.coroutines.flow.drop
 
 enum class MainFieldKind(internal val hintLines: Int) { NUMBER(1), FRAMED(1), NAME(2) }
 
@@ -68,7 +76,7 @@ class MainFieldInput(
 )
 
 @Composable
-fun MainPanelField(
+internal fun MainPanelField(
     kind: MainFieldKind,
     input: MainFieldInput,
     hint: String,
@@ -77,11 +85,15 @@ fun MainPanelField(
     modifier: Modifier = Modifier,
     label: String? = null,
     fieldModifier: Modifier = Modifier,
-    onTextPlaced: (LayoutCoordinates) -> Unit = {}
+    onTextPlaced: (LayoutCoordinates) -> Unit = {},
+    reveal: TextFieldReveal? = null
 ) {
     val density = LocalDensity.current
     val focus = remember { MainFieldFocus() }
     val box = remember { MainFieldBox() }
+    val edits = remember(input.state) { MainFieldEdits(input.state) }
+    val place = remember { BringIntoViewRequester() }
+    LaunchedEffect(edits, place) { edits.follow { if (focus.focused) place.bringIntoView() } }
     val focused = focus.focused
     val text = remember(density, style, kind) {
         TextStyle(
@@ -114,11 +126,12 @@ fun MainPanelField(
                     .height(if (kind == MainFieldKind.NAME) NAME_HEIGHT else NUMBER_HEIGHT)
                     .then(fieldModifier)
                     .onGloballyPositioned { box.coordinates = it }
-                    .textFieldInView()
+                    .textFieldInView(reveal)
+                    .bringIntoViewRequester(place)
                     .onFocusChanged { if (focus.changed(it.isFocused)) input.onFocusChanged(it.isFocused) }
                     .fieldKeys(input.onClose)
                     .semantics { fieldSemantics(kind, label, errorText) },
-                inputTransformation = input.inputTransformation,
+                inputTransformation = input.inputTransformation?.let { edits.then(it) } ?: edits,
                 textStyle = text,
                 keyboardOptions = input.keyboardOptions,
                 onKeyboardAction = { input.onClose() },
@@ -169,6 +182,18 @@ internal class MainFieldFocus {
         if (isFocused == focused) return false
         focused = isFocused
         return true
+    }
+}
+
+internal class MainFieldEdits(private val field: TextFieldState) : InputTransformation {
+    private var inputs by mutableIntStateOf(0)
+
+    override fun TextFieldBuffer.transformInput() {
+        if (changes.changeCount > 0) inputs++
+    }
+
+    suspend fun follow(onEdit: suspend () -> Unit) {
+        snapshotFlow { inputs to field.text.toString() }.drop(1).collect { onEdit() }
     }
 }
 

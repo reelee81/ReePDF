@@ -101,7 +101,7 @@ class MainScreenStartupTest {
     fun aRecreatedScreenRestoresBehindTheUpdateWindowAndObservesOnlyAfterTheArrays() {
         startup.restore(record(placer = null, crop = null, viewer = null, fields = null))
         settle()
-        assertCalls("notify Updating -2", "resetProgress", "layer true", "lock", "reload", "scrollRoot 291", "readSavedArrays")
+        assertCalls("notify Updating -2", "resetProgress", "lock", "reload", "scrollRoot 291", "readSavedArrays")
         assertReload(work.reloads.single(), first = 12, offset = -240, restorePrevious = false, selected = setOf(1, 3), thumbnailsFrom = 0)
         assertEquals(BUILT, list.built)
         assertTrue(operations.blocked)
@@ -112,7 +112,7 @@ class MainScreenStartupTest {
         startupShell.arraysArrive(ARRAYS)
         settle()
         assertSame(ARRAYS, list.arrays)
-        assertEquals(listOf("observe", "hideUpdate", "layer false", "unlock"), calls.takeLast(4))
+        assertEquals(listOf("observe", "hideUpdate", "unlock"), calls.takeLast(3))
         assertFalse(operations.blocked)
         assertTrue(startup.done)
     }
@@ -318,7 +318,7 @@ class MainScreenStartupTest {
         startup.placerArrived(SIGNED)
         startup.viewerArrived(EDITED)
         settle()
-        assertCalls("layer true", "size $SIGNATURE", "tell SignatureImageInvalid", "layer false", "maybeRecreate", "viewer $EDITED")
+        assertCalls("size $SIGNATURE", "tell SignatureImageInvalid", "maybeRecreate", "viewer $EDITED")
     }
 
     @Test
@@ -456,7 +456,7 @@ class MainScreenStartupTest {
         assertFalse("readWorkspace" in calls)
         state.dialogs.close(MainDialog.PASSWORD)
         elapse(1)
-        assertCalls("layer true", "password true", "layer true", "layer true", "password false", "layer false", "maybeRecreate", "readWorkspace")
+        assertCalls("password true", "password false", "maybeRecreate", "readWorkspace")
     }
 
     @Test
@@ -471,12 +471,12 @@ class MainScreenStartupTest {
         state.works.start(MainWorkKind.READING_FILE) { incoming.await() }
         reading.complete(Unit)
         settle()
-        assertCalls("readWorkspace", "layer true")
+        assertCalls("readWorkspace")
         incoming.complete(Unit)
         settle()
         elapse(500)
         assertCalls(
-            "readWorkspace", "layer true", "layer false", "maybeRecreate", "readWorkspace", "clearWorkspace", "render closeDocuments",
+            "readWorkspace", "maybeRecreate", "readWorkspace", "clearWorkspace", "render closeDocuments",
             "list thumbnailsReset", "render clear", "list removedAll 4", "tell WorkspaceCleared"
         )
     }

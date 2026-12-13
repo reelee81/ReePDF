@@ -13,7 +13,6 @@ import hu.reelee81.reepdf.core.MainTheme
 import kotlinx.coroutines.CompletableDeferred
 
 interface MainDialogShell {
-    fun showLayer(shown: Boolean)
     fun passwordWindow(shown: Boolean)
     fun exitApp()
     fun openBatterySettings()
@@ -175,7 +174,6 @@ class MainScreenDialogs internal constructor(
     private val shell: MainDialogShell,
     private val currentPosition: (List<Int>) -> Int?,
     private val startPosition: (List<Int>, Int, Boolean) -> Unit,
-    private val showLayer: () -> Unit,
     private val held: () -> Boolean,
     private val work: () -> MainWork?,
     private val opening: () -> MainWork?,
@@ -210,7 +208,6 @@ class MainScreenDialogs internal constructor(
         owners = owners - replaced.toSet() + listOfNotNull(owner?.let { dialog to it })
         owner?.let { ownWindows(it, true) }
         if (!secured && dialog.kind == MainDialog.PASSWORD) shell.passwordWindow(true)
-        showLayer()
         replaced.forEach { ended(it, null) }
     }
 
@@ -329,7 +326,6 @@ class MainScreenDialogs internal constructor(
         shown = shown - closing.toSet()
         owners = owners - closing.toSet()
         closingOwners.filter { owner -> owners.values.none { it === owner } }.forEach { ownWindows(it, false) }
-        if (shown.isEmpty()) showLayer()
         if (closing.any { it.kind == MainDialog.PASSWORD } && !isOpen(MainDialog.PASSWORD)) shell.passwordWindow(false)
         closing.forEach { ended(it, answer) }
     }

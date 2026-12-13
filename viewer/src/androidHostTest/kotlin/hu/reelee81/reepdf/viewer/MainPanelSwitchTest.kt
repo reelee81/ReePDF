@@ -88,6 +88,24 @@ class MainPanelSwitchTest {
     }
 
     @Test
+    fun aVerticalMoveOnTheThumbIsLeftToThePage() {
+        for (last in 1..2) {
+            val switch = MainSwitchGeometry(POCO, last)
+            assertEquals(
+                "110000",
+                listOf(
+                    switch.startsDrag(SLOP + 1f, 0f, SLOP),
+                    switch.startsDrag(-SLOP - 1f, SLOP, SLOP),
+                    switch.startsDrag(SLOP, 0f, SLOP),
+                    switch.startsDrag(0f, SLOP + 1f, SLOP),
+                    switch.startsDrag(0f, -SLOP - 1f, SLOP),
+                    switch.startsDrag(SLOP + 1f, SLOP + 1f, SLOP)
+                ).joinToString("") { if (it) "1" else "0" }
+            )
+        }
+    }
+
+    @Test
     fun aTapThatLeftTheTwoStateSwitchDoesNotToggle() {
         val two = MainSwitchGeometry(POCO, last = 1)
         val three = MainSwitchGeometry(POCO, last = 2)

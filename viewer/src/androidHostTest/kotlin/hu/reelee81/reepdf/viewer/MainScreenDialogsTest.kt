@@ -31,7 +31,6 @@ class MainScreenDialogsTest {
             current
         },
         { slots, position, fromMainWindow -> calls += "position $slots $position $fromMainWindow" },
-        { shell.showLayer(dialogs.shown.isNotEmpty()) },
         { held },
         { null },
         { null },
@@ -49,7 +48,7 @@ class MainScreenDialogsTest {
         dialogs.open(MainScreenDialog.About)
         dialogs.open(MainScreenDialog.MaxCoordinates(157, 279, imageTooLarge = false))
         assertShown(listOf(MainDialog.ABOUT, MainDialog.MAX_COORDINATES))
-        assertCalls("layer true", "layer true")
+        assertCalls()
     }
 
     @Test
@@ -64,21 +63,11 @@ class MainScreenDialogsTest {
     }
 
     @Test
-    fun theLayerHidesOnlyWhenTheLastDialogCloses() {
-        dialogs.open(MainScreenDialog.Notifications)
-        dialogs.open(MainScreenDialog.ExitApp)
-        dialogs.close(MainDialog.NOTIFICATIONS)
-        dialogs.close(MainDialog.EXIT_APP)
-        assertShown(emptyList())
-        assertCalls("layer true", "layer true", "layer false")
-    }
-
-    @Test
     fun closingADialogThatIsNotOpenChangesNothing() {
         dialogs.open(MainScreenDialog.About)
         dialogs.close(MainDialog.EXIT_APP)
         assertShown(listOf(MainDialog.ABOUT))
-        assertCalls("layer true")
+        assertCalls()
     }
 
     @Test
@@ -118,7 +107,7 @@ class MainScreenDialogsTest {
         dialogs.openBatterySettings()
         dialogs.openBatterySettings()
         assertShown(emptyList())
-        assertCalls("layer true", "layer false", "batterySettings")
+        assertCalls("batterySettings")
     }
 
     @Test
@@ -128,7 +117,7 @@ class MainScreenDialogsTest {
         dialogs.openNotificationSettings()
         dialogs.openNotificationSettings()
         assertShown(listOf(MainDialog.EXIT_APP))
-        assertCalls("layer true", "layer true", "notificationSettings")
+        assertCalls("notificationSettings")
     }
 
     @Test
@@ -137,7 +126,7 @@ class MainScreenDialogsTest {
         dialogs.open(MainScreenDialog.ExitApp)
         dialogs.exit()
         assertShown(listOf(MainDialog.EXIT_APP))
-        assertCalls("layer true", "exitApp")
+        assertCalls("exitApp")
     }
 
     @Test
@@ -147,7 +136,7 @@ class MainScreenDialogsTest {
         dialogs.open(MainScreenDialog.About)
         dialogs.openLink("https://example.com/b")
         dialogs.writeEmail("two@example.com")
-        assertCalls("layer true", "link https://example.com/b", "email two@example.com")
+        assertCalls("link https://example.com/b", "email two@example.com")
         assertFalse(dialogs.isOpen(MainDialog.EXIT_APP))
         assertEquals("3.35", dialogs.version)
     }
@@ -157,7 +146,7 @@ class MainScreenDialogsTest {
         dialogs.openPosition(listOf(2, 0), fromMainWindow = false)
         assertShown(listOf(MainDialog.POSITION))
         assertPosition(slots = listOf(2, 0), fromMainWindow = false, mark = 5, accepted = false)
-        assertCalls("current [2, 0]", "layer true")
+        assertCalls("current [2, 0]")
     }
 
     @Test
@@ -196,8 +185,8 @@ class MainScreenDialogsTest {
         dialogs.acceptPosition()
         assertShown(emptyList())
         assertCalls(
-            "current [1, 3]", "layer true", "layer false", "position [1, 3] 7 true",
-            "current [2]", "layer true", "layer false", "position [2] 3 false"
+            "current [1, 3]", "position [1, 3] 7 true",
+            "current [2]", "position [2] 3 false"
         )
     }
 
@@ -208,7 +197,7 @@ class MainScreenDialogsTest {
         dialogs.selectPosition(5)
         dialogs.acceptPosition()
         assertShown(listOf(MainDialog.POSITION))
-        assertCalls("current [0]", "layer true")
+        assertCalls("current [0]")
     }
 
     @Test
@@ -218,7 +207,7 @@ class MainScreenDialogsTest {
         dialogs.close(MainDialog.POSITION)
         dialogs.acceptPosition()
         assertShown(emptyList())
-        assertCalls("current [0]", "layer true", "layer false")
+        assertCalls("current [0]")
     }
 
     @Test
@@ -255,7 +244,7 @@ class MainScreenDialogsTest {
         dialogs.openTimestamp()
         assertShown(listOf(MainDialog.TIMESTAMP))
         assertTimestampChecked()
-        assertCalls("layer true")
+        assertCalls()
     }
 
     @Test
@@ -276,7 +265,7 @@ class MainScreenDialogsTest {
         dialogs.toggleTimestamp(3)
         dialogs.acceptTimestamp()
         assertShown(emptyList())
-        assertCalls("layer true", "name [YYYY][DD][ss]", "layer false")
+        assertCalls("name [YYYY][DD][ss]")
     }
 
     @Test
@@ -285,7 +274,7 @@ class MainScreenDialogsTest {
         for (row in 6 downTo 0) dialogs.toggleTimestamp(row)
         assertTimestampChecked(0, 1, 2, 3, 4, 5, 6)
         dialogs.acceptTimestamp()
-        assertCalls("layer true", "name [YYYY][YY][MM][DD][hh][mm][ss]", "layer false")
+        assertCalls("name [YYYY][YY][MM][DD][hh][mm][ss]")
     }
 
     @Test
@@ -297,7 +286,7 @@ class MainScreenDialogsTest {
         dialogs.acceptTimestamp()
         assertShown(listOf(MainDialog.TIMESTAMP))
         assertTimestampChecked()
-        assertCalls("layer true")
+        assertCalls()
     }
 
     @Test
@@ -320,7 +309,7 @@ class MainScreenDialogsTest {
         dialogs.acceptTimestamp()
         dialogs.toggleTimestamp(1)
         assertShown(emptyList())
-        assertCalls("layer true", "layer false")
+        assertCalls()
     }
 
     @Test
@@ -332,7 +321,7 @@ class MainScreenDialogsTest {
         assertTimestampChecked()
         dialogs.toggleTimestamp(4)
         dialogs.acceptTimestamp()
-        assertCalls("layer true", "layer false", "layer true", "name [hh]", "layer false")
+        assertCalls("name [hh]")
     }
 
     @Test
@@ -343,7 +332,7 @@ class MainScreenDialogsTest {
         assertTimestampChecked()
         dialogs.acceptTimestamp()
         assertShown(listOf(MainDialog.TIMESTAMP))
-        assertCalls("layer true")
+        assertCalls()
     }
 
     @Test
@@ -355,7 +344,7 @@ class MainScreenDialogsTest {
         dialogs.close(MainDialog.MAX_COORDINATES)
         assertTimestampChecked(1, 5)
         dialogs.acceptTimestamp()
-        assertCalls("layer true", "layer true", "name [YY][mm]", "layer false")
+        assertCalls("name [YY][mm]")
     }
 
     private fun assertTimestampChecked(vararg rows: Int) {
@@ -377,7 +366,7 @@ class MainScreenDialogsTest {
         assertPassword(MainPasswordTitle.ENTER, "locked.pdf", null)
         assertFalse(password().visible)
         assertEquals(0, password().length)
-        assertCalls("password true", "layer true")
+        assertCalls("password true")
     }
 
     @Test
@@ -396,7 +385,7 @@ class MainScreenDialogsTest {
         assertAnswers(" a b ")
         assertEquals(0, dialog.length)
         assertShown(emptyList())
-        assertCalls("password true", "layer true", "layer false", "password false")
+        assertCalls("password true", "password false")
     }
 
     @Test
@@ -416,7 +405,7 @@ class MainScreenDialogsTest {
         settle()
         assertAnswers(null)
         assertEquals(0, dialog.length)
-        assertCalls("password true", "layer true", "layer false", "password false")
+        assertCalls("password true", "password false")
     }
 
     @Test
@@ -429,8 +418,8 @@ class MainScreenDialogsTest {
         assertAnswers("Pw 1")
         assertShown(emptyList())
         assertCalls(
-            "password true", "layer true", "layer false", "password false",
-            "password true", "layer true", "layer false", "password false"
+            "password true", "password false",
+            "password true", "password false"
         )
     }
 
@@ -511,7 +500,7 @@ class MainScreenDialogsTest {
         assertShown(emptyList())
         assertEquals(0, dialog.length)
         assertTrue(answers.isEmpty())
-        assertCalls("password true", "layer true", "layer false", "password false")
+        assertCalls("password true", "password false")
     }
 
     @Test
@@ -522,7 +511,7 @@ class MainScreenDialogsTest {
         assertShown(listOf(MainDialog.PASSWORD))
         dialogs.close(MainDialog.PASSWORD)
         settle()
-        assertCalls("password true", "layer true", "layer true", "layer false", "password false")
+        assertCalls("password true", "password false")
     }
 
     @Test
@@ -531,7 +520,7 @@ class MainScreenDialogsTest {
         ask { askInputPassword("second.pdf", wrong = true) }
         assertAnswers(null)
         assertPassword(MainPasswordTitle.ENTER, "second.pdf", MainPasswordError.WRONG)
-        assertCalls("password true", "layer true", "layer true")
+        assertCalls("password true")
     }
 
     @Test
@@ -542,7 +531,7 @@ class MainScreenDialogsTest {
         dialogs.close(MainDialog.PASSWORD)
         settle()
         assertAnswers(null)
-        assertCalls("password true", "layer true", "autofill cancel locked", "layer false", "password false")
+        assertCalls("password true", "autofill cancel locked", "password false")
     }
 
     @Test
@@ -551,7 +540,7 @@ class MainScreenDialogsTest {
         watchAutofill("locked")
         typeAndAccept("secret")
         assertAnswers("secret")
-        assertCalls("password true", "layer true", "layer false", "password false")
+        assertCalls("password true", "password false")
     }
 
     @Test
@@ -589,7 +578,7 @@ class MainScreenDialogsTest {
         watchAutofill("locked")
         job.cancel()
         settle()
-        assertCalls("password true", "layer true", "autofill cancel locked", "layer false", "password false")
+        assertCalls("password true", "autofill cancel locked", "password false")
     }
 
     @Test
@@ -599,7 +588,7 @@ class MainScreenDialogsTest {
         ask { askInputPassword("second.pdf", wrong = true) }
         watchAutofill("second")
         assertAnswers(null)
-        assertCalls("password true", "layer true", "autofill cancel first", "layer true")
+        assertCalls("password true", "autofill cancel first")
     }
 
     @Test
@@ -609,7 +598,7 @@ class MainScreenDialogsTest {
         dialogs.open(MainScreenDialog.MaxCoordinates(157, 279, imageTooLarge = false))
         dialogs.close(MainDialog.MAX_COORDINATES)
         assertShown(listOf(MainDialog.PASSWORD))
-        assertCalls("password true", "layer true", "layer true")
+        assertCalls("password true")
     }
 
     @Test
@@ -622,7 +611,7 @@ class MainScreenDialogsTest {
         settle()
         assertShown(listOf(MainDialog.PASSWORD, MainDialog.MAX_COORDINATES))
         assertTrue(answers.isEmpty())
-        assertCalls("password true", "layer true", "layer true", "autofill cancel locked")
+        assertCalls("password true", "autofill cancel locked")
     }
 
     @Test

@@ -31,9 +31,9 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResultLauncher
@@ -44,16 +44,13 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntRect
-import androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
-import androidx.core.view.isVisible
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -74,7 +71,6 @@ import hu.reelee81.reepdf.core.MainCropResult
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainFailure
 import hu.reelee81.reepdf.core.MainField
-import hu.reelee81.reepdf.core.MainListHeight
 import hu.reelee81.reepdf.core.MainOperations
 import hu.reelee81.reepdf.core.MainPages
 import hu.reelee81.reepdf.core.MainPlacerResult
@@ -101,7 +97,6 @@ import hu.reelee81.reepdf.core.SettingsXml
 import hu.reelee81.reepdf.core.SignatureGeometry.refPxForSignatureDpi
 import hu.reelee81.reepdf.core.WorkFileBackup
 import hu.reelee81.reepdf.core.WorkspacePresence
-import hu.reelee81.reepdf.databinding.ActivityMainBinding
 import hu.reelee81.reepdf.pdf.MuPdfSignedPageRenderer
 import hu.reelee81.reepdf.pdf.PdfImportOperation
 import hu.reelee81.reepdf.pdf.PdfIo
@@ -127,6 +122,7 @@ import hu.reelee81.reepdf.viewer.MainListView
 import hu.reelee81.reepdf.viewer.MainOperationShell
 import hu.reelee81.reepdf.viewer.MainPlacerRequest
 import hu.reelee81.reepdf.viewer.MainReload
+import hu.reelee81.reepdf.viewer.MainRootView
 import hu.reelee81.reepdf.viewer.MainScreenMessage
 import hu.reelee81.reepdf.viewer.MainScreenProfiles
 import hu.reelee81.reepdf.viewer.MainScreenRunner
@@ -146,12 +142,9 @@ import hu.reelee81.reepdf.viewer.MainWorkspaceRead
 import hu.reelee81.reepdf.viewer.ViewerEditSettings
 import hu.reelee81.reepdf.viewer.ViewerEditSettingsFormat
 import hu.reelee81.reepdf.viewer.ViewerSignatureFormat
-import hu.reelee81.reepdf.viewer.mainDialogView
 import hu.reelee81.reepdf.viewer.MainPanelActions
 import hu.reelee81.reepdf.viewer.MainPanelPlaces
-import hu.reelee81.reepdf.viewer.showMainList
-import hu.reelee81.reepdf.viewer.showMainPanels
-import hu.reelee81.reepdf.viewer.showMainTopBar
+import hu.reelee81.reepdf.viewer.mainScreenView
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -163,7 +156,6 @@ import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -209,7 +201,7 @@ class MainActivity : AppCompatActivity() {
     private val settings by lazy { PrefsSettingsStore(appPrefs) }
     private var session = 0
 
-    private lateinit var binding: ActivityMainBinding
+    private lateinit var frame: FrameLayout
     private lateinit var timeStamp: String
     private lateinit var pdfPickerLauncher: ActivityResultLauncher<Intent>
     private lateinit var pdfViewerLauncher: ActivityResultLauncher<Intent>
@@ -221,22 +213,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var saveDocumentLauncher: ActivityResultLauncher<Intent>
 
     private var restoreKeyboardField: MainField? = null
-    private var suppressRootScrollLayoutCallback: Boolean = false
-    private var lastRootW: Int = -1
-    private var lastRootH: Int = -1
     internal val panelPlaces = MainPanelPlaces()
-    private val labelTooltip = LabelTooltip { if (::binding.isInitialized) binding.topPanel else null }
+    internal val mainRoot = MainRootView()
 
     private val touches = MainTouchFilter({ screen.list.dragging }, { screen.fingerUp() }, ::dispatchOwnerTouch)
 
     internal val hasFinger: Boolean
         get() = touches.isDown
-    private var hasWindowFocusFlag: Boolean = true
-    private var pendingListHeightUpdate: Boolean = false
     private var lastNightMask: Int = -1
     private val inflatedConfiguration = Configuration()
     private var pendingUiModeRecreate: Boolean = false
-    private var savedSoftInputModeForOverlay: Int? = null
     private var passwordOverlayOwnsSecureFlag = false
     private var pendingCacheCleanupAfterExternalReturn = false
     private var didPauseForExternalAction = false
@@ -251,15 +237,11 @@ class MainActivity : AppCompatActivity() {
     private val progressTracker = ProgressTracker(SystemClock::uptimeMillis)
     private val progressTicker = object : Runnable {
         override fun run() {
-            if (renderProgress()) binding.root.postDelayed(this, PROGRESS_TICK_MS)
+            if (renderProgress()) frame.postDelayed(this, PROGRESS_TICK_MS)
         }
     }
 
     private val prefsBackupLock = Any()
-    private val listHeightUpdate = Runnable {
-        applyListHeight()
-    }
-
     private val pendingIncomingIntentRetry = Runnable { processPendingIncomingIntents() }
     private val workspaceFilesCheck = Runnable { screen.startup.checkWorkspace() }
 
@@ -388,8 +370,8 @@ class MainActivity : AppCompatActivity() {
 
         override fun resetProgress() {
             progressTracker.reset()
-            binding.root.removeCallbacks(progressTicker)
-            binding.root.postDelayed(progressTicker, PROGRESS_TICK_MS)
+            frame.removeCallbacks(progressTicker)
+            frame.postDelayed(progressTicker, PROGRESS_TICK_MS)
         }
 
         override fun acceptProgress() {
@@ -485,10 +467,7 @@ class MainActivity : AppCompatActivity() {
 
         override fun observe() = observeOperations()
 
-        override fun scrollRoot(y: Int) {
-            val nsv = findViewById<NestedScrollView>(R.id.root_scroll)
-            nsv?.post { nsv.scrollTo(0, y) }
-        }
+        override fun scrollRoot(y: Int) = mainRoot.scrollTo(y)
 
         override fun editedInViewer(uri: String) = handleEditedPdfFromViewer(uri.toUri())
 
@@ -496,10 +475,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val screenDialogs: MainDialogShell = object : MainDialogShell {
-        override fun showLayer(shown: Boolean) = showDialogLayer(shown)
-
         override fun passwordWindow(shown: Boolean) {
-            if (shown) applySoftInputModeForPasswordOverlay() else restoreSoftInputModeAfterPasswordOverlay()
+            if (shown) securePasswordWindow() else releasePasswordWindow()
         }
 
         override fun exitApp() = finishAndRemoveTask()
@@ -611,17 +588,16 @@ class MainActivity : AppCompatActivity() {
             get() = SystemClock.elapsedRealtime()
 
         override fun later(block: () -> Unit) {
-            binding.listCard.post(block)
+            frame.post(block)
         }
 
         override fun after(delayMs: Long, block: () -> Unit): () -> Unit {
-            val card = binding.listCard
             val action = Runnable(block)
-            card.postDelayed(action, delayMs)
-            return { card.removeCallbacks(action) }
+            frame.postDelayed(action, delayMs)
+            return { frame.removeCallbacks(action) }
         }
 
-        override fun redraw() = binding.listCard.invalidate()
+        override fun redraw() = frame.invalidate()
     })
 
     private val listActions = object : MainListActions {
@@ -636,10 +612,6 @@ class MainActivity : AppCompatActivity() {
         override fun save() = saveNupPdf()
 
         override fun share() = shareNupPdf()
-
-        override fun focused(field: MainField) {
-            binding.rootScroll.post { keepFocusedFieldAbovePanel() }
-        }
     }
 
     private val thumbnailRenderer = AndroidThumbnails({ nupTempFile().absolutePath }, { resources.displayMetrics.density }) { key, image ->
@@ -650,9 +622,6 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope, screenSettings, screenProfiles, screenShell, screenRunner, screenWork, screenStartup, PdfOperations.stateBackup, screenDialogs,
         screenSignatures, listView, thumbnailRenderer, BuildConfig.VERSION_NAME
     )
-
-    internal var dialogLayer: View? = null
-        private set
 
     internal val orientationLocked: Boolean
         get() = orientationLockPrevRequested != null
@@ -776,32 +745,25 @@ class MainActivity : AppCompatActivity() {
         // STOP Alternative DEBUG mode check
 
         inflatedConfiguration.setTo(resources.configuration)
-        binding = ActivityMainBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-        reapplyPanelsMaxWidthFromResources()
-        binding.root.post {
+        frame = FrameLayout(this).apply {
+            fitsSystemWindows = true
+            addView(
+                mainScreenView(
+                    this@MainActivity, screen, mainRoot, listView, panelPlaces, listActions, panelActions, R.font.roboto_regular, R.font.roboto_medium,
+                    R.dimen.dp_9999_main, R.dimen.dp_9999_main_gap, inflatedConfiguration
+                )
+            )
+        }
+        setContentView(frame)
+        frame.post {
             Looper.myQueue().addIdleHandler {
-                if (!isDestroyed) dialogLayer()
+                if (!isDestroyed) mainRoot.prepareLayer()
                 false
             }
         }
 
         lastNightMask = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
 
-        binding.rootScroll.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
-            if (suppressRootScrollLayoutCallback) return@addOnLayoutChangeListener
-
-            val w = right - left
-            val h = bottom - top
-            if (w == lastRootW && h == lastRootH) return@addOnLayoutChangeListener
-            lastRootW = w
-            lastRootH = h
-
-            requestListHeightUpdate()
-            binding.rootScroll.post { keepFocusedFieldAbovePanel() }
-        }
-
-        requestListHeightUpdate()
         watchFreeArea()
 
 
@@ -868,23 +830,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val topBar = binding.topBar
-        showMainTopBar(topBar, screen, R.font.roboto_regular, R.font.roboto_medium, inflatedConfiguration) { text, area ->
-            labelTooltip.show(topBar, text, Rect(area.left, area.top, area.right, area.bottom))
-        }
-
-        val listCard = binding.listCard
-        showMainList(listCard, screen, listView, listActions, R.font.roboto_regular, R.font.roboto_medium, inflatedConfiguration) { text, area ->
-            labelTooltip.show(listCard, text, Rect(area.left, area.top, area.right, area.bottom))
-        }
-        listCard.post { screen.thumbnails.requestFirst() }
-
-        showMainPanels(
-            binding.topControls, binding.bottomControls, screen, panelPlaces, panelActions, R.font.roboto_regular, R.font.roboto_medium,
-            R.dimen.dp_9999_main_gap, inflatedConfiguration
-        ) { view, text, area ->
-            labelTooltip.show(view, text, Rect(area.left, area.top, area.right, area.bottom))
-        }
+        frame.post { screen.thumbnails.requestFirst() }
 
         val intent = intent
         val launchedFromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
@@ -905,23 +851,6 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = screen.back()
         })
-    }
-
-    private fun dialogLayer(): View = dialogLayer ?: mainDialogView(
-        this, screen.dialogs, screen.menu, screen.signatures, screen.operations, screen.works, R.font.roboto_regular, R.font.roboto_medium,
-        R.dimen.dp_9999_main, inflatedConfiguration
-    ).also { layer ->
-        layer.isClickable = true
-        layer.elevation = resources.getDimension(R.dimen.dp_9999)
-        layer.isVisible = false
-        val fill = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        binding.root.addView(layer, binding.root.indexOfChild(binding.rootScroll) + 1, fill)
-        dialogLayer = layer
-    }
-
-    private fun showDialogLayer(shown: Boolean) {
-        val layer = if (shown) dialogLayer() else dialogLayer ?: return
-        layer.isVisible = shown
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -992,33 +921,11 @@ class MainActivity : AppCompatActivity() {
         scheduleUiModeRecreate()
     }
 
-    private fun reapplyPanelsMaxWidthFromResources() {
-        val maxPxMain = resources.getDimensionPixelSize(R.dimen.dp_9999_main)
-
-        listOf(binding.topPanel, binding.bottomPanel)
-            .forEach { updateMatchConstraintMaxWidth(it, maxPxMain) }
-    }
-
-    private fun updateMatchConstraintMaxWidth(view: View, maxWidthPx: Int) {
-        val lp = view.layoutParams as? LayoutParams
-            ?: return
-
-        if (lp.matchConstraintMaxWidth != maxWidthPx) {
-            lp.matchConstraintMaxWidth = maxWidthPx
-            view.layoutParams = lp
-        }
-    }
-
     override fun onConfigurationChanged(newConfig: Configuration) {
-        labelTooltip.dismiss()
         val prevConfig = lastConfigSnapshotForDiff?.let { Configuration(it) } ?: Configuration(newConfig)
         lastConfigSnapshotForDiff = Configuration(newConfig)
 
         super.onConfigurationChanged(newConfig)
-
-        reapplyPanelsMaxWidthFromResources()
-
-        requestListHeightUpdate()
 
         val localeChanged = prevConfig.locales != newConfig.locales
         val fontScaleChanged = prevConfig.fontScale != newConfig.fontScale
@@ -1128,9 +1035,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        val spot = if (::binding.isInitialized) {
+        val spot = if (::frame.isInitialized) {
             val list = listView.spot()
-            MainScreenSaved.Spot(list.first ?: MainScreenSaved.NO_POSITION, list.offset, findViewById<NestedScrollView>(R.id.root_scroll)?.scrollY ?: -1)
+            MainScreenSaved.Spot(list.first ?: MainScreenSaved.NO_POSITION, list.offset, mainRoot.scrolled)
         } else {
             null
         }
@@ -1197,26 +1104,26 @@ class MainActivity : AppCompatActivity() {
     private fun isBusyForIncomingIntent(): Boolean = !screen.operations.busy().takesIncoming
 
     private fun processPendingIncomingIntents() {
-        binding.root.removeCallbacks(pendingIncomingIntentRetry)
+        frame.removeCallbacks(pendingIncomingIntentRetry)
         val operations = screen.operations
         if (!operations.hasIncoming || isFinishing || isDestroyed) return
         if (isBusyForIncomingIntent()) {
-            binding.root.postDelayed(pendingIncomingIntentRetry, PENDING_INTENT_RETRY_MS)
+            frame.postDelayed(pendingIncomingIntentRetry, PENDING_INTENT_RETRY_MS)
             return
         }
         (operations.nextIncoming() as? Intent)?.let(::handleIncomingShareIntent)
         if (operations.hasIncoming) {
-            binding.root.postDelayed(pendingIncomingIntentRetry, PENDING_INTENT_RETRY_MS)
+            frame.postDelayed(pendingIncomingIntentRetry, PENDING_INTENT_RETRY_MS)
         } else {
             maybeRunDeferredUiModeRecreate()
         }
     }
 
     private fun handleIncomingShareIntent(intent: Intent) {
-        if (::binding.isInitialized && isBusyForIncomingIntent()) {
+        if (::frame.isInitialized && isBusyForIncomingIntent()) {
             screen.operations.queueIncoming(Intent(intent))
-            binding.root.removeCallbacks(pendingIncomingIntentRetry)
-            binding.root.postDelayed(pendingIncomingIntentRetry, PENDING_INTENT_RETRY_MS)
+            frame.removeCallbacks(pendingIncomingIntentRetry)
+            frame.postDelayed(pendingIncomingIntentRetry, PENDING_INTENT_RETRY_MS)
             return
         }
 
@@ -1327,7 +1234,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun dispatchOwnerTouch(ev: MotionEvent): Boolean {
-        labelTooltip.onTouch(ev)
         if (screen.dialogs.isOpen(MainDialog.PASSWORD)) {
             if (ev.action == MotionEvent.ACTION_DOWN) screen.fingerDown()
             return super.dispatchTouchEvent(ev)
@@ -1490,25 +1396,11 @@ class MainActivity : AppCompatActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
 
-        hasWindowFocusFlag = hasFocus
-
-        if (!hasFocus) {
-            try {
-                binding.listCard.parent?.requestDisallowInterceptTouchEvent(false)
-            } catch (_: Exception) {
-            }
-        }
-
         if (hasFocus) {
             restoreKeyboardField?.takeIf { it == panelPlaces.focused }?.let { field ->
                 window?.decorView?.post { panelPlaces.showKeyboard(field) }
             }
             restoreKeyboardField = null
-
-            if (pendingListHeightUpdate) {
-                pendingListHeightUpdate = false
-                requestListHeightUpdate()
-            }
 
             window?.decorView?.post {
                 if (isFinishing || isDestroyed) return@post
@@ -1522,10 +1414,10 @@ class MainActivity : AppCompatActivity() {
         serviceScreen.hide()
 
         runCatching {
-            if (::binding.isInitialized) {
-                binding.root.removeCallbacks(progressTicker)
-                binding.root.removeCallbacks(pendingIncomingIntentRetry)
-                binding.root.removeCallbacks(workspaceFilesCheck)
+            if (::frame.isInitialized) {
+                frame.removeCallbacks(progressTicker)
+                frame.removeCallbacks(pendingIncomingIntentRetry)
+                frame.removeCallbacks(workspaceFilesCheck)
             }
         }.onFailure {
         }
@@ -1558,13 +1450,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun hideUpdatePanel() {
         PdfProcessingForegroundService.stop(this)
-        binding.root.removeCallbacks(progressTicker)
+        frame.removeCallbacks(progressTicker)
     }
 
     private fun progressStage(remaining: Long): PdfProgress = progressTracker.stage(remaining)
 
     private fun renderProgress(): Boolean {
-        if (!::binding.isInitialized || isFinishing || isDestroyed) return false
+        if (!::frame.isInitialized || isFinishing || isDestroyed) return false
 
         val now = SystemClock.uptimeMillis()
         val tick = screen.operations.tick(now, progressTracker.startedAt) { progressTracker.percent(now, PROGRESS_IDLE_MS) }
@@ -1580,7 +1472,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun hideProgressPanels() {
         PdfProcessingForegroundService.stop(this)
-        binding.root.removeCallbacks(progressTicker)
+        frame.removeCallbacks(progressTicker)
 
         window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
@@ -1837,10 +1729,6 @@ class MainActivity : AppCompatActivity() {
         val pageRect = Rectangle(width.toFloat(), height.toFloat())
         val tileHeight = pickTileHeight(width)
 
-        val flattenBgColor = runCatching {
-            ContextCompat.getColor(this@MainActivity, R.color.white)
-        }.getOrElse { Color.WHITE }
-
         PdfDocument(PdfWriter(outFile.absolutePath, writerProps())).use { pdf ->
             pdf.setFlushUnusedObjects(true)
             val page = pdf.addNewPage(PageSize(pageRect))
@@ -1872,7 +1760,7 @@ class MainActivity : AppCompatActivity() {
                             createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888).apply {
                                 setHasAlpha(false)
                                 Canvas(this).apply {
-                                    drawColor(flattenBgColor)
+                                    drawColor(Color.WHITE)
                                     drawBitmap(bmp, 0f, 0f, null)
                                 }
                             }.also { toRecycleFlattened = it }
@@ -1908,42 +1796,16 @@ class MainActivity : AppCompatActivity() {
         return outFile
     }
 
-    private fun keepFocusedFieldAbovePanel() {
-        if (!::binding.isInitialized || isFinishing || isDestroyed) return
-        val field = panelPlaces.focused?.takeIf { it != MainField.NAME } ?: return
-        val box = panelPlaces.fieldInWindow(field) ?: return
-        val panel = binding.bottomPanel.takeIf { it.isShown && it.height > 0 } ?: return
-        val panelAt = IntArray(2).also(panel::getLocationInWindow)
-        val step = FieldAbovePanel.scrollFor(box.top.roundToInt(), box.bottom.roundToInt(), panelAt[1], panelAt[1] + panel.height)
-        if (step <= 0) return
-        binding.rootScroll.scrollBy(0, step)
-        binding.rootScroll.requestLayout()
-    }
-
-    private fun applySoftInputModeForPasswordOverlay() {
+    private fun securePasswordWindow() {
         val secureFlag = WindowManager.LayoutParams.FLAG_SECURE
         if (!passwordOverlayOwnsSecureFlag && window.attributes.flags and secureFlag == 0) {
             window.addFlags(secureFlag)
             passwordOverlayOwnsSecureFlag = true
         }
-
-        if (savedSoftInputModeForOverlay == null) {
-            savedSoftInputModeForOverlay = window.attributes.softInputMode
-        }
-        window.setSoftInputMode(
-            WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN or
-                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
-        )
     }
 
-    private fun restoreSoftInputModeAfterPasswordOverlay() {
-        val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
-        runCatching { imm?.hideSoftInputFromWindow(window.decorView.windowToken, 0) }
-
-        savedSoftInputModeForOverlay?.let { oldMode ->
-            savedSoftInputModeForOverlay = null
-            window.setSoftInputMode(oldMode)
-        }
+    private fun releasePasswordWindow() {
+        hideKeyboard()
 
         if (passwordOverlayOwnsSecureFlag) {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -2176,41 +2038,6 @@ class MainActivity : AppCompatActivity() {
         return file.takeIf { it.isFile && it.parentFile?.canonicalPath == cacheDir.canonicalPath }
     }
 
-    private fun requestListHeightUpdate() {
-        if (!::binding.isInitialized) return
-
-        val allowUpdateWithoutWindowFocus: Boolean = try {
-            screen.operations.progressShown
-        } catch (_: Exception) {
-            false
-        }
-
-        if (!hasWindowFocusFlag && !allowUpdateWithoutWindowFocus) {
-            pendingListHeightUpdate = true
-            return
-        }
-
-        if (isFinishing || isDestroyed) return
-
-        val v = binding.rootScroll
-        if (!v.isAttachedToWindow) return
-
-        v.removeCallbacks(listHeightUpdate)
-        v.postDelayed(listHeightUpdate, 80)
-    }
-
-    private fun setListHeightSafely(newHeight: Int) {
-        if (!::binding.isInitialized) return
-        if (listView.height == newHeight) return
-
-        suppressRootScrollLayoutCallback = true
-        listView.resize(newHeight)
-
-        binding.rootScroll.postOnAnimation {
-            suppressRootScrollLayoutCallback = false
-        }
-    }
-
     override fun onStart() {
         super.onStart()
 
@@ -2222,46 +2049,7 @@ class MainActivity : AppCompatActivity() {
         lastConfigSnapshotForDiff = Configuration(resources.configuration)
     }
 
-    private fun applyListHeight() {
-        if (!::binding.isInitialized) return
-        if (isFinishing || isDestroyed) return
-
-        binding.rootScroll.post {
-            if (!::binding.isInitialized) return@post
-            if (isFinishing || isDestroyed) return@post
-
-            val scroll = binding.rootScroll
-            val locScroll = IntArray(2)
-            val locCard = IntArray(2)
-            val locPanel = IntArray(2)
-            scroll.getLocationInWindow(locScroll)
-            binding.listCard.getLocationInWindow(locCard)
-            binding.bottomPanel.getLocationInWindow(locPanel)
-
-            setListHeightSafely(
-                MainListHeight.of(
-                    minimum = resources.getDimensionPixelSize(R.dimen.dp_420),
-                    listTop = locCard[1] + resources.getDimensionPixelSize(R.dimen.dp_32) - locScroll[1],
-                    scrolled = scroll.scrollY,
-                    panelTop = locPanel[1] - locScroll[1]
-                )
-            )
-        }
-    }
-
     override fun onStop() {
-        labelTooltip.dismiss()
-        try {
-            if (::binding.isInitialized) {
-                binding.rootScroll.removeCallbacks(listHeightUpdate)
-            }
-        } catch (_: Exception) { }
-
-        suppressRootScrollLayoutCallback = false
-
-        pendingListHeightUpdate = false
-        hasWindowFocusFlag = false
-
         PdfOperations.runner(this).screenStopped()
         serviceScreen.hide()
 
@@ -2597,8 +2385,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        binding.root.removeCallbacks(workspaceFilesCheck)
-        binding.root.post(workspaceFilesCheck)
+        frame.removeCallbacks(workspaceFilesCheck)
+        frame.post(workspaceFilesCheck)
     }
 
     private fun resumeProcessingService() {
@@ -2609,7 +2397,7 @@ class MainActivity : AppCompatActivity() {
         }
         PdfProcessingForegroundService.resumeForOperation(this)
         val operations = screen.operations
-        if (::binding.isInitialized && operations.progressShown && operations.notifies()) {
+        if (::frame.isInitialized && operations.progressShown && operations.notifies()) {
             PdfProcessingForegroundService.startIfNotRunning(this, operations.message, operations.notified)
         }
     }

@@ -96,7 +96,7 @@ class MainScreenSignaturesTest {
         assertEquals(7, chooser.rows)
         assertNull(chooser.selected)
         assertEquals(listOf(0, 0, 0), listOf(chooser.dpi, flag(chooser.scanEffect), flag(chooser.grayscale)))
-        assertCalls("layer true", "list", "layer true", "layer true", "maybeRecreate")
+        assertCalls("list", "maybeRecreate")
     }
 
     @Test
@@ -174,7 +174,7 @@ class MainScreenSignaturesTest {
         fields.enter(MainField.Y, "")
         signatures.accept()
         settle()
-        assertCalls("layer true", "size $FIRST", "sign $FIRST USER", "layer true", "layer false", "maybeRecreate")
+        assertCalls("size $FIRST", "sign $FIRST USER", "maybeRecreate")
         val request = files.signed.single()
         assertEquals(listOf(300, 100), listOf(request.width, request.height))
         assertEquals(listOf(20.5f, 0f), listOf(request.xMm, request.yMm))
@@ -195,7 +195,7 @@ class MainScreenSignaturesTest {
         files.sizes[FIRST] = MainImageSize(0, 100)
         signatures.accept()
         settle()
-        assertCalls("tell EnterValue0To100", "layer true", "size $FIRST", "tell SignatureImageInvalid", "layer true", "maybeRecreate")
+        assertCalls("tell EnterValue0To100", "size $FIRST", "tell SignatureImageInvalid", "maybeRecreate")
         assertEquals(listOf(MainDialog.SIGNATURE_CHOOSER), dialogs.shown.map { it.kind })
     }
 
@@ -261,7 +261,7 @@ class MainScreenSignaturesTest {
         fields.enter(MainField.Y, "x")
         signatures.place(1)
         settle()
-        assertCalls("layer true", "size $UPPER", "placer $UPPER", "layer true", "maybeRecreate")
+        assertCalls("size $UPPER", "placer $UPPER", "maybeRecreate")
         val request = files.placed.single()
         val refPx = SignatureGeometry.refPxForSignatureDpi(1)
         val (width, height) = SignatureGeometry.signatureSizeMm(600, 200, refPx, false)
@@ -339,7 +339,7 @@ class MainScreenSignaturesTest {
         list.select(0, checked = true)
         opened()
         signatures.pickNew()
-        assertCalls("pickNew", "layer false")
+        assertCalls("pickNew")
         assertTrue(dialogs.shown.isEmpty())
     }
 
@@ -355,7 +355,7 @@ class MainScreenSignaturesTest {
         calls.clear()
         signatures.remove()
         settle()
-        assertCalls("layer true", "delete $UPPER", "list", "layer true", "maybeRecreate")
+        assertCalls("delete $UPPER", "list", "maybeRecreate")
         assertSame(chooser, chooser())
         assertEquals(listOf("first label", "large"), chooser.signatures.map { it.name })
         assertNull(chooser.selected)
@@ -371,7 +371,7 @@ class MainScreenSignaturesTest {
         files.deletes = false
         signatures.remove()
         settle()
-        assertCalls("layer true", "delete $LARGE", "tell SignatureDeleteFailed", "layer true", "maybeRecreate")
+        assertCalls("delete $LARGE", "tell SignatureDeleteFailed", "maybeRecreate")
         assertEquals(2, chooser().selected)
         assertEquals(0, chooser().listed)
     }
@@ -387,7 +387,7 @@ class MainScreenSignaturesTest {
         dialogs.close(MainDialog.SIGNATURE_CHOOSER)
         files.hold?.complete(Unit)
         settle()
-        assertCalls("layer true", "delete $FIRST", "layer true", "layer false", "maybeRecreate")
+        assertCalls("delete $FIRST", "maybeRecreate")
     }
 
     @Test
@@ -396,7 +396,7 @@ class MainScreenSignaturesTest {
         opened()
         placerSaved(MainPlacerResult(saved = true, xMm = 12f, yMm = 30f, signaturePath = UPPER, dpiIndex = 1, scanEffect = true, grayscale = false))
         settle()
-        assertCalls("layer true", "size $UPPER", "sign $UPPER RESULT", "layer true", "layer false", "maybeRecreate")
+        assertCalls("size $UPPER", "sign $UPPER RESULT", "maybeRecreate")
         val request = files.signed.single()
         assertEquals(listOf(12f, 30f), listOf(request.xMm, request.yMm))
         assertEquals(listOf(1, 1, 0), listOf(request.dpiIndex, flag(request.scanEffect), flag(request.grayscale)))

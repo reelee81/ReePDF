@@ -71,7 +71,6 @@ class MainScreenWorks internal constructor(
         if (!mayStart) return false
         val work = MainWork(kind, this)
         current = work
-        screen.showLayer()
         reveal(work)
         work.job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
@@ -147,7 +146,6 @@ class MainScreenWorks internal constructor(
         current = null
         hide(work)
         if (screen.isEnded) return
-        screen.showLayer()
         shell.maybeRecreate()
     }
 }

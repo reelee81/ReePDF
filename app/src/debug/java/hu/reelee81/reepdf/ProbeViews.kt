@@ -1,11 +1,8 @@
 package hu.reelee81.reepdf
 
 import android.graphics.Rect
-import android.os.Build
 import android.view.View
 import android.view.ViewGroup
-import android.view.inspector.WindowInspector
-import android.widget.TextView
 
 object ProbeViews {
     fun describe(view: View): String {
@@ -36,21 +33,6 @@ object ProbeViews {
             for (index in 0 until view.childCount) named(view.getChildAt(index), name)?.let { return it }
         }
         return null
-    }
-
-    fun tooltip(): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "error=api"
-        val bubble = WindowInspector.getGlobalWindowViews().firstNotNullOfOrNull { root ->
-            root.findViewById<TextView>(R.id.label_tooltip_text)?.takeIf { it.isShown }
-        } ?: return "ok=1|shown=0"
-        val at = IntArray(2)
-        bubble.getLocationOnScreen(at)
-        return listOf(
-            "ok=1",
-            "shown=1",
-            "text=${ProbeWindow.clean(bubble.text)}",
-            "box=${at[0]},${at[1]},${at[0] + bubble.width},${at[1] + bubble.height}"
-        ).joinToString("|")
     }
 
     private const val DESCRIPTION = "desc:"

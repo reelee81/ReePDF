@@ -61,7 +61,7 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
     val tooLarge = stringResource(Res.string.selection_too_large)
     var copying by remember { mutableStateOf(false) }
     val editBarScroll = remember(state.editor.isActive) { ScrollState(0) }
-    ViewerTooltipHost(colors, fontFamily, SCREEN_SIDE) {
+    ViewerTooltipHost(viewerColors, fontFamily, SCREEN_SIDE) {
         Box(Modifier.fillMaxSize().background(colors.pdfViewerSbBgColor.default)) {
             Column(Modifier.fillMaxSize().then(if (waiting) Modifier.clearAndSetSemantics {} else Modifier)) {
                 if (state.editor.isActive) {

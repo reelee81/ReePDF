@@ -245,8 +245,7 @@ internal class MainSwitchGeometry(private val scale: Float, val last: Int) {
         return abs(point.x - thumbCenterX(offset)) <= half && abs(point.y - centerY) <= half
     }
 
-    fun startsDrag(dx: Float, dy: Float, slop: Float): Boolean =
-        if (last == 1) abs(dx) > slop || abs(dy) > slop else abs(dx) > slop
+    fun startsDrag(dx: Float, dy: Float, slop: Float): Boolean = abs(dx) > slop && abs(dy) <= slop
 
     fun stepped(offset: Float, dx: Float): Float = (offset + dx / range).coerceIn(0f, 1f)
 

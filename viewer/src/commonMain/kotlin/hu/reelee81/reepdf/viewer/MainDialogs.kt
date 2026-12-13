@@ -163,7 +163,7 @@ fun MainDialogLayer(
         mainPanelWidth = mainPanelWidth
     )
     MainDialogWarmUp(fontFamily)
-    ViewerTooltipHost(style.colors, fontFamily) {
+    ViewerTooltipHost(style.viewerColors, fontFamily) {
         val work = works.current
         var blocked = false
         for (dialog in dialogs.shown) {

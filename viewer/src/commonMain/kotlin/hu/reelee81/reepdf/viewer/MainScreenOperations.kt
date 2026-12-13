@@ -390,14 +390,12 @@ class MainScreenOperations internal constructor(
         resetProgress(resolved)
         updateWindow = MainProgressWindow(resolved)
         blocked = true
-        screen.showLayer()
     }
 
     fun hideUpdate() {
         updateWindow = null
         blocked = false
         work.hideUpdateWindow()
-        screen.showLayer()
     }
 
     fun tick(now: Long, startedAt: Long, trackerPercent: () -> Int?): MainTick {
@@ -696,7 +694,6 @@ class MainScreenOperations internal constructor(
         notified = MainOperations.PROGRESS_NONE
         operationWindow = MainProgressWindow(resolved)
         blocked = true
-        screen.showLayer()
         work.showOperationWindow()
     }
 
@@ -705,7 +702,6 @@ class MainScreenOperations internal constructor(
         updateWindow = null
         blocked = false
         work.hideWindows()
-        screen.showLayer()
     }
 
     private fun resetProgress(message: String) {

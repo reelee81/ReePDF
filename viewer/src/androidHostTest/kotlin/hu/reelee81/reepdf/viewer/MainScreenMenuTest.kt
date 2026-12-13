@@ -60,7 +60,7 @@ class MainScreenMenuTest {
         assertShown(MainDialog.MENU)
         state.back()
         assertFalse(menu.isOpen)
-        assertCalls("layer true", "layer false")
+        assertCalls()
     }
 
     @Test
@@ -74,7 +74,7 @@ class MainScreenMenuTest {
             menu.open()
             menu.choose(item)
             assertShown()
-            assertCalls("layer true", "layer false", "store {theme_mode=${theme.stored}}", "theme $theme")
+            assertCalls("store {theme_mode=${theme.stored}}", "theme $theme")
             assertEquals(theme, MainSettings.theme(store))
         }
     }
@@ -100,7 +100,7 @@ class MainScreenMenuTest {
         menu.open()
         menu.choose(MainMenuItem.LOAD_SETTINGS)
         assertShown()
-        assertCalls("layer true", "layer false", "settingsTarget", "layer true", "layer false", "settingsFile")
+        assertCalls("settingsTarget", "settingsFile")
     }
 
     @Test
@@ -122,7 +122,7 @@ class MainScreenMenuTest {
         for (item in MainMenuItem.entries) menu.choose(item)
         menu.keyPressed()
         assertShown(MainDialog.MENU)
-        assertCalls("layer true")
+        assertCalls()
         state.fingerUp()
         menu.choose(MainMenuItem.THEME_DARK)
         assertEquals(MainTheme.DARK, MainSettings.theme(store))
@@ -170,7 +170,7 @@ class MainScreenMenuTest {
                 open()
                 assertNull(state.fields.focused)
                 assertShown(MainDialog.MENU)
-                assertCalls("leave $field", "layer true")
+                assertCalls("leave $field")
                 menu.close()
             }
         }
