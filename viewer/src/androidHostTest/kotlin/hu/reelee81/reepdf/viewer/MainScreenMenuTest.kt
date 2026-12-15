@@ -255,6 +255,7 @@ class MainScreenMenuTest {
         var left: (MainField) -> Unit = {}
 
         override val templates = FileNameTemplates("Label_1_", "Label_2_")
+        override val languages = listOf(templates)
         override val hasWorkFile = true
 
         override fun clearFocus(fields: List<MainField>) {

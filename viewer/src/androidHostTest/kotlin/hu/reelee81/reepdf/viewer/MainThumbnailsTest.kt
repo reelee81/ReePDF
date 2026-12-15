@@ -258,6 +258,7 @@ class MainThumbnailsTest {
 
     private class FakeShell : MainScreenShell {
         override val templates = FileNameTemplates("First_[YYYY]", "Second_[YYYY]")
+        override val languages = listOf(templates)
         override val hasWorkFile = true
 
         override fun clearFocus(fields: List<MainField>) = Unit

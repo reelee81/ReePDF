@@ -6,6 +6,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.text.TextRange
 import java.io.ByteArrayInputStream
 import java.io.File
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -66,6 +67,19 @@ class ViewerTypedEditorTest {
 
     private fun edge(text: String, index: Int): ViewerTextPoint =
         ViewerTextPoint(50f + ViewerTypedLayout.lines(fonts.font(400), text)[0].offsets[index] * ViewerMarkText.DEFAULT_SIZE, 100f)
+
+    private fun beside(index: Int, linesBelow: Float = 0f): ViewerTextPoint {
+        val text = open().mark.typed
+        val (top, bottom) = ViewerTypedLayout.caretLine(fonts.font(text.weight), text, index)
+        val down = 0.5f + linesBelow
+        return ViewerTextPoint(top.x + (bottom.x - top.x) * down, top.y + (bottom.y - top.y) * down)
+    }
+
+    private fun stepped(step: ViewerLineStep): Int {
+        editor.moveCaretByLine(step, extends = false)
+        assertFalse(open().hasSelection)
+        return open().cursor
+    }
 
     private fun linked(text: String): ViewerTypedLink = ViewerTypedLink(editor, TextFieldState(text, TextRange(text.length))) { fieldHasFocus }
 
@@ -455,6 +469,195 @@ class ViewerTypedEditorTest {
         editor.commitTyping()
         Snapshot.sendApplyNotifications()
         assertEquals(3, done)
+    }
+
+    @Test
+    fun aStepUpOrDownGoesToThePlaceOnThePageNearestToTheCaretInEveryWeight() {
+        val narrow = "Fill it till ő is ill, 11.1"
+        val wide = "MAMMOTH & WAGON (2026) WWW"
+        editing()
+        tap(10f, 100f)
+        editor.typeText("$narrow\n$wide", 0)
+
+        for (value in ViewerMarkText.WEIGHTS) {
+            editor.chooseWidth(weight(value))
+            val (upper, lower) = ViewerTypedLayout.lines(fonts.font(value), "$narrow\n$wide")
+            for ((from, to, step) in listOf(Triple(upper, lower, ViewerLineStep.DOWN), Triple(lower, upper, ViewerLineStep.UP))) {
+                for (index in from.offsets.indices) {
+                    editor.moveCaret(from.start + index)
+                    val x = from.offsets[index]
+                    val landed = to.offsets[stepped(step) - to.start]
+                    assertEquals("weight $value, $step from $index", to.offsets.minOf { abs(it - x) }, abs(landed - x), 0f)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theColumnIsKeptAcrossShorterLines() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("0123456789\n01\n\n0123456789", 8)
+
+        assertEquals(listOf(13, 14, 23), List(3) { stepped(ViewerLineStep.DOWN) })
+        assertEquals(listOf(14, 13, 8), List(3) { stepped(ViewerLineStep.UP) })
+        assertEquals(23, stepped(ViewerLineStep.LAST))
+        assertEquals(23, stepped(ViewerLineStep.LAST))
+        assertEquals(8, stepped(ViewerLineStep.FIRST))
+        assertEquals(13, stepped(ViewerLineStep.DOWN))
+        assertEquals(23, stepped(ViewerLineStep.LAST))
+    }
+
+    @Test
+    fun whateverElseMovesTheCaretStartsANewColumn() {
+        val text = "0123456789\n01\n0123456789"
+        editing()
+        tap(50f, 100f)
+        val others = listOf(
+            { editor.placeCaret(0, beside(11)) } to 14,
+            { editor.moveCaret(12) } to 15,
+            { editor.typeText("0123456789\n017\n0123456789", 14) } to 18,
+            { editor.typeText("0123456789\n01\n\n0123456789", 14) } to 15,
+            { editor.pasteTyped("77") } to 20,
+            {
+                editor.selectText(0, beside(12))
+                editor.endSelecting()
+            } to 16
+        )
+
+        for ((at, other) in others.withIndex()) {
+            editor.typeText(text, 8)
+            assertEquals(13, stepped(ViewerLineStep.DOWN))
+            assertEquals(22, stepped(ViewerLineStep.DOWN))
+            assertEquals(13, stepped(ViewerLineStep.UP))
+            other.first()
+            assertEquals("change $at", other.second, stepped(ViewerLineStep.DOWN))
+        }
+    }
+
+    @Test
+    fun aTapWhereTheCaretAlreadyStandsStartsANewColumnToo() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("0123456789\n01\n0123456789", 8)
+        val besideTheShortLine = beside(8, linesBelow = 1f)
+
+        assertEquals(13, stepped(ViewerLineStep.DOWN))
+        val before = open()
+        tap(besideTheShortLine.x, besideTheShortLine.y)
+        assertSame(before, open())
+        assertEquals(16, stepped(ViewerLineStep.DOWN))
+    }
+
+    @Test
+    fun theCaretAndTheSelectionNeverPartALetterFromItsSeparateAccent() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("x = 5\nx\u0303 = 5\nx = 5", 1)
+
+        assertEquals(listOf(8, 14), List(2) { stepped(ViewerLineStep.DOWN) })
+        assertEquals(8, stepped(ViewerLineStep.UP))
+        editor.placeCaret(0, beside(6))
+        assertEquals(6, open().cursor)
+        editor.placeCaret(0, beside(7))
+        assertEquals(8, open().cursor)
+
+        editor.moveCaret(6)
+        editor.beginHandleDrag(ViewerSelection.Handle.END)
+        editor.dragSelection(0, beside(7))
+        editor.endSelecting()
+        assertEquals("x\u0303", editor.copyTyped())
+    }
+
+    @Test
+    fun aStepOutOfTheTextGoesToItsEndAndForgetsTheColumn() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("0123456789\n0123456789", 5)
+
+        assertEquals(0, stepped(ViewerLineStep.UP))
+        assertEquals(11, stepped(ViewerLineStep.DOWN))
+        editor.moveCaret(16)
+        assertEquals(21, stepped(ViewerLineStep.DOWN))
+        assertEquals(10, stepped(ViewerLineStep.UP))
+    }
+
+    @Test
+    fun aStepWithShiftMovesOnlyTheCaretEndOfTheSelection() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("0123456789\n0123456789\n0123456789", 3)
+        fun extended(step: ViewerLineStep): TextRange {
+            editor.moveCaretByLine(step, extends = true)
+            return shown()
+        }
+
+        assertEquals(TextRange(3, 14), extended(ViewerLineStep.DOWN))
+        assertEquals(TextRange(3, 25), extended(ViewerLineStep.DOWN))
+        assertEquals(TextRange(3, 32), extended(ViewerLineStep.DOWN))
+        assertEquals(TextRange(3, 10), extended(ViewerLineStep.FIRST))
+        assertEquals(TextRange(3, 0), extended(ViewerLineStep.UP))
+        assertEquals(TextRange(3, 22), extended(ViewerLineStep.LAST))
+        assertEquals(11, stepped(ViewerLineStep.UP))
+    }
+
+    @Test
+    fun aStepOntoAShorterLineGoesBehindItsTrailingSpacesLikeATap() {
+        editing()
+        tap(10f, 100f)
+        editor.typeText("Smith  \nA longer second line", 28)
+        val tapped = ViewerTypedLayout.caretAt(fonts.font(400), open().mark.typed, beside(28, linesBelow = -1f))
+
+        assertEquals(7, tapped)
+        assertEquals(tapped, stepped(ViewerLineStep.UP))
+    }
+
+    @Test
+    fun aStepThatGoesNowhereWritesNothingAndKeepsTheTouch() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("one two", 7)
+        editor.selectAllTyped()
+        val writes = journal.snapshots.size
+        val before = open()
+
+        editor.moveCaretByLine(ViewerLineStep.DOWN, extends = true)
+        editor.moveCaretByLine(ViewerLineStep.LAST, extends = true)
+
+        assertSame(before, open())
+        assertTrue(open().touch)
+        assertEquals(writes, journal.snapshots.size)
+    }
+
+    @Test
+    fun aStepStartsFromTheLatestChangeOfTheFieldAndOfTheBoxAndTheFieldFollowsAtOnce() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("0123456789\n0123456789", 3)
+        val link = linked("0123456789\n0123456789")
+        val field = link.state
+
+        link.step(ViewerLineStep.DOWN, extends = false)
+        assertEquals(TextRange(14), shown())
+        assertEquals(TextRange(14), field.selection)
+
+        editor.placeCaret(0, beside(6))
+        link.step(ViewerLineStep.DOWN, extends = true)
+        assertEquals(TextRange(6, 17), shown())
+        assertEquals(TextRange(6, 17), field.selection)
+
+        field.edit {
+            replace(0, 2, "")
+            selection = TextRange(4)
+        }
+        link.step(ViewerLineStep.DOWN, extends = false)
+        assertEquals("23456789\n0123456789", open().mark.typed.text)
+        assertEquals(TextRange(13), shown())
+        assertEquals(TextRange(13), field.selection)
+        link.follow()
+        assertEquals(TextRange(13), shown())
+        link.step(ViewerLineStep.UP, extends = false)
+        assertEquals(TextRange(4), field.selection)
     }
 
     @Test
@@ -1374,6 +1577,50 @@ class ViewerTypedEditorTest {
         assertEquals(ViewerStreamEdit.ORIGINAL, document.edits[7])
         assertTrue(editor.plan().isEmpty)
         assertFalse(editor.state.canUndo)
+    }
+
+    @Test
+    fun aSoftHyphenIsAHyphenInTheBoxPastedOrSavedEarlier() {
+        val text = ViewerMarkText.upright("HU\u00AD1239", 400, 10f, 40f, 60f)
+        val mark = ViewerTypedPlacement.mark(0, 0, text, fonts.font(400))
+        document.marks[0] = ViewerPageMarks(listOf(ViewerSavedMark("m", 7, ViewerMarkKind.TYPED, 0, 0f, mark.path, null, text)), intArrayOf(7))
+        editing()
+
+        tap(42f, 62f)
+        assertEquals("HU-1239", open().mark.typed.text)
+        tap(250f, 380f)
+        assertTrue(editor.plan().isEmpty)
+
+        tap(50f, 200f)
+        editor.pasteTyped("HU\u00AD7030")
+        assertEquals("HU-7030", open().mark.typed.text)
+        assertEquals(7, open().cursor)
+    }
+
+    @Test
+    fun aSoftHyphenThatAnOlderJournalKeptComesBackAsAHyphen() {
+        val font = fonts.font(400)
+        val placed = ViewerTypedPlacement.mark(0, 0, ViewerMarkText.upright("HU\u00AD1239", 400, 10f, 40f, 60f), font)
+        val reopened = ViewerTypedPlacement.edited(placed, font, "HU\u00AD1239 HU\u00AD7030", 300f, 400f)
+        val older = listOf(
+            ViewerEditRecord.Performed(ViewerEditSession.Action.Add(placed), IntArray(0)),
+            ViewerEditRecord.Typing(ViewerTypingDraft(reopened, 11, 300f, 400f, editing = setOf(placed), changed = true, anchor = 8), intArrayOf(0))
+        ).fold(ViewerEditJournalFormat.header(IDENTITY)) { bytes, record -> bytes + ViewerEditJournalFormat.encode(record) }
+
+        val next = resumed(older)
+        val box = requireNotNull(next.typing)
+        assertEquals("HU-1239 HU-7030", box.mark.typed.text)
+        assertEquals(TextRange(8, 11), TextRange(box.anchor, box.cursor))
+        assertEquals("HU-1239", box.editing.single().typed.text)
+
+        next.commitTyping()
+        assertEquals(listOf("HU-1239 HU-7030"), typed(on = next).map { it.typed.text })
+        next.undo()
+        assertEquals(listOf("HU-1239"), typed(on = next).map { it.typed.text })
+        val again = resumed((next.journal as MemoryJournal).bytes)
+        assertEquals(listOf("HU-1239"), typed(on = again).map { it.typed.text })
+        again.redo()
+        assertEquals(listOf("HU-1239 HU-7030"), typed(on = again).map { it.typed.text })
     }
 
     @Test

@@ -141,8 +141,6 @@ import hu.reelee81.reepdf.viewer.resources.work_saving_profile
 import hu.reelee81.reepdf.viewer.resources.work_saving_profile_settings
 import hu.reelee81.reepdf.viewer.resources.wrong_password
 import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.pluralStringResource
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun MainDialogLayer(
@@ -696,6 +694,7 @@ private fun PasswordField(dialog: MainScreenDialog.Password, dialogs: MainScreen
         handleColor = style.viewerColors.textCursor,
         backgroundColor = style.viewerColors.textSelection
     )
+    val finger = remember { ViewerFieldFinger() }
     LaunchedEffect(dialog) {
         focus.requestFocus()
         keyboard?.hide()
@@ -729,6 +728,7 @@ private fun PasswordField(dialog: MainScreenDialog.Password, dialogs: MainScreen
                         dialog.focused = it.isFocused
                     }
                     .fieldKeys(null)
+                    .fieldFinger(finger)
                     .semantics {
                         customActions = listOf(
                             CustomAccessibilityAction(toggle) {
@@ -737,6 +737,7 @@ private fun PasswordField(dialog: MainScreenDialog.Password, dialogs: MainScreen
                             }
                         )
                     },
+                inputTransformation = finger,
                 textStyle = text,
                 keyboardOptions = KeyboardOptions(
                     autoCorrectEnabled = false,

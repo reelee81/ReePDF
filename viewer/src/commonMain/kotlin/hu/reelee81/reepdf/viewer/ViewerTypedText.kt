@@ -82,9 +82,34 @@ data class ViewerTypingDraft(
 class ViewerTypedLine(val start: Int, val text: String, val offsets: FloatArray) {
     val width: Float
         get() = offsets.last()
+
+    fun caretNear(x: Float): Int {
+        var best = 0
+        for (at in offsets.indices) {
+            if (at > 0 && at < text.length && text[at].isLowSurrogate()) continue
+            if (offsets[at] == offsets[best] || abs(offsets[at] - x) < abs(offsets[best] - x)) best = at
+        }
+        return start + best
+    }
+}
+
+internal enum class ViewerLineStep {
+    UP,
+    DOWN,
+    FIRST,
+    LAST;
+
+    fun from(row: Int, last: Int): Int = when (this) {
+        UP -> row - 1
+        DOWN -> row + 1
+        FIRST -> 0
+        LAST -> last
+    }
 }
 
 internal object ViewerTypedLayout {
+    private const val SOFT_HYPHEN = '\u00AD'
+
     fun codePoints(text: String): Int {
         var count = 0
         var index = 0
@@ -95,8 +120,10 @@ internal object ViewerTypedLayout {
         return count
     }
 
+    fun visibleHyphens(text: String): String = text.replace(SOFT_HYPHEN, '-')
+
     fun accepted(font: ViewerTextFont, text: String): String {
-        val composed = composedText(text.replace("\r\n", "\n").replace('\r', '\n'))
+        val composed = composedText(visibleHyphens(text.replace("\r\n", "\n").replace('\r', '\n')))
         val kept = StringBuilder(composed.length)
         var index = 0
         while (index < composed.length) {
@@ -161,14 +188,7 @@ internal object ViewerTypedLayout {
         val local = mark.local(point) ?: return mark.text.length
         val lines = lines(font, mark.text)
         val row = floor(-local.y / (ViewerMarkText.LINE_HEIGHT * mark.size)).toInt().coerceIn(0, lines.lastIndex)
-        val line = lines[row]
-        val x = local.x / mark.size
-        var best = 0
-        for (at in line.offsets.indices) {
-            if (at > 0 && at < line.text.length && line.text[at].isLowSurrogate()) continue
-            if (abs(line.offsets[at] - x) < abs(line.offsets[best] - x)) best = at
-        }
-        return line.start + best
+        return lines[row].caretNear(local.x / mark.size)
     }
 
     fun caret(font: ViewerTextFont, text: String, index: Int): Pair<Int, Float> {

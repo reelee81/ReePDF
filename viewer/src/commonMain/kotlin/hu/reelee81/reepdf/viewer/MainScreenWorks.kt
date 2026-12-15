@@ -44,7 +44,6 @@ class MainWork internal constructor(val kind: MainWorkKind, private val works: M
 class MainScreenWorks internal constructor(
     private val scope: CoroutineScope,
     private val listShell: MainListShell,
-    private val shell: MainOperationShell,
     private val screen: MainScreenState
 ) {
     var current: MainWork? by mutableStateOf(null)
@@ -145,7 +144,5 @@ class MainScreenWorks internal constructor(
         if (current !== work) return
         current = null
         hide(work)
-        if (screen.isEnded) return
-        shell.maybeRecreate()
     }
 }

@@ -182,6 +182,19 @@ class PdfTypedMarkTest {
     }
 
     @Test
+    fun aSoftHyphenIsSavedAsTheHyphenItLooksLike() {
+        val edited = save(mapOf(0 to listOf(typed("a", "HU\u00AD1239", 400, 12f, 60.0, 700.0))))
+
+        PdfDocument(PdfReader(edited)).use { pdf ->
+            val page = pdf.getPage(1)
+            val mark = PdfMarkContent.read(page.getContentStream(page.contentStreamCount - 1).bytes).single().mark
+            assertEquals("HU-1239", mark.text!!.text)
+            val extracted = PdfTextExtractor.getTextFromPage(page, LocationTextExtractionStrategy())
+            assertTrue(extracted, extracted.contains("HU-1239"))
+        }
+    }
+
+    @Test
     fun oneSubsetPerWeightServesEveryPageOfASave() {
         val plain = File(dir, "plain.pdf")
         PdfDocument(PdfIo.workFileWriter(plain.absolutePath)).use { pdf -> repeat(2) { pdf.addNewPage(PageSize.A5) } }

@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import hu.reelee81.reepdf.viewer.resources.Res
 import hu.reelee81.reepdf.viewer.resources.progress_percent
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun ViewerWaitDialog(

@@ -11,7 +11,6 @@ import hu.reelee81.reepdf.viewer.resources.Res
 import hu.reelee81.reepdf.viewer.resources.no_text
 import hu.reelee81.reepdf.viewer.resources.viewer_save
 import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun ViewerSaveQuestion(

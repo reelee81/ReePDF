@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withCompositionLocal
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -49,6 +50,7 @@ import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -73,13 +75,13 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun ViewerPages(
     state: ViewerState,
     colors: ViewerColors,
     fontFamily: FontFamily,
+    pageFonts: FontFamily.Resolver,
     actions: ViewerActions,
     onTap: () -> Unit,
     onCopy: () -> Unit,
@@ -119,7 +121,8 @@ internal fun ViewerPages(
     val editing = state.editor.isActive
     val scrolling = state.editor.paused
     val measurer = rememberTextMeasurer(0)
-    val glyphs = remember(measurer, fontFamily, editing) { ViewerTypedGlyphs(measurer, fontFamily) }
+    val pageMeasurer = withCompositionLocal(LocalFontFamilyResolver provides pageFonts) { rememberTextMeasurer(0) }
+    val glyphs = remember(pageMeasurer, fontFamily, editing) { ViewerTypedGlyphs(pageMeasurer, fontFamily) }
     val separator = stringResource(Res.string.decimal_separator)
     val sizeLabel = remember(measurer, fontFamily, separator) { ViewerSizeLabel(measurer, fontFamily, separator) }
     val menuArea = remember(state) {

@@ -1,7 +1,9 @@
 package hu.reelee81.reepdf.viewer
 
 import androidx.compose.ui.input.key.Key
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,6 +33,22 @@ class ViewerFieldKeysTest {
     }
 
     @Test
+    fun onlyTheTwoEnterKeysSubmit() {
+        for (key in STAYING_KEYS + LEAVING_KEYS + OTHER_KEYS) assertEquals(key == Key.Enter || key == Key.NumPadEnter, ViewerFieldKeys.submits(key))
+    }
+
+    @Test
+    fun onlyTheVerticalArrowsAndThePageKeysStepByLineAndNeverWithAnotherModifierThanShift() {
+        for ((key, step) in LINE_STEPS) {
+            assertEquals(step, lineStep(key))
+            assertNull(lineStep(key, ctrl = true))
+            assertNull(lineStep(key, alt = true))
+            assertNull(lineStep(key, meta = true))
+        }
+        for (key in STAYING_KEYS + LEAVING_KEYS + OTHER_KEYS + listOf(Key.NumPad2, Key.NumPad8, Key.NumPad9) - LINE_STEPS.keys) assertNull(lineStep(key))
+    }
+
+    @Test
     fun onlyTheShortcutsTheFieldCopiesWithAreCopies() {
         for (key in listOf(Key.C, Key.Insert, Key.NumPadInsert)) {
             assertTrue(copies(key, ctrl = true))
@@ -48,9 +66,22 @@ class ViewerFieldKeysTest {
     private fun copies(key: Key, ctrl: Boolean, shift: Boolean = false, alt: Boolean = false, meta: Boolean = false): Boolean =
         ViewerFieldKeys.copies(key, ctrl = ctrl, shift = shift, alt = alt, meta = meta)
 
+    private fun lineStep(key: Key, ctrl: Boolean = false, alt: Boolean = false, meta: Boolean = false): ViewerLineStep? =
+        ViewerFieldKeys.lineStep(key, ctrl = ctrl, alt = alt, meta = meta)
+
     private companion object {
         val STAYING_KEYS = listOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown, Key.PageUp, Key.PageDown)
         val LEAVING_KEYS = listOf(Key.Tab, Key.NavigateNext, Key.NavigatePrevious, Key.Escape)
+        val LINE_STEPS = mapOf(
+            Key.DirectionUp to ViewerLineStep.UP,
+            Key.NumPadDirectionUp to ViewerLineStep.UP,
+            Key.DirectionDown to ViewerLineStep.DOWN,
+            Key.NumPadDirectionDown to ViewerLineStep.DOWN,
+            Key.PageUp to ViewerLineStep.FIRST,
+            Key.NumPadPageUp to ViewerLineStep.FIRST,
+            Key.PageDown to ViewerLineStep.LAST,
+            Key.NumPadPageDown to ViewerLineStep.LAST
+        )
         val OTHER_KEYS = listOf(
             Key.Back,
             Key.Enter,

@@ -71,6 +71,37 @@ class MainScreenFieldsTest {
     }
 
     @Test
+    fun aNewLanguageSwapsADefaultNameInPlaceAndTheHintOfAnEmptyOne() {
+        startAlive()
+        shell.templates = OTHER_LANGUAGE
+        fields.languageChanged()
+        assertText(MainField.NAME, OTHER_LANGUAGE.first)
+        fields.enter(MainField.NAME, TEMPLATES.second)
+        fields.languageChanged()
+        assertText(MainField.NAME, OTHER_LANGUAGE.second)
+        fields.enter(MainField.NAME, "")
+        fields.languageChanged()
+        assertText(MainField.NAME, "")
+        assertHint(OTHER_LANGUAGE.first)
+        assertOutput(OTHER_LANGUAGE.first)
+        assertStarted(0)
+    }
+
+    @Test
+    fun aNewLanguageTouchesNeitherAnOwnNameNorItsCursor() {
+        startAlive()
+        val name = fields.state(MainField.NAME)
+        name.edit {
+            replace(0, length, "Own_[YYYY]")
+            selection = TextRange(3, 5)
+        }
+        shell.templates = OTHER_LANGUAGE
+        fields.languageChanged()
+        assertText(MainField.NAME, "Own_[YYYY]")
+        assertEquals(TextRange(3, 5), name.selection)
+    }
+
+    @Test
     fun aTimestampGoesToTheCursorOfTheNameAndTheCursorFollowsIt() {
         fields.loadCurrent()
         val name = fields.state(MainField.NAME)
@@ -290,6 +321,19 @@ class MainScreenFieldsTest {
         assertStored(MainSettings.SIGNATURE_PORTRAIT_X, "5")
         assertStarted(1)
         assertProfilePositions(listOf(5))
+    }
+
+    @Test
+    fun aProfileReadBeforeTheLanguageChangedIsShownAndStoredInTheNewLanguage() {
+        startAlive()
+        val reading = CompletableDeferred<Unit>()
+        profiles.reading = reading
+        fields.loadProfile(SettingsProfile.TWO)
+        shell.templates = OTHER_LANGUAGE
+        fields.languageChanged()
+        reading.complete(Unit)
+        assertText(MainField.NAME, OTHER_LANGUAGE.second)
+        assertStored(MainSettings.FILE_NAME_TEMPLATE, OTHER_LANGUAGE.second)
     }
 
     @Test
@@ -548,6 +592,7 @@ class MainScreenFieldsTest {
 
     private class FakeProfiles(private val store: SettingsStore, private val calls: MutableList<String>) : MainScreenProfiles {
         var editor: CompletableDeferred<Unit>? = null
+        var reading: CompletableDeferred<Unit>? = null
         var saving: CompletableDeferred<Unit>? = null
         var editorFailure: Exception? = null
         var saveFailure: Exception? = null
@@ -557,7 +602,11 @@ class MainScreenFieldsTest {
             editorFailure?.let { throw it }
         }
 
-        override suspend fun read(profile: SettingsProfile): MainValues = MainSettings.readProfile(store, profile, TEMPLATES)
+        override suspend fun read(profile: SettingsProfile): MainValues {
+            val values = MainSettings.readProfile(store, profile, TEMPLATES)
+            reading?.await()
+            return values
+        }
 
         override suspend fun save(values: Map<String, EditorTransfer.Value>) {
             calls += "profile save"
@@ -569,7 +618,8 @@ class MainScreenFieldsTest {
 
     private class FakeShell : MainScreenShell {
         lateinit var screen: MainScreenFields
-        override val templates = TEMPLATES
+        override var templates = TEMPLATES
+        override val languages = listOf(TEMPLATES, OTHER_LANGUAGE)
         override var hasWorkFile = true
         var focused: MainField? = null
         val messages = mutableListOf<MainScreenMessage>()
@@ -594,5 +644,6 @@ class MainScreenFieldsTest {
 
     private companion object {
         val TEMPLATES = FileNameTemplates("First_[YYYY]", "Second_[YYYY]")
+        val OTHER_LANGUAGE = FileNameTemplates("Sheet_1_[YYYY]", "Sheet_2_[YYYY]")
     }
 }

@@ -21,7 +21,6 @@ import hu.reelee81.reepdf.viewer.resources.signature_position
 import hu.reelee81.reepdf.viewer.resources.signature_position_question
 import hu.reelee81.reepdf.viewer.resources.viewer_save
 import kotlin.math.roundToInt
-import org.jetbrains.compose.resources.stringResource
 
 interface SignaturePlacerActions {
     fun onBack()

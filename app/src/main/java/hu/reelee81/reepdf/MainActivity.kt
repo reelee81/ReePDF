@@ -19,6 +19,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Build.VERSION_CODES
 import android.os.Bundle
+import android.os.LocaleList
 import android.os.Looper
 import android.os.StrictMode
 import android.os.SystemClock
@@ -202,6 +203,7 @@ class MainActivity : AppCompatActivity() {
     private var session = 0
 
     private lateinit var frame: FrameLayout
+    private lateinit var locales: LocaleList
     private lateinit var timeStamp: String
     private lateinit var pdfPickerLauncher: ActivityResultLauncher<Intent>
     private lateinit var pdfViewerLauncher: ActivityResultLauncher<Intent>
@@ -220,16 +222,11 @@ class MainActivity : AppCompatActivity() {
 
     internal val hasFinger: Boolean
         get() = touches.isDown
-    private var lastNightMask: Int = -1
-    private val inflatedConfiguration = Configuration()
-    private var pendingUiModeRecreate: Boolean = false
     private var passwordOverlayOwnsSecureFlag = false
     private var pendingCacheCleanupAfterExternalReturn = false
     private var didPauseForExternalAction = false
     private var orientationLockPrevRequested: Int? = null
     private var orientationLockFixed = ActivityInfo.SCREEN_ORIENTATION_LOCKED
-    private var uiModeRecreateScheduled: Boolean = false
-    private var lastConfigSnapshotForDiff: Configuration? = null
 
     @Volatile private var deferOrientationUnlockUntilThumbnailsReady: Boolean = false
     @Volatile private var deferredOrientationUnlockRequested: Boolean = false
@@ -271,6 +268,9 @@ class MainActivity : AppCompatActivity() {
     private val screenShell: MainScreenShell = object : MainScreenShell {
         override val templates: FileNameTemplates
             get() = fileNameTemplates()
+
+        override val languages: List<FileNameTemplates>
+            get() = defaultFileNameTemplatesOfAllLanguages()
 
         override val hasWorkFile: Boolean
             get() = hasNupTemp()
@@ -434,16 +434,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun deliver(kind: PdfOperationKind?, result: PdfOperationResult?) = deliverOutput(kind, result)
-
-        override fun maybeRecreate() = maybeRunDeferredUiModeRecreate()
     }
 
     private val screenStartup: MainStartupShell = object : MainStartupShell {
         override val ending: Boolean
             get() = isFinishing || isDestroyed
-
-        override val languages: List<FileNameTemplates>
-            get() = defaultFileNameTemplatesOfAllLanguages()
 
         override suspend fun readSavedArrays(): PageArrays? {
             val pages = pageArrays()
@@ -717,6 +712,7 @@ class MainActivity : AppCompatActivity() {
 
         super.onCreate(savedInstanceState)
         FrameAfterReturn.follow(this)
+        LateConfiguration.follow(this)
 
         PdfProcessingNotifications.createChannelIfNeeded(this)
 
@@ -744,13 +740,13 @@ class MainActivity : AppCompatActivity() {
         }
         // STOP Alternative DEBUG mode check
 
-        inflatedConfiguration.setTo(resources.configuration)
+        locales = resources.configuration.locales
         frame = FrameLayout(this).apply {
             fitsSystemWindows = true
             addView(
                 mainScreenView(
                     this@MainActivity, screen, mainRoot, listView, panelPlaces, listActions, panelActions, R.font.roboto_regular, R.font.roboto_medium,
-                    R.dimen.dp_9999_main, R.dimen.dp_9999_main_gap, inflatedConfiguration
+                    R.dimen.dp_9999_main, R.dimen.dp_9999_main_gap
                 )
             )
         }
@@ -762,15 +758,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        lastNightMask = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-
         watchFreeArea()
 
-
-        run {
-            val navColor = ContextCompat.getColor(this, R.color.app_background_color)
-            SystemBarsCompat.applyNavBarColor(this, navColor)
-        }
+        applySystemBars()
 
         signaturesDir = File(File(applicationInfo.dataDir, "files"), "Signatures")
 
@@ -891,146 +881,20 @@ class MainActivity : AppCompatActivity() {
             synchronized(pendingIncomingFiles) { f.name in pendingIncomingFiles }
         }
 
-    private fun scheduleUiModeRecreate() {
-        if (isFinishing || isDestroyed) return
-
-        if (uiModeRecreateScheduled) return
-        uiModeRecreateScheduled = true
-
-        window.decorView.post {
-            uiModeRecreateScheduled = false
-
-            if (isFinishing || isDestroyed) {
-                return@post
-            }
-            if (screen.operations.defersRecreation || orientationLockPrevRequested != null) {
-                pendingUiModeRecreate = true
-                return@post
-            }
-            recreate()
-        }
-    }
-
-    private fun maybeRunDeferredUiModeRecreate() {
-        if (!pendingUiModeRecreate) return
-        if (screen.operations.defersRecreation) return
-        if (orientationLockPrevRequested != null) return
-        if (screen.operations.pendingSavePath != null) return
-
-        pendingUiModeRecreate = false
-        scheduleUiModeRecreate()
-    }
-
     override fun onConfigurationChanged(newConfig: Configuration) {
-        val prevConfig = lastConfigSnapshotForDiff?.let { Configuration(it) } ?: Configuration(newConfig)
-        lastConfigSnapshotForDiff = Configuration(newConfig)
-
         super.onConfigurationChanged(newConfig)
+        applySystemBars()
 
-        val localeChanged = prevConfig.locales != newConfig.locales
-        val fontScaleChanged = prevConfig.fontScale != newConfig.fontScale
-        val layoutDirectionChanged = prevConfig.layoutDirection != newConfig.layoutDirection
-        val keyboardChanged = prevConfig.keyboard != newConfig.keyboard
-        val navigationChanged = prevConfig.navigation != newConfig.navigation
-        val touchscreenChanged = prevConfig.touchscreen != newConfig.touchscreen
-        val colorModeChanged = prevConfig.colorMode != newConfig.colorMode
-        val fontWeightAdjustmentChanged =
-            Build.VERSION.SDK_INT >= VERSION_CODES.S &&
-                    prevConfig.fontWeightAdjustment != newConfig.fontWeightAdjustment
-        val mccChanged = prevConfig.mcc != newConfig.mcc
-        val mncChanged = prevConfig.mnc != newConfig.mnc
-        val grammaticalGenderChanged =
-            Build.VERSION.SDK_INT >= VERSION_CODES.UPSIDE_DOWN_CAKE &&
-                    prevConfig.grammaticalGender != newConfig.grammaticalGender
+        val current = resources.configuration.locales
+        if (current == locales) return
+        locales = current
+        PdfProcessingNotifications.createChannelIfNeeded(this)
+        screen.fields.languageChanged()
+        lifecycleScope.launch { EditorProfiles.of(this@MainActivity).readProfiles { localizeDefaultFileNameTemplatesInPrefs() } }
+    }
 
-        val nonUiModeConfigChangeNeedsRecreate =
-            localeChanged ||
-                    fontScaleChanged ||
-                    layoutDirectionChanged ||
-                    keyboardChanged ||
-                    navigationChanged ||
-                    touchscreenChanged ||
-                    colorModeChanged ||
-                    fontWeightAdjustmentChanged ||
-                    mccChanged ||
-                    mncChanged ||
-                    grammaticalGenderChanged
-
-        val prevNightMask = lastNightMask
-        val nightMask = newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK
-
-        if (nightMask == Configuration.UI_MODE_NIGHT_UNDEFINED) {
-            if (nonUiModeConfigChangeNeedsRecreate) {
-                if (screen.operations.defersRecreation || orientationLockPrevRequested != null) {
-                    pendingUiModeRecreate = true
-                } else {
-                    scheduleUiModeRecreate()
-                }
-            }
-
-            return
-        }
-
-        if (prevNightMask < 0) {
-            lastNightMask = nightMask
-
-            if (nonUiModeConfigChangeNeedsRecreate) {
-                if (screen.operations.defersRecreation || orientationLockPrevRequested != null) {
-                    pendingUiModeRecreate = true
-                } else {
-                    scheduleUiModeRecreate()
-                }
-            }
-
-            return
-        }
-
-        if (prevNightMask == Configuration.UI_MODE_NIGHT_UNDEFINED) {
-            lastNightMask = nightMask
-
-            if (nonUiModeConfigChangeNeedsRecreate) {
-                if (screen.operations.defersRecreation || orientationLockPrevRequested != null) {
-                    pendingUiModeRecreate = true
-                } else {
-                    scheduleUiModeRecreate()
-                }
-            }
-
-            return
-        }
-
-        val uiModeChanged = (nightMask != prevNightMask)
-        if (uiModeChanged) {
-            lastNightMask = nightMask
-
-            window.decorView.post {
-                if (isFinishing || isDestroyed) return@post
-
-                val stableMask = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-                if (stableMask == Configuration.UI_MODE_NIGHT_UNDEFINED) {
-                    return@post
-                }
-
-                if (stableMask != nightMask) {
-                    lastNightMask = stableMask
-                    return@post
-                }
-
-                if (screen.operations.defersRecreation || orientationLockPrevRequested != null) {
-                    pendingUiModeRecreate = true
-                } else {
-                    scheduleUiModeRecreate()
-                }
-            }
-        } else {
-            if (nonUiModeConfigChangeNeedsRecreate) {
-                if (screen.operations.defersRecreation || orientationLockPrevRequested != null) {
-                    pendingUiModeRecreate = true
-                } else {
-                    scheduleUiModeRecreate()
-                }
-            }
-        }
+    private fun applySystemBars() = SystemBarsCompat.applyBars(this, R.color.app_background_color) {
+        onApplyThemeResource(resources.newTheme(), R.style.Theme_ReePDF, false)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -1112,11 +976,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         (operations.nextIncoming() as? Intent)?.let(::handleIncomingShareIntent)
-        if (operations.hasIncoming) {
-            frame.postDelayed(pendingIncomingIntentRetry, PENDING_INTENT_RETRY_MS)
-        } else {
-            maybeRunDeferredUiModeRecreate()
-        }
+        if (operations.hasIncoming) frame.postDelayed(pendingIncomingIntentRetry, PENDING_INTENT_RETRY_MS)
     }
 
     private fun handleIncomingShareIntent(intent: Intent) {
@@ -1401,11 +1261,6 @@ class MainActivity : AppCompatActivity() {
                 window?.decorView?.post { panelPlaces.showKeyboard(field) }
             }
             restoreKeyboardField = null
-
-            window?.decorView?.post {
-                if (isFinishing || isDestroyed) return@post
-                maybeRunDeferredUiModeRecreate()
-            }
         }
     }
 
@@ -2045,8 +1900,6 @@ class MainActivity : AppCompatActivity() {
         PdfOperations.runner(this).screenStarted()
 
         screen.started()
-
-        lastConfigSnapshotForDiff = Configuration(resources.configuration)
     }
 
     override fun onStop() {

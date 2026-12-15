@@ -94,7 +94,6 @@ class MainScreenWorksTest {
         for (starter in MainStarter.entries) assertFalse("$starter", operations.canStart(starter))
         assertFalse(operations.mayLift())
         assertFalse(operations.busy().takesIncoming)
-        assertTrue(operations.defersRecreation)
         assertFalse(dialogs.mayOpen)
         operations.rotate(0)
         operations.emptyPage()
@@ -113,7 +112,6 @@ class MainScreenWorksTest {
         for (starter in MainStarter.entries) assertTrue("$starter", operations.canStart(starter))
         assertTrue(operations.mayLift())
         assertTrue(operations.busy().takesIncoming)
-        assertFalse(operations.defersRecreation)
         assertTrue(dialogs.mayOpen)
     }
 
@@ -134,11 +132,8 @@ class MainScreenWorksTest {
         assertNull(works.current)
         assertTrue(operations.operationShown)
         assertTrue(state.layerShown)
-        assertTrue(operations.defersRecreation)
         assertEquals(
-            listOf(
-                "acceptProgress", "resetProgress", "showOperation", "lock", "render cancelAll", "launch ROTATION", "start 1", "maybeRecreate"
-            ),
+            listOf("acceptProgress", "resetProgress", "showOperation", "lock", "render cancelAll", "launch ROTATION", "start 1"),
             calls
         )
     }
@@ -270,18 +265,6 @@ class MainScreenWorksTest {
     }
 
     @Test
-    fun aQueuedIncomingFileDefersTheRecreationUntilTheQueueIsEmpty() {
-        assertFalse(operations.defersRecreation)
-        operations.queueIncoming("first")
-        operations.queueIncoming("second")
-        assertTrue(operations.defersRecreation)
-        assertEquals("first", operations.nextIncoming())
-        assertTrue(operations.defersRecreation)
-        assertEquals("second", operations.nextIncoming())
-        assertFalse(operations.defersRecreation)
-    }
-
-    @Test
     fun aWorksPasswordIsItsOwnWindowAndClosingItAnswersNothing() {
         works.start(MainWorkKind.READING_FILE) { work -> calls += "answer ${work.askInputPassword("locked.pdf", wrong = false)}" }
         settle()
@@ -345,7 +328,7 @@ class MainScreenWorksTest {
                 assertNull("$kind", works.current)
                 assertTrue("$kind", operations.canStart(MainStarter.USER))
                 settle()
-                assertEquals("$kind", listOf("maybeRecreate", "cancelled"), calls)
+                assertEquals("$kind", listOf("cancelled"), calls)
             } else {
                 settle()
                 assertSame("$kind", work, works.current)
@@ -404,17 +387,14 @@ class MainScreenWorksTest {
     }
 
     @Test
-    fun theDeferredRecreationRunsAfterTheWork() {
+    fun aWorkThatEndsBeforeItsWindowShowsLeavesNoTimerBehind() {
         val timers = listShell.waiting
         val gate = CompletableDeferred<Unit>()
         works.start(MainWorkKind.PROFILE_SAVE) { gate.await() }
-        assertTrue(calls.isEmpty())
-        assertTrue(operations.defersRecreation)
         assertEquals(timers + 1, listShell.waiting)
         gate.complete(Unit)
         settle()
-        assertEquals(listOf("maybeRecreate"), calls)
-        assertFalse(operations.defersRecreation)
+        assertTrue(calls.isEmpty())
         assertEquals(timers, listShell.waiting)
         listShell.advance(1_000)
         assertFalse(works.windowShown)
@@ -434,6 +414,7 @@ class MainScreenWorksTest {
 
     private class FakeShell(private val calls: MutableList<String>) : MainScreenShell {
         override val templates = TEMPLATES
+        override val languages = listOf(templates)
         override val hasWorkFile = true
 
         override fun clearFocus(fields: List<MainField>) = Unit

@@ -6,7 +6,6 @@ import androidx.compose.ui.text.font.FontFamily
 import hu.reelee81.reepdf.viewer.resources.Res
 import hu.reelee81.reepdf.viewer.resources.app_name
 import hu.reelee81.reepdf.viewer.resources.menu
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun MainTopBar(screen: MainScreenState, fontFamily: FontFamily) {

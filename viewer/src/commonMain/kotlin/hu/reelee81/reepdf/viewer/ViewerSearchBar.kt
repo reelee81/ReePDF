@@ -16,10 +16,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.text.input.then
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.Composable
@@ -56,7 +56,6 @@ import hu.reelee81.reepdf.viewer.resources.search_no_match
 import hu.reelee81.reepdf.viewer.resources.search_previous
 import hu.reelee81.reepdf.viewer.resources.viewer_back
 import hu.reelee81.reepdf.viewer.resources.viewer_search
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun ViewerSearchBar(
@@ -100,7 +99,8 @@ internal fun ViewerSearchBar(
 
     val field = remember { TextFieldState(search.query) }
     val page by rememberUpdatedState(currentPage)
-    val typed = remember(search) { InputTransformation { search.setQuery(asCharSequence().toString(), page()) } }
+    val finger = remember { ViewerFieldFinger() }
+    val typed = remember(search, finger) { finger.then { search.setQuery(asCharSequence().toString(), page()) } }
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
@@ -133,7 +133,8 @@ internal fun ViewerSearchBar(
                     .height(BOX_HEIGHT)
                     .background(viewerColors.searchBox, RoundedCornerShape(BOX_RADIUS))
                     .focusRequester(focusRequester)
-                    .fieldKeys(closeField),
+                    .fieldKeys(closeField)
+                    .fieldFinger(finger),
                 inputTransformation = typed,
                 textStyle = textStyle,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),

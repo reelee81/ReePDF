@@ -48,7 +48,6 @@ import hu.reelee81.reepdf.viewer.resources.theme_dark
 import hu.reelee81.reepdf.viewer.resources.theme_light
 import hu.reelee81.reepdf.viewer.resources.theme_phone
 import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.stringResource
 
 object MainMenuTags {
     const val PANEL = "main_menu"

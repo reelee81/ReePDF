@@ -43,6 +43,7 @@ sealed interface MainScreenMessage {
 
 interface MainScreenShell {
     val templates: FileNameTemplates
+    val languages: List<FileNameTemplates>
     val hasWorkFile: Boolean
     fun clearFocus(fields: List<MainField>)
     fun chooseFile()
@@ -55,12 +56,12 @@ class MainScreenState(
     profiles: MainScreenProfiles,
     shell: MainScreenShell,
     runner: MainScreenRunner,
-    private val work: MainOperationShell,
+    work: MainOperationShell,
     startupShell: MainStartupShell,
     backup: MainOperationBackup,
     private val dialogShell: MainDialogShell,
     signatureShell: MainSignatureShell,
-    private val listShell: MainListShell,
+    listShell: MainListShell,
     renderer: MainThumbnailRenderer,
     version: String
 ) {
@@ -88,7 +89,7 @@ class MainScreenState(
 
     val operations: MainScreenOperations = MainScreenOperations(scope, runner, work, shell, listShell, backup, this)
 
-    val works: MainScreenWorks = MainScreenWorks(scope, listShell, work, this)
+    val works: MainScreenWorks = MainScreenWorks(scope, listShell, this)
 
     val fields: MainScreenFields = MainScreenFields(scope, settings, profiles, shell, operations, works, list, ::refusesInput, ::refusesFocus) { isAlive }
 
@@ -119,9 +120,7 @@ class MainScreenState(
     }
 
     fun fingerUp() {
-        if (!fingerHeld) return
         fingerHeld = false
-        listShell.later(work::maybeRecreate)
     }
 
     fun back() {

@@ -2,7 +2,6 @@ package hu.reelee81.reepdf
 
 import android.content.Intent
 import android.net.Uri
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.ui.geometry.Rect
 import androidx.lifecycle.ViewModelProvider
 import hu.reelee81.reepdf.viewer.ViewerEditQuestion
@@ -43,10 +42,10 @@ class ProbeViewer(private val screen: PdfViewer) {
             "vwReopen" -> ProbeViewerHold.reopen(state, model.file?.absolutePath)
             "vwStep" -> ProbeViewerHold.step(state)
             "vwOrient" -> ProbeWindow.orient(screen, first)
-            "vwNight" -> night(first)
+            "vwNight" -> ProbeWindow.night(screen, first)
             "vwSearch" -> search(state)
             "vwPageBox" -> pageBox(state, first)
-            "vwTool" -> tool(state, first)
+            "vwTool" -> tool(state, first, intent.getStringExtra(SECOND))
             "vwTyped" -> ProbeTyped(screen, state).state()
             "vwField" -> ProbeTyped(screen, state).fieldInfo()
             "vwTypedCaret" -> ProbeTyped(screen, state).caret(first)
@@ -149,12 +148,17 @@ class ProbeViewer(private val screen: PdfViewer) {
         return if (state.editor.isActive) "ok=1" else "error=refused"
     }
 
-    private fun tool(state: ViewerState, name: String?): String {
+    private fun tool(state: ViewerState, name: String?, panel: String?): String {
         val editor = state.editor
         val tool = ViewerEditTool.entries.firstOrNull { it.name == name } ?: return "error=tool"
         if (!editor.isActive) return "error=editing"
         editor.selectTool(tool)
-        return if (editor.settings.tool == tool) "ok=1|tool=${tool.name}" else "error=refused"
+        if (editor.settings.tool != tool) return "error=refused"
+        if (panel == PANEL) {
+            if (!editor.rowOpen) editor.tapGroup()
+            editor.tapTool(tool)
+        }
+        return "ok=1|tool=${tool.name}"
     }
 
     private fun stroke(state: ViewerState, where: String?): String {
@@ -177,11 +181,6 @@ class ProbeViewer(private val screen: PdfViewer) {
         val dx = (pages.width(0) / 2).toFloat() - (STROKE.minOf { it.x } + STROKE.maxOf { it.x }) / 2
         val dy = (pages.height(0) / 2).toFloat() - (STROKE.minOf { it.y } + STROKE.maxOf { it.y }) / 2
         return STROKE.map { ViewerTextPoint(it.x + dx, it.y + dy) }
-    }
-
-    private fun night(name: String?): String {
-        screen.delegate.localNightMode = NIGHT_MODES[name] ?: return "error=night"
-        return "ok=1"
     }
 
     private fun back() {
@@ -247,17 +246,12 @@ class ProbeViewer(private val screen: PdfViewer) {
     private fun flag(value: Boolean): String = ProbeWindow.flag(value)
 
     private companion object {
-        val NIGHT_MODES = mapOf(
-            "dark" to AppCompatDelegate.MODE_NIGHT_YES,
-            "light" to AppCompatDelegate.MODE_NIGHT_NO,
-            "off" to AppCompatDelegate.MODE_NIGHT_UNSPECIFIED
-        )
-
         const val COMMAND = "k"
         const val FIRST = "a"
         const val SECOND = "b"
         const val THIRD = "c"
         const val CENTER = "center"
+        const val PANEL = "panel"
         const val STROKE_STEP = 1f
         const val PAD_STEP = 0.002f
         val STROKE = listOf(

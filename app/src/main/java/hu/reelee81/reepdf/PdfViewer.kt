@@ -69,6 +69,7 @@ class PdfViewer : AppCompatActivity(), ViewerActions {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         FrameAfterReturn.follow(this)
+        LateConfiguration.follow(this)
         serviceScreen.show()
         applySystemBars()
 
@@ -323,7 +324,7 @@ class PdfViewer : AppCompatActivity(), ViewerActions {
         state.bottomGap = SystemBarsCompat.needsGestureGap(Build.VERSION.SDK_INT, buttons.left, buttons.bottom, buttons.right)
     }
 
-    private fun applySystemBars() {
-        SystemBarsCompat.applyViewerBars(this)
+    private fun applySystemBars() = SystemBarsCompat.applyBars(this, R.color.pdf_viewer_sb_bg_color) {
+        onApplyThemeResource(resources.newTheme(), R.style.Theme_ReePDF_PdfViewer, false)
     }
 }

@@ -187,7 +187,7 @@ class MainScreenOperationsTest {
     }
 
     @Test
-    fun aDropAfterAMoveStartsTheReorderThenAsksForTheDeferredRecreation() {
+    fun aDropAfterAMoveEndsWithStartingTheReorder() {
         operations.dragStarted()
         list.dragMoved(0, 2)
         assertTrue(list.dragEnded())
@@ -198,7 +198,7 @@ class MainScreenOperationsTest {
         assertEquals(MainChange.Reorder(listOf(1, 2, 0, 3)), start.change)
         assertFalse(list.dragging)
         assertNull(list.takeReorder())
-        assertEquals("maybeRecreate", calls.last())
+        assertEquals("start 1", calls.last())
     }
 
     @Test
@@ -215,20 +215,18 @@ class MainScreenOperationsTest {
         assertEquals(before, shownOrder())
         assertFalse(list.dragging)
         assertNull(list.takeReorder())
-        assertEquals("maybeRecreate", calls.last())
+        assertCalls()
     }
 
     @Test
-    fun aDropWithoutAMoveRunsADeferredRecreation() {
+    fun aDropWithoutAMoveStartsNothing() {
         operations.dragStarted()
-        assertTrue(operations.defersRecreation)
         assertFalse(list.dragEnded())
-        assertFalse(operations.defersRecreation)
         calls.clear()
         operations.dropped(changed = false)
         assertTrue(work.started.isEmpty())
         assertFalse(list.dragging)
-        assertCalls("maybeRecreate")
+        assertCalls()
     }
 
     @Test
@@ -588,7 +586,7 @@ class MainScreenOperationsTest {
         operations.start(PdfOperationKind.SAVE_WRITE, MainStarter.RESULT, work::launch)
         calls.clear()
         finish(null)
-        assertCalls("cleanupAfterSave", "acknowledge 1", "hideWindows", "unlock", "tell PdfSaved", "maybeRecreate")
+        assertCalls("cleanupAfterSave", "acknowledge 1", "hideWindows", "unlock", "tell PdfSaved")
         assertNull(operations.pendingSavePath)
         assertNull(operations.pendingSaveName)
         operations.saveTargetAsked("/cache/out.pdf", "out.pdf")
@@ -597,15 +595,15 @@ class MainScreenOperationsTest {
         fail()
         assertCalls(
             "cleanupAfterSave", "acknowledge 2", "tell OperationFailed(failure=GENERATE, reason=broken)",
-            "hideWindows", "unlock", "maybeRecreate"
+            "hideWindows", "unlock"
         )
     }
 
     @Test
-    fun aDroppedSaveTargetCleansUpAndRunsTheDeferredRecreationLikeASave() {
+    fun aDroppedSaveTargetCleansUpLikeASave() {
         operations.saveTargetAsked("/cache/out.pdf", "out.pdf")
         operations.saveTargetCancelled()
-        assertCalls("cleanupAfterSave", "maybeRecreate")
+        assertCalls("cleanupAfterSave")
         assertNull(operations.pendingSavePath)
         assertNull(operations.pendingSaveName)
     }
@@ -853,6 +851,7 @@ class MainScreenOperationsTest {
 
     private class FakeShell(private val calls: MutableList<String>) : MainScreenShell {
         override val templates = FileNameTemplates("First_[YYYY]", "Second_[YYYY]")
+        override val languages = listOf(templates)
         override var hasWorkFile = true
 
         override fun clearFocus(fields: List<MainField>) = Unit

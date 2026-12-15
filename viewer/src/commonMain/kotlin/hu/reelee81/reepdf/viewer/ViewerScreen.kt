@@ -46,10 +46,9 @@ import hu.reelee81.reepdf.viewer.resources.signature_store_failed
 import hu.reelee81.reepdf.viewer.resources.viewer_search
 import hu.reelee81.reepdf.viewer.resources.yes_text
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
-fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFamily, mainPanelWidth: Dp) {
+fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFamily, pageFonts: FontFamily.Resolver, mainPanelWidth: Dp) {
     val dark = isSystemInDarkTheme()
     val colors = if (dark) ReeColors.dark else ReeColors.light
     val palette = if (dark) ReePalette.dark else ReePalette.light
@@ -114,6 +113,7 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                         state = state,
                         colors = viewerColors,
                         fontFamily = fontFamily,
+                        pageFonts = pageFonts,
                         actions = actions,
                         onTap = {
                             hideKeyboard()
@@ -141,7 +141,7 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                         modifier = Modifier.fillMaxSize()
                     )
                     if (state.editor.isActive) {
-                        ViewerEditPanels(state, colors, viewerColors, fontFamily, editBarScroll)
+                        ViewerEditPanels(state, colors, viewerColors, fontFamily, pageFonts, editBarScroll)
                     }
                 }
                 if (state.bottomGap) Spacer(Modifier.fillMaxWidth().height(BOTTOM_SPACE))

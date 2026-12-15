@@ -227,9 +227,6 @@ internal class MainListLoader(
             listShell.later {
                 if (backup.owns(owner)) work.dropCancelCopies()
             }
-            listShell.later {
-                if (!ending()) work.maybeRecreate()
-            }
         }
 
         private fun stopWaiting() {

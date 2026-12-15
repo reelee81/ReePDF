@@ -64,7 +64,7 @@ internal fun ViewerTypingField(editor: ViewerEditor, focusRequests: Int, fontFam
     Box(Modifier.offset(-OFFSCREEN, -OFFSCREEN).size(0.dp)) {
         BasicTextField(
             state = link.state,
-            modifier = Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).fieldFocus(fieldFocus).focusRequester(focus).onPreviewKeyEvent { event -> leavesTouch(editor, event) }.fieldKeys(editor::commitTyping),
+            modifier = Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).fieldFocus(fieldFocus).focusRequester(focus).onPreviewKeyEvent { event -> stepsByLine(link, event) || leavesTouch(editor, event) }.fieldKeys(editor::commitTyping),
             inputTransformation = link.input,
             textStyle = TextStyle(color = Color.Transparent, fontFamily = fontFamily, fontWeight = FontWeight(mark.weight)),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -107,6 +107,12 @@ internal class ViewerTypedLink(private val editor: ViewerEditor, val state: Text
         show()
     }
 
+    fun step(by: ViewerLineStep, extends: Boolean) {
+        follow()
+        editor.moveCaretByLine(by, extends)
+        show()
+    }
+
     private fun change(next: ViewerTypedValue, sameText: Boolean): ViewerTypedValue? {
         val chosen = next.selection
         when {
@@ -124,6 +130,12 @@ internal class ViewerTypedLink(private val editor: ViewerEditor, val state: Text
 
 private val ViewerTypingDraft.shown: ViewerTypedValue
     get() = ViewerTypedValue(mark.text?.text.orEmpty(), TextRange(anchor, cursor))
+
+private fun stepsByLine(link: ViewerTypedLink, event: KeyEvent): Boolean {
+    val step = ViewerFieldKeys.lineStep(event.key, ctrl = event.isCtrlPressed, alt = event.isAltPressed, meta = event.isMetaPressed) ?: return false
+    if (event.type == KeyEventType.KeyDown) link.step(step, extends = event.isShiftPressed)
+    return true
+}
 
 private fun leavesTouch(editor: ViewerEditor, event: KeyEvent): Boolean {
     val copies = ViewerFieldKeys.copies(event.key, ctrl = event.isCtrlPressed, shift = event.isShiftPressed, alt = event.isAltPressed, meta = event.isMetaPressed)

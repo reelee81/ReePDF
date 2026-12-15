@@ -38,6 +38,12 @@ class MainListMetricsTest {
     }
 
     @Test
+    fun onlyAnotherDensityGivesOtherSizesSoNothingElseRestartsTheGestures() {
+        assertKeepsGestures(true, POCO_DENSITY)
+        assertKeepsGestures(false, HONOR_DENSITY)
+    }
+
+    @Test
     fun theCellTextIsElevenDpWhateverTheFontScale() {
         assertTextPx(30.25f, Density(POCO_DENSITY))
         assertTextPx(28.05f, Density(HONOR_DENSITY))
@@ -65,15 +71,17 @@ class MainListMetricsTest {
         assertBox(IntSize(301, 425), DENSITY_430_DPI)
     }
 
-    private fun metrics(density: Float) = MainListMetrics(Density(density))
+    private fun metrics(density: Float) = MainListMetrics(density)
 
     private fun assertSizes(expected: List<Int>, metrics: MainListMetrics) = assertEquals(
         expected,
         listOf(metrics.icon, metrics.smallButton, metrics.largeButton, metrics.gap, metrics.bottom, metrics.side, metrics.maxDragStep)
     )
 
+    private fun assertKeepsGestures(expected: Boolean, density: Float) = assertEquals(expected, metrics(POCO_DENSITY) == metrics(density))
+
     private fun assertTextPx(px: Float, density: Density) {
-        val style = MainListMetrics(density).text(Color.Black, FontFamily.Default)
+        val style = mainListText(density, Color.Black, FontFamily.Default)
         assertEquals(px, with(density) { style.fontSize.toPx() }, PX_TOLERANCE)
     }
 

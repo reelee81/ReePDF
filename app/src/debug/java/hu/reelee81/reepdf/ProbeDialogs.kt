@@ -28,8 +28,10 @@ class ProbeDialogs(private val screen: MainActivity) {
         return when (intent.getStringExtra(COMMAND)) {
             "menu" -> menu(first)
             "theme" -> theme(first)
+            "mainNight" -> ProbeWindow.night(screen, first)
             "menuOpen" -> menuOpen()
-            "menuKey" -> menuKey()
+            "menuKey" -> "${key(KeyEvent.KEYCODE_MENU)}|menuShown=${flag(screen.screen.menu.isOpen)}"
+            "key" -> key(KeyEvent.keyCodeFromString("KEYCODE_$first"))
             "menuMark" -> menuMark(first)
             "orient" -> ProbeWindow.orient(screen, first)
             "secure" -> secure(first)
@@ -84,10 +86,11 @@ class ProbeDialogs(private val screen: MainActivity) {
         return if (menu.isOpen) "ok=1" else "error=refused"
     }
 
-    private fun menuKey(): String {
+    private fun key(code: Int): String {
+        if (code == KeyEvent.KEYCODE_UNKNOWN) return "error=key"
         val decor = screen.window.decorView
-        val handled = listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).map { decor.dispatchKeyEvent(KeyEvent(it, KeyEvent.KEYCODE_MENU)) }
-        return "ok=1|handled=${handled.joinToString(",", transform = ::flag)}|menuShown=${flag(screen.screen.menu.isOpen)}"
+        val handled = listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).map { decor.dispatchKeyEvent(KeyEvent(it, code)) }
+        return "ok=1|handled=${handled.joinToString(",", transform = ::flag)}"
     }
 
     private fun menuMark(value: String?): String {
@@ -307,7 +310,8 @@ class ProbeDialogs(private val screen: MainActivity) {
         private const val FIRST = "a"
 
         val COMMANDS = setOf(
-            "menu", "theme", "menuOpen", "menuKey", "menuMark", "orient", "secure", "pw", "pwEye", "tsRow", "row", "rowEdit", "outside", "imeHide", "queueHold", "queueRelease"
+            "menu", "theme", "mainNight", "menuOpen", "menuKey", "key", "menuMark", "orient", "secure", "pw", "pwEye", "tsRow", "row", "rowEdit", "outside", "imeHide",
+            "queueHold", "queueRelease"
         ) + ProbeSemantics.COMMANDS
 
         private const val PROGRESS_CANCEL = "progressCancel"

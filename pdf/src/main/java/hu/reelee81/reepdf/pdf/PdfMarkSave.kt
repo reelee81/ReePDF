@@ -19,6 +19,7 @@ import java.text.Normalizer
 
 object PdfMarkSave {
     private const val MAX_TREE_DEPTH = 64
+    private const val SOFT_HYPHEN = '\u00AD'
 
     class Plan(
         val added: Map<Int, List<PdfMark>> = emptyMap(),
@@ -116,7 +117,7 @@ object PdfMarkSave {
     }
 
     internal fun prepared(text: String, font: PdfFont): String {
-        val normal = Normalizer.normalize(text.replace("\r\n", "\n").replace('\r', '\n'), Normalizer.Form.NFC)
+        val normal = Normalizer.normalize(text.replace("\r\n", "\n").replace('\r', '\n').replace(SOFT_HYPHEN, '-'), Normalizer.Form.NFC)
         val kept = StringBuilder(normal.length)
         var count = 0
         var index = 0

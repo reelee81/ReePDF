@@ -43,7 +43,6 @@ import hu.reelee81.reepdf.viewer.resources.clear_drawing
 import hu.reelee81.reepdf.viewer.resources.edit_signature_1
 import hu.reelee81.reepdf.viewer.resources.edit_signature_2
 import hu.reelee81.reepdf.viewer.resources.ok_text
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun ViewerSignaturePadDialog(

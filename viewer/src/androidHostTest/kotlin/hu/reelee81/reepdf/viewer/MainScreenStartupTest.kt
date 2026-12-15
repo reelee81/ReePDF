@@ -318,7 +318,7 @@ class MainScreenStartupTest {
         startup.placerArrived(SIGNED)
         startup.viewerArrived(EDITED)
         settle()
-        assertCalls("size $SIGNATURE", "tell SignatureImageInvalid", "maybeRecreate", "viewer $EDITED")
+        assertCalls("size $SIGNATURE", "tell SignatureImageInvalid", "viewer $EDITED")
     }
 
     @Test
@@ -456,7 +456,7 @@ class MainScreenStartupTest {
         assertFalse("readWorkspace" in calls)
         state.dialogs.close(MainDialog.PASSWORD)
         elapse(1)
-        assertCalls("password true", "password false", "maybeRecreate", "readWorkspace")
+        assertCalls("password true", "password false", "readWorkspace")
     }
 
     @Test
@@ -476,7 +476,7 @@ class MainScreenStartupTest {
         settle()
         elapse(500)
         assertCalls(
-            "readWorkspace", "maybeRecreate", "readWorkspace", "clearWorkspace", "render closeDocuments",
+            "readWorkspace", "readWorkspace", "clearWorkspace", "render closeDocuments",
             "list thumbnailsReset", "render clear", "list removedAll 4", "tell WorkspaceCleared"
         )
     }
@@ -748,6 +748,7 @@ class MainScreenStartupTest {
 
     private class FakeShell(private val calls: MutableList<String>) : MainScreenShell {
         override val templates = TEMPLATES
+        override val languages = listOf(FileNameTemplates("Label_1_", "Label_2_"), TEMPLATES)
         override val hasWorkFile = true
 
         override fun clearFocus(fields: List<MainField>) = Unit

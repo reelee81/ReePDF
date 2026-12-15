@@ -77,7 +77,7 @@ class MainListLoaderTest {
         assertCalls("endUnlockHold", "unlockIfAsked", "started")
         assertEquals(emptySet<Int>(), backup.read(defaultPosition = 0).selected)
         listShell.runLater()
-        assertCalls("endUnlockHold", "unlockIfAsked", "started", "dropCancelCopies", "maybeRecreate")
+        assertCalls("endUnlockHold", "unlockIfAsked", "started", "dropCancelCopies")
     }
 
     @Test
@@ -132,7 +132,7 @@ class MainListLoaderTest {
         assertFalse(operations.operationShown)
         assertFalse("dropCancelCopies" in calls)
         listShell.runLater()
-        assertEquals(listOf("dropCancelCopies", "maybeRecreate"), calls.takeLast(2))
+        assertEquals("dropCancelCopies", calls.last())
     }
 
     @Test
@@ -228,11 +228,11 @@ class MainListLoaderTest {
         assertTrue(operations.updateShown)
         calls.clear()
         listShell.runLater()
-        assertCalls("maybeRecreate")
+        assertCalls()
     }
 
     @Test
-    fun anEndingScreenDropsTheCopiesButSkipsTheDeferredRecreation() {
+    fun anEndingScreenStillDropsTheCopies() {
         reload()
         work.releaseReload()
         startupShell.ending = true
@@ -537,7 +537,7 @@ class MainListLoaderTest {
     }
 
     private fun reloadAndWait() {
-        operations.reload(MainReload(null, 0, restorePrevious = false, selected = null), null)
+        operations.reload(MainReload(null, 0, restorePrevious = false, selected = null)) { calls += "released" }
         work.releaseReload(cells(6))
         listShell.runLater()
         listShell.shown = 0..1
@@ -549,7 +549,7 @@ class MainListLoaderTest {
         calls.clear()
         for (slot in 0..5) arrive(slot)
         listShell.runLater()
-        assertTrue("maybeRecreate" in calls)
+        assertTrue("released" in calls)
     }
 
     private fun arrive(slot: Int) {
@@ -567,6 +567,7 @@ class MainListLoaderTest {
 
     private class FakeShell : MainScreenShell {
         override val templates = FileNameTemplates("First_[YYYY]", "Second_[YYYY]")
+        override val languages = listOf(templates)
         override val hasWorkFile = true
 
         override fun clearFocus(fields: List<MainField>) = Unit

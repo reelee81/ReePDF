@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -53,6 +54,7 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -89,7 +91,6 @@ import hu.reelee81.reepdf.viewer.resources.edit_text_weight
 import hu.reelee81.reepdf.viewer.resources.edit_underline_straight
 import hu.reelee81.reepdf.viewer.resources.edit_underline_wavy
 import kotlin.math.roundToInt
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun ViewerEditPanels(
@@ -97,6 +98,7 @@ internal fun ViewerEditPanels(
     colors: ReeColors,
     viewerColors: ViewerColors,
     fontFamily: FontFamily,
+    pageFonts: FontFamily.Resolver,
     barScroll: ScrollState,
     modifier: Modifier = Modifier
 ) {
@@ -161,7 +163,7 @@ internal fun ViewerEditPanels(
                     when (panel) {
                         ViewerEditPanel.COLORS -> Palette(editor, tool, palette, colors, viewerColors, cell)
                         ViewerEditPanel.WIDTH -> if (tool == ViewerEditTool.TEXT) {
-                            Weights(editor, tool, palette, colors, viewerColors, fontFamily, cell * COLUMNS)
+                            Weights(editor, tool, palette, colors, viewerColors, fontFamily, pageFonts, cell * COLUMNS)
                         } else {
                             Widths(state, tool, palette, colors, viewerColors, fontFamily, cell * COLUMNS)
                         }
@@ -316,6 +318,7 @@ private fun Weights(
     colors: ReeColors,
     viewerColors: ViewerColors,
     fontFamily: FontFamily,
+    pageFonts: FontFamily.Resolver,
     width: Dp
 ) {
     val density = LocalDensity.current
@@ -330,7 +333,9 @@ private fun Weights(
         textAlign = TextAlign.Center
     )
     Column(Modifier.width(width).padding(horizontal = WEIGHT_EDGE)) {
-        BasicText(name, Modifier.fillMaxWidth().padding(top = WEIGHT_NAME_TOP), style = style, maxLines = 1)
+        CompositionLocalProvider(LocalFontFamilyResolver provides pageFonts) {
+            BasicText(name, Modifier.fillMaxWidth().padding(top = WEIGHT_NAME_TOP), style = style, maxLines = 1)
+        }
         StopSlider(
             palette.widths.size,
             index,

@@ -39,7 +39,8 @@ class PageCropper : AppCompatActivity(), PageCropperActions {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         FrameAfterReturn.follow(this)
-        SystemBarsCompat.applyViewerBars(this)
+        LateConfiguration.follow(this)
+        applySystemBars()
 
         model = ViewModelProvider(this)[PageCropperModel::class.java]
         if (model.state == null) {
@@ -114,7 +115,11 @@ class PageCropper : AppCompatActivity(), PageCropperActions {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        SystemBarsCompat.applyViewerBars(this)
+        applySystemBars()
+    }
+
+    private fun applySystemBars() = SystemBarsCompat.applyBars(this, R.color.pdf_viewer_sb_bg_color) {
+        onApplyThemeResource(resources.newTheme(), R.style.Theme_ReePDF_PdfViewer, false)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

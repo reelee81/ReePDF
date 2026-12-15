@@ -51,8 +51,8 @@ class MainPanelFieldTest {
     }
 
     @Test
-    fun onlyTheFileNameHintMayWrapToASecondLine() =
-        assertEquals(listOf(1, 1, 2), MainFieldKind.entries.map { it.hintLines })
+    fun onlyTheFileNameWrapsToASecondLine() =
+        assertEquals(listOf(1, 1, 2), MainFieldKind.entries.map { it.lines })
 
     @Test
     fun aDigitTypedAfterAZeroAsksForTheFieldThoughTheCursorStays() {

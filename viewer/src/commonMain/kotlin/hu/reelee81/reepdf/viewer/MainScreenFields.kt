@@ -7,7 +7,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
-import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainFieldError
 import hu.reelee81.reepdf.core.MainFields
@@ -97,6 +96,11 @@ class MainScreenFields internal constructor(
         assign(MainField.NAME, stored[MainSettings.FILE_NAME_TEMPLATE])
     }
 
+    fun languageChanged() {
+        val shown = localized(name)
+        if (shown != name) assign(MainField.NAME, shown)
+    }
+
     fun storeCurrent() {
         val shown = shown(bothOrientations = false)
         settings.locked { it.write(MainSettings.currentValues(shown)) }
@@ -134,13 +138,13 @@ class MainScreenFields internal constructor(
         )
     }
 
-    fun restoreSaved(saved: MainSavedFields, languages: List<FileNameTemplates>) {
+    fun restoreSaved(saved: MainSavedFields) {
         assign(MainField.ROWS, saved.rows)
         assign(MainField.COLUMNS, saved.columns)
         assign(MainField.MARGIN, saved.margin)
         assign(MainField.X, saved.x)
         assign(MainField.Y, saved.y)
-        assign(MainField.NAME, MainSettings.localizedTemplate(saved.name, languages, shell.templates))
+        assign(MainField.NAME, localized(saved.name))
         landscape = saved.landscape
         frame = saved.frame
         scale = saved.scale
@@ -283,7 +287,7 @@ class MainScreenFields internal constructor(
         val profilePosition = NupGeometry.validPosition(data[MainSettings.POSITION])
         list.cropAllPages = data[MainSettings.CROP]
         password = data[MainSettings.PASSWORD_OUT]
-        assign(MainField.NAME, data[MainSettings.FILE_NAME_TEMPLATE])
+        assign(MainField.NAME, localized(data[MainSettings.FILE_NAME_TEMPLATE]))
         val (shownX, shownY) = MainSettings.signaturePosition(landscape)
         data[shownX] = x
         data[shownY] = y
@@ -370,6 +374,8 @@ class MainScreenFields internal constructor(
             if (isAlive() && shell.hasWorkFile && layoutChanged()) rebuild()
         }
     }
+
+    private fun localized(template: String): String = MainSettings.localizedTemplate(template, shell.languages, shell.templates)
 
     private fun assign(field: MainField, value: String) {
         val shown = MainFields.set(field, value)

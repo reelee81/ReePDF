@@ -57,7 +57,6 @@ import hu.reelee81.reepdf.viewer.resources.edit_vector_signature
 import hu.reelee81.reepdf.viewer.resources.viewer_back
 import hu.reelee81.reepdf.viewer.resources.viewer_save
 import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun ViewerEditBar(

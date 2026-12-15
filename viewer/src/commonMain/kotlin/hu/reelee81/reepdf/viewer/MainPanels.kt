@@ -82,7 +82,6 @@ import hu.reelee81.reepdf.viewer.resources.select_file
 import hu.reelee81.reepdf.viewer.resources.select_signature
 import hu.reelee81.reepdf.viewer.resources.share
 import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.stringResource
 
 interface MainPanelActions {
     fun print()

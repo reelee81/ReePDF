@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import hu.reelee81.reepdf.viewer.resources.Res
 import hu.reelee81.reepdf.viewer.resources.viewer_back
-import org.jetbrains.compose.resources.stringResource
 
 internal class ViewerBarAction(
     val icon: ImageVector,

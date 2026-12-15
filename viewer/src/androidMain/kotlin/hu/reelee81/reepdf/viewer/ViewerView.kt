@@ -12,11 +12,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
@@ -50,9 +53,10 @@ fun viewerView(
         Font(extraBoldFont, FontWeight.ExtraBold),
         Font(blackFont, FontWeight.Black)
     )
+    val pageFonts = fontsWithoutBoldText(context)
     return ComposeView(context).apply {
-        setContent {
-            FieldTextMenus({ state.keyboardCover }) { ViewerScreen(state, actions, fontFamily, dimensionResource(mainPanelWidth)) }
+        setScreen {
+            FieldTextMenus({ state.keyboardCover }) { ViewerScreen(state, actions, fontFamily, pageFonts, dimensionResource(mainPanelWidth)) }
         }
     }
 }
@@ -67,7 +71,7 @@ fun signaturePlacerView(
 ): View {
     val fontFamily = fontFamily(regularFont, mediumFont)
     return ComposeView(context).apply {
-        setContent { SignaturePlacerScreen(state, actions, fontFamily, dimensionResource(mainPanelWidth)) }
+        setScreen { SignaturePlacerScreen(state, actions, fontFamily, dimensionResource(mainPanelWidth)) }
     }
 }
 
@@ -82,7 +86,7 @@ fun pageCropperView(
     val fontFamily = fontFamily(regularFont, mediumFont)
     return ComposeView(context).apply {
         val view = this
-        setContent {
+        setScreen {
             PageCropperScreen(state, actions, fontFamily, dimensionResource(mainPanelWidth)) { zones ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     view.systemGestureExclusionRects = zones.map { zone ->
@@ -105,24 +109,32 @@ fun mainScreenView(
     regularFont: Int,
     mediumFont: Int,
     mainPanelWidth: Int,
-    gap: Int,
-    inflated: Configuration
+    gap: Int
 ): View {
     val fontFamily = fontFamily(regularFont, mediumFont)
     return ComposeView(context).apply {
-        setContent {
-            AsInflated(inflated) {
-                AutofillEndsWithTheScreen(screen.dialogs)
-                val relayout = rememberRelayout()
-                FieldTextMenus {
-                    MainScreen(
-                        screen, root, list, places, listActions, panelActions, fontFamily, dimensionResource(mainPanelWidth), dimensionResource(gap),
-                        relayout
-                    )
-                }
+        setScreen {
+            AutofillEndsWithTheScreen(screen.dialogs)
+            val relayout = rememberRelayout()
+            FieldTextMenus {
+                MainScreen(
+                    screen, root, list, places, listActions, panelActions, fontFamily, dimensionResource(mainPanelWidth), dimensionResource(gap), relayout
+                )
             }
         }
     }
+}
+
+private fun ComposeView.setScreen(content: @Composable () -> Unit) = setContent {
+    val context = LocalContext.current
+    val boldText = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) LocalConfiguration.current.fontWeightAdjustment else 0
+    val fonts = remember(context, boldText) { createFontFamilyResolver(context) }
+    CompositionLocalProvider(LocalFontFamilyResolver provides fonts, content = content)
+}
+
+private fun fontsWithoutBoldText(context: Context): FontFamily.Resolver {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return createFontFamilyResolver(context)
+    return createFontFamilyResolver(context.createConfigurationContext(Configuration().apply { fontWeightAdjustment = 0 }))
 }
 
 @Composable
@@ -130,17 +142,6 @@ private fun rememberRelayout(): () -> Unit {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     return remember(view, scope) { { scope.launch { view.requestLayout() } } }
-}
-
-@Composable
-private fun AsInflated(inflated: Configuration, content: @Composable () -> Unit) {
-    val live = LocalConfiguration.current
-    val shown = remember(live, inflated) {
-        Configuration(live).apply {
-            uiMode = (live.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or (inflated.uiMode and Configuration.UI_MODE_NIGHT_MASK)
-        }
-    }
-    CompositionLocalProvider(LocalConfiguration provides shown, LocalInflatedLocale provides inflated.locales[0], content = content)
 }
 
 @Composable

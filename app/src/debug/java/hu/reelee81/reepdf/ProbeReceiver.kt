@@ -1,5 +1,6 @@
 package hu.reelee81.reepdf
 
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -19,7 +20,15 @@ class ProbeReceiver : BroadcastReceiver() {
             return
         }
         if (command == "notifications") {
-            resultData = "ok=1|on=${if (PdfProcessingNotifications.areOn(context)) 1 else 0}"
+            resultData = notifications(context)
+            return
+        }
+        if (command == "lang") {
+            resultData = ProbeWindow.language(intent.getStringExtra("a"))
+            return
+        }
+        if (command == "langProcess") {
+            resultData = ProbeWindow.processLanguage(intent.getStringExtra("a"))
             return
         }
         if (command == "textMenu") {
@@ -51,6 +60,11 @@ class ProbeReceiver : BroadcastReceiver() {
             command == "recreateMain" || command == "stateBehind" -> ProbeScreens.latestMain?.let { ProbeCommands(it).run(intent) } ?: "main=0"
             else -> ProbeScreens.main?.let { ProbeCommands(it).run(intent) } ?: "main=0"
         }
+    }
+
+    private fun notifications(context: Context): String {
+        val channels = context.getSystemService(NotificationManager::class.java)?.notificationChannels.orEmpty()
+        return "ok=1|on=${ProbeWindow.flag(PdfProcessingNotifications.areOn(context))}|channel=${channels.joinToString(",") { ProbeWindow.clean(it.name) }}"
     }
 
     private fun afterNextFrame(reply: PendingResult, answer: () -> String) {

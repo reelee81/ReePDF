@@ -409,7 +409,7 @@ object ViewerEditJournalFormat {
             at += verbs.size
             val points = floats()
             require(width.isFinite() && width >= 0f && points.all { it.isFinite() }) { "Invalid mark values" }
-            val text = if (kind == ViewerMarkKind.TYPED) ViewerMarkText(string(), int(), float(), FloatArray(MATRIX) { float() }) else null
+            val text = if (kind == ViewerMarkKind.TYPED) ViewerMarkText(ViewerTypedLayout.visibleHyphens(string()), int(), float(), FloatArray(MATRIX) { float() }) else null
             return ViewerMark(page, kind, color, width, ViewerMarkPath(verbs, points), text)
         }
 

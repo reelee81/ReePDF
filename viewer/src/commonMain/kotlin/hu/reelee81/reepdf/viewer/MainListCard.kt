@@ -22,6 +22,7 @@ import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -90,7 +91,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.stringResource
 
 interface MainListActions {
     fun open(slot: Int)
@@ -109,7 +109,7 @@ internal fun MainListCard(
     modifier: Modifier = Modifier
 ) {
     val style = rememberMainListStyle(fontFamily)
-    val reorder = remember(screen, view, style) { MainListReorder(screen, view, style.metrics) }
+    val reorder = remember(screen, view, style.metrics) { MainListReorder(screen, view, style.metrics) }
     Column(modifier.fillMaxWidth().background(style.colors.listCard)) {
         MainListHeader(screen, view, style)
         MainListGrid(screen, view, actions, style, reorder, Modifier.weight(1f))
@@ -125,9 +125,9 @@ internal fun fittedThumbnail(image: IntSize, box: IntSize): IntRect {
     return IntRect(Alignment.Center.align(size, box, LayoutDirection.Ltr), size)
 }
 
-@Stable
-internal class MainListMetrics(private val density: Density) {
-    private val thumb = mainThumbnailBox(density)
+@Immutable
+internal data class MainListMetrics(private val density: Float) {
+    private val thumb = mainThumbnailBox(Density(density))
     val icon = px(ICON)
     val thumbWidth = thumb.width
     val thumbHeight = thumb.height
@@ -144,17 +144,17 @@ internal class MainListMetrics(private val density: Density) {
 
     fun track(height: Int): MainListTrack = MainListTrack(scrollerMargin, scrollerSide, scrollerWidth, scrollerHeight, height)
 
-    fun text(color: Color, fontFamily: FontFamily): TextStyle = TextStyle(
-        color = color,
-        fontSize = with(density) { TEXT.toSp() },
-        letterSpacing = LETTER_SPACING,
-        fontFamily = fontFamily,
-        fontWeight = FontWeight.Normal,
-        textAlign = TextAlign.Center
-    )
-
-    private fun px(dp: Dp): Int = with(density) { dp.roundToPx() }
+    private fun px(dp: Dp): Int = with(Density(density)) { dp.roundToPx() }
 }
+
+internal fun mainListText(density: Density, color: Color, fontFamily: FontFamily): TextStyle = TextStyle(
+    color = color,
+    fontSize = with(density) { TEXT.toSp() },
+    letterSpacing = LETTER_SPACING,
+    fontFamily = fontFamily,
+    fontWeight = FontWeight.Normal,
+    textAlign = TextAlign.Center
+)
 
 @Stable
 private class MainListStyle(
@@ -228,11 +228,10 @@ private fun rememberMainListStyle(fontFamily: FontFamily): MainListStyle {
         deleteSelected = stringResource(Res.string.delete_selected_pages)
     )
     return remember(density, colors, fontFamily, icons, texts) {
-        val metrics = MainListMetrics(density)
         MainListStyle(
             colors = colors,
-            metrics = metrics,
-            text = metrics.text(colors.thumbText, fontFamily),
+            metrics = MainListMetrics(density.density),
+            text = mainListText(density, colors.thumbText, fontFamily),
             icons = icons,
             texts = texts
         )
@@ -336,7 +335,7 @@ private fun MainListGrid(
     val list = screen.list
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val scroller = remember(view, style) { MainListScroller(list, view, style.metrics) }
+    val scroller = remember(view, style.metrics) { MainListScroller(list, view, style.metrics) }
     LaunchedEffect(view) {
         snapshotFlow { view.grid.layoutInfo }.collect { info ->
             screen.thumbnails.requestShown()

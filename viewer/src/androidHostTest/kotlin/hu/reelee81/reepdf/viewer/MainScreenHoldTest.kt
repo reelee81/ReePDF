@@ -108,7 +108,7 @@ class MainScreenHoldTest {
     }
 
     @Test
-    fun aFingerDownOnAFreeScreenHoldsItUntilItLiftsAndThenTheDeferredRecreationRuns() {
+    fun aFingerDownOnAFreeScreenHoldsItUntilItLifts() {
         state.fingerDown()
         assertTrue(state.isHeld)
         operations.rotate(0)
@@ -120,14 +120,11 @@ class MainScreenHoldTest {
         assertTrue(work.started.isEmpty())
         assertTrue(state.dialogs.shown.isEmpty())
         assertFalse(operations.busy().takesIncoming)
-        assertTrue(operations.defersRecreation)
         assertBack(MainBack.Ignore)
         state.fingerUp()
         assertFalse(state.isHeld)
-        assertFalse(operations.defersRecreation)
-        assertTrue(calls.isEmpty())
         listShell.runLater()
-        assertEquals(listOf("maybeRecreate"), calls)
+        assertTrue(calls.isEmpty())
         elapse(2_000)
         assertTrue(work.started.isEmpty())
         assertEquals(0, profiles.reads)
@@ -351,7 +348,7 @@ class MainScreenHoldTest {
         operations.dropped(changed = false)
         elapse(2_000)
         assertTrue(state.dialogs.shown.isEmpty())
-        assertEquals(listOf("answer null", "maybeRecreate"), calls)
+        assertEquals(listOf("answer null"), calls)
     }
 
     @Test
@@ -583,6 +580,7 @@ class MainScreenHoldTest {
 
     private class FakeShell(private val calls: MutableList<String>) : MainScreenShell {
         override val templates = TEMPLATES
+        override val languages = listOf(templates)
         override val hasWorkFile = true
 
         override fun clearFocus(fields: List<MainField>) {

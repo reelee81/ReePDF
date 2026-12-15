@@ -39,6 +39,16 @@ class ViewerTypedTextTest {
     }
 
     @Test
+    fun aSoftHyphenBecomesTheHyphenRobotoDrawsForIt() {
+        assertEquals("HU-1239", ViewerTypedLayout.accepted(regular, "HU\u00AD1239"))
+        for (weight in ViewerMarkText.WEIGHTS) {
+            val font = fonts.font(weight)
+            assertTrue(font.has(SOFT_HYPHEN))
+            assertEquals("weight $weight", font.advance('-'.code), font.advance(SOFT_HYPHEN))
+        }
+    }
+
+    @Test
     fun aFullBoxCutsOnlyWhatIsAddedAndKeepsItsEnd() {
         val full = "a".repeat(ViewerMarkText.MAX_CHARS - 10) + "0123456789"
         val pasted = full.substring(0, 100) + "x".repeat(50) + full.substring(100)
@@ -103,6 +113,22 @@ class ViewerTypedTextTest {
         val (emptyRow, emptyX) = ViewerTypedLayout.caret(regular, "Fő\n\nút", 4)
         assertEquals(2, emptyRow)
         assertEquals(0f, emptyX, 0f)
+    }
+
+    @Test
+    fun thePlaceNearestToALetterWithASeparateAccentIsBehindTheAccent() {
+        for (weight in ViewerMarkText.WEIGHTS) {
+            val font = fonts.font(weight)
+            val accents = ('\u0000'..'\uFFFF').filter { it.category in ACCENTS && font.has(it.code) }
+            assertTrue('\u0301' in accents)
+            for (accent in accents) {
+                val name = "weight $weight, accent ${accent.code}"
+                val line = ViewerTypedLayout.lines(font, "x = 5\nx$accent = 5")[1]
+                assertEquals(name, line.offsets[1], line.offsets[2], 0f)
+                for (beside in listOf(-0.01f, 0f, 0.01f)) assertEquals(name, 8, line.caretNear(line.offsets[1] + beside))
+                for (at in line.offsets.indices.filter { it != 1 }) assertEquals(name, line.start + at, line.caretNear(line.offsets[at]))
+            }
+        }
     }
 
     @Test
@@ -633,6 +659,8 @@ class ViewerTypedTextTest {
     private companion object {
         const val IDENTITY = "/data/cache/viewer.pdf\n1234\n5678"
         const val SAMPLE = "Árvíztűrő tükörfúrógép ÁRVÍZTŰRŐ 0123456789 .,;:!?-–()€ßЖΩ@"
+        const val SOFT_HYPHEN = 0xAD
+        val ACCENTS = setOf(CharCategory.NON_SPACING_MARK, CharCategory.ENCLOSING_MARK)
         val FILES = mapOf(
             100 to "thin",
             200 to "extralight",

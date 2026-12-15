@@ -64,7 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import kotlinx.coroutines.flow.drop
 
-enum class MainFieldKind(internal val hintLines: Int) { NUMBER(1), FRAMED(1), NAME(2) }
+enum class MainFieldKind(internal val lines: Int) { NUMBER(1), FRAMED(1), NAME(2) }
 
 class MainFieldInput(
     val state: TextFieldState,
@@ -92,6 +92,7 @@ internal fun MainPanelField(
     val focus = remember { MainFieldFocus() }
     val box = remember { MainFieldBox() }
     val edits = remember(input.state) { MainFieldEdits(input.state) }
+    val finger = remember { ViewerFieldFinger() }
     val place = remember { BringIntoViewRequester() }
     LaunchedEffect(edits, place) { edits.follow { if (focus.focused) place.bringIntoView() } }
     val focused = focus.focused
@@ -129,13 +130,14 @@ internal fun MainPanelField(
                     .textFieldInView(reveal)
                     .bringIntoViewRequester(place)
                     .onFocusChanged { if (focus.changed(it.isFocused)) input.onFocusChanged(it.isFocused) }
-                    .fieldKeys(input.onClose)
+                    .fieldKeys(input.onClose, enterCloses = kind.lines > 1)
+                    .fieldFinger(finger)
                     .semantics { fieldSemantics(kind, label, errorText) },
-                inputTransformation = input.inputTransformation?.let { edits.then(it) } ?: edits,
+                inputTransformation = finger.then(input.inputTransformation?.let { edits.then(it) } ?: edits),
                 textStyle = text,
                 keyboardOptions = input.keyboardOptions,
                 onKeyboardAction = { input.onClose() },
-                lineLimits = TextFieldLineLimits.SingleLine,
+                lineLimits = if (kind.lines > 1) TextFieldLineLimits.MultiLine(maxHeightInLines = kind.lines) else TextFieldLineLimits.SingleLine,
                 interactionSource = input.interactionSource,
                 cursorBrush = SolidColor(style.viewerColors.textCursor),
                 decorator = { field ->
@@ -145,7 +147,7 @@ internal fun MainPanelField(
                             contentAlignment = if (framed) Alignment.Center else Alignment.BottomCenter
                         ) {
                             if (input.state.text.isEmpty()) {
-                                BasicText(hint, style = text.copy(color = style.viewerColors.fieldHint), maxLines = kind.hintLines)
+                                BasicText(hint, style = text.copy(color = style.viewerColors.fieldHint), maxLines = kind.lines)
                             }
                             Box(Modifier.fillMaxWidth().onGloballyPositioned(onTextPlaced), propagateMinConstraints = true) { field() }
                         }

@@ -74,7 +74,7 @@ class ProbePanels(private val screen: MainActivity) {
         node(MainPanelTags.field(field))?.let { act(it, SemanticsActions.OnImeAction) }
     }
 
-    fun info(field: MainField): String {
+    fun info(field: MainField, at: Int?): String {
         val hit = node(MainPanelTags.field(field)) ?: return "error=missing"
         val text = fields.text(field)
         val selection = fields.selection(field)
@@ -90,6 +90,7 @@ class ProbePanels(private val screen: MainActivity) {
             "error=${ProbeWindow.clean(error(field))}",
             "lines=${layout?.lineCount ?: 0}",
             "textSpan=${textSpan(field, text, layout)}",
+            "caret=${caret(field, layout, at)}",
             ProbeList(screen).describe(hit).removePrefix("ok=1|")
         ).joinToString("|")
     }
@@ -138,6 +139,13 @@ class ProbePanels(private val screen: MainActivity) {
         if (text.isEmpty() || layout == null) return "-"
         val box = places.textOnScreen(field) ?: return "-"
         return "${(box.left + layout.getLineLeft(0)).roundToInt()},${(box.left + layout.getLineRight(0)).roundToInt()}"
+    }
+
+    private fun caret(field: MainField, layout: TextLayoutResult?, at: Int?): String {
+        val box = places.textOnScreen(field)
+        if (layout == null || box == null || at == null || at !in 0..layout.layoutInput.text.length) return "-"
+        val line = layout.getCursorRect(at)
+        return "${(box.left + line.left).roundToInt()},${(box.top + line.top).roundToInt()},${(box.top + line.bottom).roundToInt()}"
     }
 
     private fun layout(hit: ProbeList.Hit): TextLayoutResult? {

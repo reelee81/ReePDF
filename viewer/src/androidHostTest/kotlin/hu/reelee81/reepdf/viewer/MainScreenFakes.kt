@@ -5,7 +5,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageBitmapConfig
 import androidx.compose.ui.graphics.colorspace.ColorSpace
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
-import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainProgressText
 import hu.reelee81.reepdf.core.MainTheme
@@ -186,10 +185,6 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
 
     override fun deliver(kind: PdfOperationKind?, result: PdfOperationResult?) {
         calls += "deliver $kind"
-    }
-
-    override fun maybeRecreate() {
-        calls += "maybeRecreate"
     }
 }
 
@@ -412,7 +407,6 @@ internal class FakeStartup(private val calls: MutableList<String>) : MainStartup
     var viewerStarts: () -> Unit = {}
 
     override var ending = false
-    override val languages = listOf(FileNameTemplates("Label_1_", "Label_2_"), FileNameTemplates("Sheet_1_", "Sheet_2_"))
 
     fun arraysArrive(arrays: PageArrays?) {
         savedArrays.complete(arrays)

@@ -132,7 +132,6 @@ interface MainOperationShell {
     suspend fun readArrays(): MainArraysRead
     fun showImportWarnings(result: PdfOperationResult?)
     fun deliver(kind: PdfOperationKind?, result: PdfOperationResult?)
-    fun maybeRecreate()
 }
 
 class MainScreenOperations internal constructor(
@@ -191,9 +190,6 @@ class MainScreenOperations internal constructor(
 
     val hasIncoming: Boolean
         get() = incoming.isNotEmpty()
-
-    val defersRecreation: Boolean
-        get() = blocked || screen.isHeld || screen.works.isWorking || hasIncoming
 
     fun busy(): MainBusy = MainBusy(
         operationShown,
@@ -275,7 +271,6 @@ class MainScreenOperations internal constructor(
     fun saveTargetCancelled() {
         saveTargetDropped()
         work.cleanupAfterSave()
-        work.maybeRecreate()
     }
 
     fun rotate(slot: Int) {
@@ -332,7 +327,6 @@ class MainScreenOperations internal constructor(
             if (order != null && reorder(order)) list.dragFinished() else list.dragRefused()
         }
         dragSelection = null
-        work.maybeRecreate()
     }
 
     fun reorder(order: List<Int>): Boolean =
@@ -540,7 +534,6 @@ class MainScreenOperations internal constructor(
                 work.unlockOrientation()
             }
         }
-        if (kind == PdfOperationKind.SAVE_WRITE) work.maybeRecreate()
     }
 
     private fun handOver(id: Long) {
@@ -613,12 +606,7 @@ class MainScreenOperations internal constructor(
         hideWindows()
         work.unlockOrientation()
         restore?.let(::reloadAfter)
-        if (kind == PdfOperationKind.SAVE_WRITE) {
-            shell.tell(MainScreenMessage.PdfSaved)
-            work.maybeRecreate()
-            return
-        }
-        work.deliver(kind, result)
+        if (kind == PdfOperationKind.SAVE_WRITE) shell.tell(MainScreenMessage.PdfSaved) else work.deliver(kind, result)
     }
 
     private fun reloadAfter(restore: MainListSpot) {

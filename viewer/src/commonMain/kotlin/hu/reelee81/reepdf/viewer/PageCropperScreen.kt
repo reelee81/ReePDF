@@ -35,7 +35,6 @@ import hu.reelee81.reepdf.viewer.resources.crop_question
 import hu.reelee81.reepdf.viewer.resources.crop_reset
 import hu.reelee81.reepdf.viewer.resources.crop_title
 import hu.reelee81.reepdf.viewer.resources.viewer_save
-import org.jetbrains.compose.resources.stringResource
 
 interface PageCropperActions {
     fun onBack()

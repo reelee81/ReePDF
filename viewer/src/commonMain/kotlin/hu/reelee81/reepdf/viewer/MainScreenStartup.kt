@@ -1,6 +1,5 @@
 package hu.reelee81.reepdf.viewer
 
-import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainCropResult
 import hu.reelee81.reepdf.core.MainPlacerResult
 import hu.reelee81.reepdf.core.MainScreenRestore
@@ -19,7 +18,6 @@ class MainWorkspaceRead(val nup: Boolean, val parts: Boolean, val current: Boole
 
 interface MainStartupShell {
     val ending: Boolean
-    val languages: List<FileNameTemplates>
     suspend fun readSavedArrays(): PageArrays?
     suspend fun readWorkspace(): MainWorkspaceRead
     fun observe()
@@ -53,7 +51,7 @@ class MainScreenStartup internal constructor(
         placer = saved?.placer
         takeCrop(saved?.crop)
         viewer = saved?.viewerResult
-        saved?.fields?.let { screen.fields.restoreSaved(it, shell.languages) }
+        saved?.fields?.let(screen.fields::restoreSaved)
 
         val operationPending = PdfOperationScreen.isPending(runner.state.value)
         if (saved != null) readArrays()

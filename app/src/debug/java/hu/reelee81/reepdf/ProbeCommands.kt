@@ -29,7 +29,7 @@ class ProbeCommands(private val screen: MainActivity) {
             "type" -> type(first, intent.getStringExtra(SECOND).orEmpty())
             "edit" -> edit(first, intent.getStringExtra(SECOND).orEmpty(), intent.getStringExtra(START), intent.getStringExtra(END), encoded = false)
             "editEnc" -> edit(first, Uri.decode(intent.getStringExtra(SECOND).orEmpty()), intent.getStringExtra(START), intent.getStringExtra(END), encoded = true)
-            "fieldInfo" -> fieldInfo(first)
+            "fieldInfo" -> fieldInfo(first, intent.getStringExtra(SECOND)?.toIntOrNull())
             "errorBubble" -> ProbePanels(screen).errorBubble()
             "scrollRoot" -> scrollRoot(first)
             "thumbBox" -> thumbBox(first)
@@ -133,8 +133,7 @@ class ProbeCommands(private val screen: MainActivity) {
             "cursor=$cursor",
             "hold=${flag(ProbeHold.held)}",
             "menuShown=${flag(screen.screen.menu.isOpen)}",
-            "menuMark=${flag(screen.screen.menu.notificationsOff)}",
-            "instance=${System.identityHashCode(screen)}"
+            "menuMark=${flag(screen.screen.menu.notificationsOff)}"
         ) + errors + buttons + list + operations + restored() + ProbeDialogs(screen).state()).joinToString("|")
     }
 
@@ -282,9 +281,9 @@ class ProbeCommands(private val screen: MainActivity) {
         return if (encoded) "$reply|enc=${Uri.encode(text)}|selEnd=${selection.end}" else reply
     }
 
-    private fun fieldInfo(name: String?): String {
+    private fun fieldInfo(name: String?, at: Int?): String {
         val field = ProbePanels.FIELDS[name] ?: return "error=field"
-        return ProbePanels(screen).info(field)
+        return ProbePanels(screen).info(field, at)
     }
 
     private fun scrollRoot(value: String?): String {

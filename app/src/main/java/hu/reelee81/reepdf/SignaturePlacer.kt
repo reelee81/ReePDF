@@ -46,7 +46,8 @@ class SignaturePlacer : AppCompatActivity(), SignaturePlacerActions {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         FrameAfterReturn.follow(this)
-        SystemBarsCompat.applyViewerBars(this)
+        LateConfiguration.follow(this)
+        applySystemBars()
 
         model = ViewModelProvider(this)[SignaturePlacerModel::class.java]
         if (model.state == null) {
@@ -119,7 +120,11 @@ class SignaturePlacer : AppCompatActivity(), SignaturePlacerActions {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        SystemBarsCompat.applyViewerBars(this)
+        applySystemBars()
+    }
+
+    private fun applySystemBars() = SystemBarsCompat.applyBars(this, R.color.pdf_viewer_sb_bg_color) {
+        onApplyThemeResource(resources.newTheme(), R.style.Theme_ReePDF_PdfViewer, false)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
