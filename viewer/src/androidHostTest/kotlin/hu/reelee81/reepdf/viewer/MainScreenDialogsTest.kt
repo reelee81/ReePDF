@@ -19,6 +19,7 @@ class MainScreenDialogsTest {
     private val scheduler = TestCoroutineScheduler()
     private val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(scheduler))
     private val answers = mutableListOf<String?>()
+    private val accepts: (String) -> Boolean = { "\u00A0" !in it }
     private val calls = mutableListOf<String>()
     private var current: Int? = 5
     private var held = false
@@ -410,7 +411,7 @@ class MainScreenDialogsTest {
 
     @Test
     fun theOutputPasswordAsksTwiceAndAnswersWhenBothMatch() {
-        ask { askOutputPassword() }
+        ask { askOutputPassword(accepts) }
         assertPassword(MainPasswordTitle.ENTER, null, null)
         typeAndAccept("Pw 1")
         assertPassword(MainPasswordTitle.AGAIN, null, null)
@@ -425,7 +426,7 @@ class MainScreenDialogsTest {
 
     @Test
     fun anEmptyOutputPasswordAsksAgainWithTheEmptyHint() {
-        ask { askOutputPassword() }
+        ask { askOutputPassword(accepts) }
         typeAndAccept("")
         assertPassword(MainPasswordTitle.ENTER, null, MainPasswordError.EMPTY)
         typeAndAccept("a")
@@ -436,7 +437,7 @@ class MainScreenDialogsTest {
 
     @Test
     fun differentOutputPasswordsAskTheFirstAgainWithTheMismatchHint() {
-        ask { askOutputPassword() }
+        ask { askOutputPassword(accepts) }
         typeAndAccept("abc")
         typeAndAccept("abd")
         assertPassword(MainPasswordTitle.ENTER, null, MainPasswordError.MISMATCH)
@@ -447,8 +448,28 @@ class MainScreenDialogsTest {
     }
 
     @Test
+    fun anOutputPasswordTheCheckRefusesAsksAgainWithTheUnsupportedHint() {
+        val checked = mutableListOf<String>()
+        ask {
+            askOutputPassword(accepts = { password ->
+                checked += password
+                accepts(password)
+            })
+        }
+        typeAndAccept("")
+        typeAndAccept("a\u00A0b")
+        assertPassword(MainPasswordTitle.ENTER, null, MainPasswordError.UNSUPPORTED)
+        assertEquals(0, password().length)
+        typeAndAccept("a b")
+        assertPassword(MainPasswordTitle.AGAIN, null, null)
+        typeAndAccept("a b")
+        assertAnswers("a b")
+        assertEquals(listOf("a\u00A0b", "a b"), checked)
+    }
+
+    @Test
     fun cancellingTheFirstOutputPromptCancelsTheOutput() {
-        ask { askOutputPassword() }
+        ask { askOutputPassword(accepts) }
         typeAndAccept("")
         dialogs.close(MainDialog.PASSWORD)
         settle()
@@ -458,7 +479,7 @@ class MainScreenDialogsTest {
 
     @Test
     fun cancellingTheSecondOutputPromptCancelsTheOutput() {
-        ask { askOutputPassword() }
+        ask { askOutputPassword(accepts) }
         typeAndAccept("abc")
         dialogs.close(MainDialog.PASSWORD)
         settle()
@@ -468,7 +489,7 @@ class MainScreenDialogsTest {
 
     @Test
     fun theHintChangesBackOnlyWhenTheFirstCharacterIsTyped() {
-        ask { askOutputPassword() }
+        ask { askOutputPassword(accepts) }
         typeAndAccept("")
         dialogs.passwordChanged()
         assertEquals(MainPasswordError.EMPTY, password().error)
@@ -481,7 +502,7 @@ class MainScreenDialogsTest {
 
     @Test
     fun theEyeTogglesVisibilityAndEveryPromptStartsHidden() {
-        ask { askOutputPassword() }
+        ask { askOutputPassword(accepts) }
         dialogs.togglePasswordVisible()
         assertTrue(password().visible)
         dialogs.togglePasswordVisible()
@@ -545,7 +566,7 @@ class MainScreenDialogsTest {
 
     @Test
     fun theOutputPromptsKeepTheAutofillSessionUntilTheyMatch() {
-        ask { askOutputPassword() }
+        ask { askOutputPassword(accepts) }
         watchAutofill("first")
         typeAndAccept("abc")
         watchAutofill("again")
@@ -562,7 +583,7 @@ class MainScreenDialogsTest {
 
     @Test
     fun cancellingTheSecondOutputPromptEndsTheAutofillSessionOnce() {
-        ask { askOutputPassword() }
+        ask { askOutputPassword(accepts) }
         watchAutofill("first")
         typeAndAccept("abc")
         watchAutofill("again")
@@ -635,7 +656,7 @@ class MainScreenDialogsTest {
     @Test
     fun theOutputPasswordAnswersNothingAtOnceWhileAControlIsHeld() {
         held = true
-        ask { askOutputPassword() }
+        ask { askOutputPassword(accepts) }
         assertAnswers(null)
         held = false
         elapse(2_000)

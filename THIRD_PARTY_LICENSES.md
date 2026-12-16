@@ -13,13 +13,13 @@ For the full license texts, please refer to the linked pages.
 These libraries are part of AndroidX / Material and are covered by
 the **Apache License 2.0**:
 
-- `androidx.core:core-ktx:1.19.1`
+- `androidx.core:core-ktx:1.20.0`
 - `androidx.appcompat:appcompat:1.8.0`
 - `com.google.android.material:material:1.14.0`
 - `androidx.activity:activity:1.13.0`
 - `androidx.constraintlayout:constraintlayout:2.2.2`
 - `androidx.recyclerview:recyclerview:1.4.0`
-- `androidx.fragment:fragment:1.9.1`
+- `androidx.fragment:fragment:1.9.2`
 - `androidx.window:window:1.5.1`
 - `androidx.lifecycle:lifecycle-runtime:2.11.1`
 - `androidx.autofill:autofill:1.3.0`

@@ -342,7 +342,7 @@ class MainScreenHoldTest {
         state.dialogs.openPosition(list.selectedSlots(), fromMainWindow = true)
         state.dialogs.open(MainScreenDialog.ExitApp)
         state.dialogs.open(MainScreenDialog.About)
-        scope.launch { calls += "answer ${state.dialogs.askOutputPassword()}" }
+        scope.launch { calls += "answer ${state.dialogs.askOutputPassword(accepts = { true })}" }
         elapse(2_000)
         assertFalse(list.dragEnded())
         operations.dropped(changed = false)
@@ -462,7 +462,7 @@ class MainScreenHoldTest {
         assertFalse(operations.mayLift())
         state.dialogs.close(MainDialog.TIMESTAMP)
         assertTrue(operations.mayLift())
-        scope.launch { state.dialogs.askOutputPassword() }
+        scope.launch { state.dialogs.askOutputPassword(accepts = { true }) }
         settle()
         assertFalse(operations.mayLift())
         state.dialogs.close(MainDialog.PASSWORD)

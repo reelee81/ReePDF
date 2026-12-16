@@ -45,12 +45,14 @@ object PdfMuPdfRepair {
         } catch (_: RuntimeException) {
             return false
         }
+        var pdf: PDFDocument? = null
         return try {
-            document.needsPassword() &&
-                (password == null || !document.authenticatePassword(String(password, Charsets.UTF_8)))
+            pdf = document.asPDF()
+            pdf != null && pdf.needsPassword() && !pdf.authenticatePasswordBytes(password)
         } catch (_: RuntimeException) {
             false
         } finally {
+            pdf?.destroy()
             document.destroy()
             Context.emptyStore()
         }
@@ -178,10 +180,8 @@ object PdfMuPdfRepair {
         val document = Document.openDocument(input.absolutePath)
         var pdf: PDFDocument? = null
         try {
-            if (document.needsPassword() &&
-                (password == null || !document.authenticatePassword(String(password, Charsets.UTF_8)))
-            ) return null
             pdf = document.asPDF() ?: return null
+            if (pdf.needsPassword() && !pdf.authenticatePasswordBytes(password)) return null
             return block(pdf)
         } finally {
             pdf?.destroy()

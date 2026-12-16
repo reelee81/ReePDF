@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -114,6 +115,7 @@ import hu.reelee81.reepdf.viewer.resources.password_again
 import hu.reelee81.reepdf.viewer.resources.password_do_not_match
 import hu.reelee81.reepdf.viewer.resources.password_empty
 import hu.reelee81.reepdf.viewer.resources.password_hint
+import hu.reelee81.reepdf.viewer.resources.password_unsupported
 import hu.reelee81.reepdf.viewer.resources.position_bottom_center
 import hu.reelee81.reepdf.viewer.resources.position_bottom_left
 import hu.reelee81.reepdf.viewer.resources.position_bottom_right
@@ -637,6 +639,7 @@ private fun Password(dialog: MainScreenDialog.Password, dialogs: MainScreenDialo
         when (dialog.error) {
             MainPasswordError.WRONG -> Res.string.wrong_password
             MainPasswordError.EMPTY -> Res.string.password_empty
+            MainPasswordError.UNSUPPORTED -> Res.string.password_unsupported
             MainPasswordError.MISMATCH -> Res.string.password_do_not_match
             null -> Res.string.password_hint
         }
@@ -715,7 +718,8 @@ private fun PasswordField(dialog: MainScreenDialog.Password, dialogs: MainScreen
                     Offset(0f, bottom - thickness),
                     Size(size.width, thickness)
                 )
-            }
+            },
+        verticalAlignment = Alignment.Bottom
     ) {
         CompositionLocalProvider(LocalTextSelectionColors provides selection) {
             BasicSecureTextField(
@@ -748,9 +752,9 @@ private fun PasswordField(dialog: MainScreenDialog.Password, dialogs: MainScreen
                 onKeyboardAction = { dialogs.acceptPassword() },
                 cursorBrush = SolidColor(style.viewerColors.textCursor),
                 decorator = { field ->
-                    Box(Modifier.padding(FIELD_INSETS).fillMaxWidth().height(FIELD_HEIGHT), contentAlignment = Alignment.BottomCenter) {
+                    Box(Modifier.padding(FIELD_INSETS).fillMaxWidth().heightIn(min = FIELD_HEIGHT), contentAlignment = Alignment.BottomCenter) {
                         if (dialog.input.text.isEmpty()) {
-                            BasicText(hint, Modifier.fillMaxWidth(), style = text.copy(color = hintColor), maxLines = 1)
+                            BasicText(hint, Modifier.fillMaxWidth(), style = text.copy(color = hintColor))
                         }
                         Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { field() }
                     }

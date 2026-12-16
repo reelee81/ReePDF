@@ -167,6 +167,7 @@
     <string name="wrong_password">Wrong password</string>
     <string name="password_empty">Password cannot be empty</string>
     <string name="password_do_not_match">Passwords don't match</string>
+    <string name="password_unsupported">Unsupported character</string>
     <string name="choose_text">Choose a signature</string>
     <string name="dpi_144">144 dpi (1190 x 1683)</string>
     <string name="dpi_300">300 dpi (2480 x 3507)</string>

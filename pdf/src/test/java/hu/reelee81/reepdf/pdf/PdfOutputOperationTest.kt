@@ -138,6 +138,19 @@ class PdfOutputOperationTest {
     }
 
     @Test
+    fun aPasswordOver127BytesIsCutThereEvenInsideALetter() {
+        writeLayout(1)
+        val long = "é".repeat(100).toByteArray(Charsets.UTF_8)
+
+        val result = runBlocking { operation(password = long, packed = true).execute {} }
+
+        for (accepted in listOf(long, long.copyOf(127))) {
+            assertEquals(pageContents(nup(), null), pageContents(result.file, accepted))
+        }
+        assertTrue(runCatching { pageContents(result.file, long.copyOf(126)) }.exceptionOrNull() is BadPasswordException)
+    }
+
+    @Test
     fun theBatchesDoNotChangeThePackedPages() {
         writeLayout(5)
         val expected = pageContents(nup(), null)

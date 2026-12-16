@@ -38,7 +38,7 @@ class MainWork internal constructor(val kind: MainWorkKind, private val works: M
 
     suspend fun askInputPassword(fileName: String, wrong: Boolean): String? = works.askInputPassword(this, fileName, wrong)
 
-    suspend fun askOutputPassword(): String? = works.askOutputPassword(this)
+    suspend fun askOutputPassword(accepts: (String) -> Boolean): String? = works.askOutputPassword(this, accepts)
 }
 
 class MainScreenWorks internal constructor(
@@ -124,7 +124,8 @@ class MainScreenWorks internal constructor(
     internal suspend fun askInputPassword(work: MainWork, fileName: String, wrong: Boolean): String? =
         screen.dialogs.askInputPassword(fileName, wrong) { dialog -> openOwn(work, dialog) }
 
-    internal suspend fun askOutputPassword(work: MainWork): String? = screen.dialogs.askOutputPassword { dialog -> openOwn(work, dialog) }
+    internal suspend fun askOutputPassword(work: MainWork, accepts: (String) -> Boolean): String? =
+        screen.dialogs.askOutputPassword(accepts) { dialog -> openOwn(work, dialog) }
 
     private fun openOwn(work: MainWork, dialog: MainScreenDialog) {
         proceed(work) { screen.dialogs.open(dialog) }

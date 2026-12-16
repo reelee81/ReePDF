@@ -237,6 +237,7 @@ class ViewerStringsTest {
             "wrong_password",
             "password_empty",
             "password_do_not_match",
+            "password_unsupported",
             "signature_position",
             "position_on_page",
             "choose_text",

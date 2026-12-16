@@ -59,7 +59,7 @@ class PdfImportOperation(
         ): PdfMuPdfRepair.Repaired?
     }
 
-    class Probe(val canOpen: Boolean, val noPages: Boolean, val failure: Exception?, val pages: Int = 0)
+    class Probe(val canOpen: Boolean, val noPages: Boolean, val failure: Exception?, val pages: Int = 0, val password: ByteArray? = null)
 
     private class Loss {
         var skippedPages = 0
@@ -276,20 +276,40 @@ class PdfImportOperation(
     companion object {
         fun probe(
             file: File,
-            password: ByteArray?,
+            typed: String?,
+            ensureActive: () -> Unit,
             rejectsPassword: (File, ByteArray?) -> Boolean = PdfMuPdfRepair::rejectsPassword
+        ): Probe {
+            val candidates = typed?.let(PdfPasswords::inputCandidates) ?: listOf(null)
+            return candidates.asSequence().map { attempt(file, it, ensureActive, rejectsPassword) }.firstOrNull { it.canOpen }
+                ?: Probe(canOpen = false, noPages = false, failure = null)
+        }
+
+        private fun attempt(
+            file: File,
+            password: ByteArray?,
+            ensureActive: () -> Unit,
+            rejectsPassword: (File, ByteArray?) -> Boolean
         ): Probe = try {
+            ensureActive()
             val (encrypted, pageCount) = PdfIo.document(file.absolutePath, password).use {
                 it.reader.isEncrypted to it.numberOfPages
             }
-            Probe(canOpen = !encrypted || !rejectsPassword(file, password), noPages = pageCount == 0, failure = null, pages = pageCount)
+            if (encrypted) ensureActive()
+            Probe(
+                canOpen = !encrypted || !rejectsPassword(file, password),
+                noPages = pageCount == 0,
+                failure = null,
+                pages = pageCount,
+                password = password
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (isBadPassword(e)) {
                 Probe(canOpen = false, noPages = false, failure = null)
             } else {
-                Probe(canOpen = true, noPages = false, failure = e)
+                Probe(canOpen = true, noPages = false, failure = e, password = password)
             }
         }
 

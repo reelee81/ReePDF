@@ -3,8 +3,11 @@ package hu.reelee81.reepdf.pdf
 import com.itextpdf.kernel.geom.PageSize
 import com.itextpdf.kernel.pdf.EncryptionConstants
 import com.itextpdf.kernel.pdf.PdfDocument
+import com.itextpdf.kernel.pdf.PdfName
 import com.itextpdf.kernel.pdf.PdfReader
+import com.itextpdf.kernel.pdf.PdfVersion
 import com.itextpdf.kernel.pdf.PdfWriter
+import com.itextpdf.kernel.pdf.ReaderProperties
 import com.itextpdf.kernel.pdf.WriterProperties
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import java.io.File
@@ -37,6 +40,28 @@ internal object TestPdfs {
             EncryptionConstants.ALLOW_PRINTING,
             EncryptionConstants.STANDARD_ENCRYPTION_128
         )
+        return onePage(file, properties)
+    }
+
+    fun encrypted(file: File, password: ByteArray, revision: Int): File {
+        val algorithm = when (revision) {
+            2 -> EncryptionConstants.STANDARD_ENCRYPTION_40
+            3 -> EncryptionConstants.STANDARD_ENCRYPTION_128
+            4 -> EncryptionConstants.ENCRYPTION_AES_128
+            else -> EncryptionConstants.ENCRYPTION_AES_256
+        }
+        val properties = WriterProperties()
+            .setStandardEncryption(password, "owner".toByteArray(), EncryptionConstants.ALLOW_PRINTING, algorithm, null)
+            .setPdfVersion(if (revision == 6) PdfVersion.PDF_2_0 else PdfVersion.PDF_1_7)
+        onePage(file, properties)
+        val written = PdfDocument(PdfReader(file.absolutePath, ReaderProperties().setPassword(password))).use {
+            it.trailer.getAsDictionary(PdfName.Encrypt).getAsNumber(PdfName.R).intValue()
+        }
+        assertEquals("revision of ${file.name}", revision, written)
+        return file
+    }
+
+    private fun onePage(file: File, properties: WriterProperties): File {
         PdfDocument(PdfWriter(file.absolutePath, properties)).use { pdf ->
             val page = pdf.addNewPage(PageSize(300f, 300f))
             PdfCanvas(page).rectangle(10.0, 10.0, 100.0, 100.0).fill().release()

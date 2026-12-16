@@ -12,6 +12,8 @@ import hu.reelee81.reepdf.core.PdfCropRect
 import hu.reelee81.reepdf.core.WorkFileBackup
 import java.io.File
 import java.io.IOException
+import java.nio.charset.Charset
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -303,12 +305,12 @@ class PdfImportOperationTest {
         val broken = File(dir, "broken.pdf").apply { writeText("not a pdf") }
         val accepts = { _: File, _: ByteArray? -> false }
 
-        val plainProbe = PdfImportOperation.probe(plain, null, accepts)
-        val lockedProbe = PdfImportOperation.probe(locked, null, accepts)
-        val wrongProbe = PdfImportOperation.probe(locked, "wrong".toByteArray(), accepts)
-        val unlockedProbe = PdfImportOperation.probe(locked, "secret".toByteArray(), accepts)
-        val rejectedProbe = PdfImportOperation.probe(locked, "secret".toByteArray()) { _, _ -> true }
-        val brokenProbe = PdfImportOperation.probe(broken, null, accepts)
+        val plainProbe = PdfImportOperation.probe(plain, null, {}, accepts)
+        val lockedProbe = PdfImportOperation.probe(locked, null, {}, accepts)
+        val wrongProbe = PdfImportOperation.probe(locked, "wrong", {}, accepts)
+        val unlockedProbe = PdfImportOperation.probe(locked, "secret", {}, accepts)
+        val rejectedProbe = PdfImportOperation.probe(locked, "secret", {}) { _, _ -> true }
+        val brokenProbe = PdfImportOperation.probe(broken, null, {}, accepts)
 
         assertTrue(plainProbe.canOpen)
         assertNull(plainProbe.failure)
@@ -318,9 +320,118 @@ class PdfImportOperationTest {
         assertFalse(lockedProbe.canOpen)
         assertFalse(wrongProbe.canOpen)
         assertTrue(unlockedProbe.canOpen)
+        assertArrayEquals("secret".toByteArray(), unlockedProbe.password)
+        assertNull(lockedProbe.password)
         assertFalse(rejectedProbe.canOpen)
         assertTrue(brokenProbe.canOpen)
         assertNotNull(brokenProbe.failure)
+    }
+
+    @Test
+    fun anAccentedPasswordOpensTheFilesEncryptedWithItsUtf8AndItsPdfDocEncodingBytes() {
+        val typed = "Café"
+        val utf8 = typed.toByteArray(Charsets.UTF_8)
+        val pdfDocEncoded = typed.toByteArray(Charsets.ISO_8859_1)
+        val asked = mutableListOf<Pair<String, List<Byte>?>>()
+        val accepts = { file: File, password: ByteArray? ->
+            asked += file.name to password?.toList()
+            false
+        }
+
+        for (revision in 2..6) {
+            val asUtf8 = TestPdfs.encrypted(File(dir, "unicode_$revision.pdf"), utf8, revision)
+            val asPdfDoc = TestPdfs.encrypted(File(dir, "legacy_$revision.pdf"), pdfDocEncoded, revision)
+
+            val probes = listOf(asUtf8, asPdfDoc).map { PdfImportOperation.probe(it, typed, {}, accepts) }
+
+            assertEquals("R$revision", listOf(true, true), probes.map { it.canOpen })
+            assertEquals("R$revision", listOf(utf8.toList(), pdfDocEncoded.toList()), probes.map { it.password?.toList() })
+        }
+        val expected = (2..6).flatMap { listOf("unicode_$it.pdf" to utf8.toList(), "legacy_$it.pdf" to pdfDocEncoded.toList()) }
+        assertEquals(expected, asked)
+    }
+
+    @Test
+    fun aPasswordWithANoBreakSpaceOpensAFileEncryptedWithItsPreparedForm() {
+        val typed = "Café${Typography.nbsp}1"
+        val prepared = "Café 1".toByteArray(Charsets.UTF_8)
+        val accepts = { _: File, _: ByteArray? -> false }
+
+        for (revision in 5..6) {
+            val file = TestPdfs.encrypted(File(dir, "prepared_$revision.pdf"), prepared, revision)
+
+            val probe = PdfImportOperation.probe(file, typed, {}, accepts)
+
+            assertTrue("R$revision", probe.canOpen)
+            assertArrayEquals("R$revision", prepared, probe.password)
+        }
+    }
+
+    @Test
+    fun aCandidateWinsOnlyWhenMuPdfAcceptsItToo() {
+        val typed = "Café"
+        val utf8 = typed.toByteArray(Charsets.UTF_8)
+        val file = TestPdfs.encrypted(File(dir, "unicode.pdf"), utf8, 4)
+        val asked = mutableListOf<List<Byte>?>()
+
+        val probe = PdfImportOperation.probe(file, typed, {}) { _, password ->
+            asked += password?.toList()
+            true
+        }
+
+        assertFalse(probe.canOpen)
+        assertNull(probe.password)
+        assertEquals(listOf(utf8.toList()), asked)
+    }
+
+    @Test
+    fun aFileThatFailsAfterTheRightPasswordGoesToTheRepairWithThatPassword() {
+        val typed = "Café"
+        val pdfDocEncoded = typed.toByteArray(Charsets.ISO_8859_1)
+        val file = TestPdfs.encrypted(File(dir, "legacy.pdf"), pdfDocEncoded, 3)
+        val text = String(file.readBytes(), Charsets.ISO_8859_1)
+        val root = Regex("/Root [0-9] 0 R").findAll(text).single()
+        file.writeBytes(text.replaceRange(root.range, "/Root 9 0 R").toByteArray(Charsets.ISO_8859_1))
+        val accepts = { _: File, _: ByteArray? -> false }
+
+        val wrong = PdfImportOperation.probe(file, "wrong", {}, accepts)
+        val probe = PdfImportOperation.probe(file, typed, {}, accepts)
+
+        assertFalse(wrong.canOpen)
+        assertTrue(probe.canOpen)
+        assertNotNull(probe.failure)
+        assertArrayEquals(pdfDocEncoded, probe.password)
+    }
+
+    @Test
+    fun aCancelledProbeTriesNoFurtherCandidate() {
+        assertProbeStopsAtTheSecondCheck(Charsets.ISO_8859_1)
+    }
+
+    @Test
+    fun aCancelledProbeDoesNotOpenTheFileWithMuPdf() {
+        assertProbeStopsAtTheSecondCheck(Charsets.UTF_8)
+    }
+
+    private fun assertProbeStopsAtTheSecondCheck(charset: Charset) {
+        val typed = "Café"
+        val file = TestPdfs.encrypted(File(dir, "${charset.name()}.pdf"), typed.toByteArray(charset), 4)
+        var checks = 0
+        val asked = mutableListOf<List<Byte>?>()
+
+        val thrown = runCatching {
+            PdfImportOperation.probe(file, typed, {
+                checks++
+                if (checks > 1) throw CancellationException("cancelled")
+            }) { _, password ->
+                asked += password?.toList()
+                false
+            }
+        }.exceptionOrNull()
+
+        assertTrue(charset.name(), thrown is CancellationException)
+        assertEquals(charset.name(), 2, checks)
+        assertEquals(charset.name(), emptyList<List<Byte>?>(), asked)
     }
 
     @Test

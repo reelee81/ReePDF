@@ -104,6 +104,7 @@ import hu.reelee81.reepdf.pdf.PdfIo
 import hu.reelee81.reepdf.pdf.PdfLayoutChangeOperation
 import hu.reelee81.reepdf.pdf.PdfOutputOperation
 import hu.reelee81.reepdf.pdf.PdfPageSizes
+import hu.reelee81.reepdf.pdf.PdfPasswords
 import hu.reelee81.reepdf.pdf.PdfProgress
 import hu.reelee81.reepdf.pdf.PdfSignOperation
 import hu.reelee81.reepdf.pdf.PdfSourceParts
@@ -1359,6 +1360,7 @@ class MainActivity : AppCompatActivity() {
         try {
             withContext(Dispatchers.IO) {
                 for (uri in uris) {
+                    ensureActive()
                     prepareImport(uri, detectImages, work)?.let { sources += it }
                 }
             }
@@ -1414,14 +1416,16 @@ class MainActivity : AppCompatActivity() {
 
             if (isImage) return PdfImportOperation.Source(tempSrc, null, null, isImage = true, name = fileName)
 
-            var passwordBytes: ByteArray? = null
+            var typed: String? = null
             var attempt = 0
             var openFailure: Exception? = null
             var pages: Int
+            var password: ByteArray?
 
             while (true) {
-                val probe = PdfImportOperation.probe(tempSrc, passwordBytes)
+                val probe = PdfImportOperation.probe(tempSrc, typed, context::ensureActive)
                 pages = probe.pages
+                password = probe.password
                 if (probe.noPages) openFailure = IOException(getString(R.string.no_source_pages))
                 probe.failure?.let { openFailure = it }
 
@@ -1436,11 +1440,11 @@ class MainActivity : AppCompatActivity() {
                     return null
                 }
 
-                passwordBytes = entered.toByteArray(Charsets.UTF_8)
+                typed = entered
                 attempt++
             }
 
-            return PdfImportOperation.Source(tempSrc, passwordBytes, openFailure, name = fileName, pages = pages)
+            return PdfImportOperation.Source(tempSrc, password, openFailure, name = fileName, pages = pages)
         } catch (e: CancellationException) {
             discardIncomingFile(tempSrc)
             throw e
@@ -2070,7 +2074,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         screen.works.start(MainWorkKind.MOMENTARY) { work ->
-            val password = work.askOutputPassword()?.toByteArray(Charsets.UTF_8) ?: return@start
+            val password = work.askOutputPassword(PdfPasswords::outputAccepted)?.let(PdfPasswords::outputBytes) ?: return@start
             work.awaitStart(MainStarter.USER)
             work.proceed { startOutput(kind, password) }
         }

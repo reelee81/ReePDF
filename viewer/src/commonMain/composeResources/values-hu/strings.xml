@@ -166,6 +166,7 @@
     <string name="wrong_password">Hibás jelszó</string>
     <string name="password_empty">A jelszó nem lehet üres</string>
     <string name="password_do_not_match">A jelszavak nem egyeznek</string>
+    <string name="password_unsupported">Nem használható jel</string>
     <string name="choose_text">Válassz aláírást</string>
     <string name="dpi_144">144 dpi (1190 x 1683)</string>
     <string name="dpi_300">300 dpi (2480 x 3507)</string>

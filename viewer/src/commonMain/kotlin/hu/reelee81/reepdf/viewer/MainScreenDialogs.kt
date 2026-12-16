@@ -32,6 +32,7 @@ enum class MainPasswordTitle {
 enum class MainPasswordError {
     WRONG,
     EMPTY,
+    UNSUPPORTED,
     MISMATCH
 }
 
@@ -279,12 +280,16 @@ class MainScreenDialogs internal constructor(
     internal suspend fun askInputPassword(fileName: String, wrong: Boolean, opener: (MainScreenDialog) -> Unit = ::open): String? =
         ask(MainScreenDialog.Password(MainPasswordTitle.ENTER, fileName, if (wrong) MainPasswordError.WRONG else null), opener)
 
-    internal suspend fun askOutputPassword(opener: (MainScreenDialog) -> Unit = ::open): String? {
+    internal suspend fun askOutputPassword(accepts: (String) -> Boolean, opener: (MainScreenDialog) -> Unit = ::open): String? {
         var error: MainPasswordError? = null
         while (true) {
             val first = ask(MainScreenDialog.Password(MainPasswordTitle.ENTER, null, error), opener) ?: return null
             if (first.isEmpty()) {
                 error = MainPasswordError.EMPTY
+                continue
+            }
+            if (!accepts(first)) {
+                error = MainPasswordError.UNSUPPORTED
                 continue
             }
             val second = ask(MainScreenDialog.Password(MainPasswordTitle.AGAIN, null, null), opener) ?: return null

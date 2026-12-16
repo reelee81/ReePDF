@@ -286,7 +286,7 @@ class MainScreenWorksTest {
     @Test
     fun anOutputPasswordAskedInAWorkStartsTheOutputAsItsContinuation() {
         works.start(MainWorkKind.MOMENTARY) { asking ->
-            val password = asking.askOutputPassword() ?: return@start
+            val password = asking.askOutputPassword { true } ?: return@start
             asking.awaitStart(MainStarter.USER)
             asking.proceed { operations.start(PdfOperationKind.SAVE_EXPORT, MainStarter.USER, work::launch) }
             calls += "password $password"

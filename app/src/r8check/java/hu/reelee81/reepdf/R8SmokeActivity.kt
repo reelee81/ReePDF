@@ -56,9 +56,11 @@ import hu.reelee81.reepdf.pdf.PdfMark
 import hu.reelee81.reepdf.pdf.PdfMarkKind
 import hu.reelee81.reepdf.pdf.PdfMarkPath
 import hu.reelee81.reepdf.pdf.PdfMarkSave
+import hu.reelee81.reepdf.pdf.PdfMuPdfRepair
 import hu.reelee81.reepdf.pdf.PdfOutputOperation
 import hu.reelee81.reepdf.pdf.PdfPageMark
 import hu.reelee81.reepdf.pdf.PdfPageView
+import hu.reelee81.reepdf.pdf.PdfPasswords
 import hu.reelee81.reepdf.pdf.PdfRasterTarget
 import hu.reelee81.reepdf.pdf.PdfRenderAbort
 import hu.reelee81.reepdf.pdf.PdfRenderResult
@@ -121,7 +123,8 @@ class R8SmokeActivity : Activity() {
     private var position = IntArray(0)
 
     private val progress = PdfLayoutChangeOperation.Progress(SystemClock::uptimeMillis, 500L, 1_000L)
-    private val password = "r8smoke".toByteArray(Charsets.UTF_8)
+    private val typedPassword = "r8smoke"
+    private val password = PdfPasswords.outputBytes(typedPassword)
     private val fonts by lazy { AndroidTextFonts(resources) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -238,7 +241,37 @@ class R8SmokeActivity : Activity() {
             check(format(file, password) == "PDF-2.0 R6") { "format ${format(file, password)}" }
             val encrypted = File(dir, "encrypted_input.pdf")
             file.copyTo(encrypted, overwrite = true)
-            import(encrypted, password)
+            import(encrypted, typedPassword)
+        }
+        step("output with a non-ASCII password, imported again") {
+            check(PdfPasswords.outputAccepted(EMOJI_PASSWORD)) { "password refused" }
+            val bytes = PdfPasswords.outputBytes(EMOJI_PASSWORD)
+            val file = output(bytes)
+            check(pages(file, bytes) == nupPages()) { "page count differs" }
+            check(format(file, bytes) == "PDF-2.0 R6") { "format ${format(file, bytes)}" }
+            val encrypted = File(dir, "encrypted_non_ascii_input.pdf")
+            file.copyTo(encrypted, overwrite = true)
+            check(PdfImportOperation.probe(encrypted, EMOJI_PASSWORD, {}).canOpen) { "not opened" }
+            import(encrypted, EMOJI_PASSWORD)
+        }
+        step("import: R2, R3, R4 with a non-ASCII password") {
+            for ((revision, encryption) in OLD_ENCRYPTIONS) {
+                for (secret in listOf(LATIN_PASSWORD.toByteArray(Charsets.ISO_8859_1), LATIN_PASSWORD.toByteArray(Charsets.UTF_8))) {
+                    val file = encryptedPdf(encryption, secret)
+                    check(PdfImportOperation.probe(file, LATIN_PASSWORD, {}).canOpen) { "R$revision ${secret.size} bytes: not opened" }
+                    import(file, LATIN_PASSWORD)
+                }
+            }
+        }
+        step("MuPDF repair: R4 with a non-ASCII password") {
+            val secret = LATIN_PASSWORD.toByteArray(Charsets.ISO_8859_1)
+            val file = encryptedPdf(EncryptionConstants.ENCRYPTION_AES_128, secret)
+            var count = 0
+            val repaired = PdfMuPdfRepair.withRepairedParts(file, secret, dir, BATCH, {}) { parts -> count = parts.sumOf { pages(it, null) } }
+            check(repaired != null && repaired.skippedPages == 0) { "not repaired" }
+            check(count == 1) { "pages $count" }
+            val wrong = PdfMuPdfRepair.withRepairedParts(file, LATIN_PASSWORD.toByteArray(Charsets.UTF_8), dir, BATCH, {}) {}
+            check(wrong == null) { "repaired with the wrong bytes" }
         }
         step("MuPDF: exact password bytes (R2, R3, R4, R6)") { passwordBytes() }
         step("viewer: aborted render, render, close while rendering") { viewerCore() }
@@ -429,10 +462,10 @@ class R8SmokeActivity : Activity() {
     private fun nupPages(): Int = pages(nup, null)
 
     private fun pages(file: File, password: ByteArray?): Int =
-        PdfDocument(PdfIo.reader(file.absolutePath, password)).use { it.numberOfPages }
+        PdfIo.document(file.absolutePath, password).use { it.numberOfPages }
 
     private fun format(file: File, password: ByteArray?): String =
-        PdfDocument(PdfIo.reader(file.absolutePath, password)).use { pdf ->
+        PdfIo.document(file.absolutePath, password).use { pdf ->
             val revision = pdf.trailer.getAsDictionary(PdfName.Encrypt)?.getAsNumber(PdfName.R)?.intValue()
             val mac = if (pdf.trailer.get(PdfName.AuthCode) != null) " MAC" else ""
             "${pdf.pdfVersion} R${revision ?: "-"}$mac"
@@ -516,19 +549,19 @@ class R8SmokeActivity : Activity() {
         check(nupPages() > 0) { "empty layout" }
     }
 
-    private fun import(file: File, password: ByteArray? = null, isImage: Boolean = false) {
+    private fun import(file: File, typed: String? = null, isImage: Boolean = false) {
         val before = if (PdfSourceParts.exists(sourceDir)) PdfSourceParts.open(sourceDir).total else 0
         val copy = File(dir, "in_${System.nanoTime()}_${file.name}")
         file.copyTo(copy)
         val source = if (isImage) {
             PdfImportOperation.Source(copy, null, null, isImage = true)
         } else {
-            val probe = PdfImportOperation.probe(copy, password)
+            val probe = PdfImportOperation.probe(copy, typed, {})
             if (!probe.canOpen) {
                 copy.delete()
                 throw Skip("password protected")
             }
-            PdfImportOperation.Source(copy, password, probe.failure)
+            PdfImportOperation.Source(copy, probe.password, probe.failure)
         }
         val operation = PdfImportOperation(
             files = files(),
@@ -558,7 +591,7 @@ class R8SmokeActivity : Activity() {
 
         val copy = File(dir, "in_${System.nanoTime()}_${big.name}")
         big.copyTo(copy)
-        val probe = PdfImportOperation.probe(copy, null)
+        val probe = PdfImportOperation.probe(copy, null, {})
         val operation = PdfImportOperation(
             files = files(),
             input = PdfImportOperation.Input(
