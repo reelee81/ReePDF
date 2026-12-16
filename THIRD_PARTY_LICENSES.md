@@ -86,14 +86,14 @@ References:
 
 ## MuPDF (AGPL-3.0)
 
-The app uses **MuPDF 1.28.6** (Java bindings with native libraries) for the
+The app uses **MuPDF 1.28.7** (Java bindings with native libraries) for the
 built-in PDF viewer and editor, the page thumbnails, the signature placement
 and crop screens, the rendering of signed pages, the measurement of the
 visible content bounds of PDF pages and the repair of damaged PDFs:
 
-- `hu.reelee81.reepdf:mupdf-fitz:1.28.6-reepdf3` — a modified build of MuPDF
-  1.28.6 made for ReePDF: the unmodified upstream source plus twenty-two patches
-  (modified on 2026-11-08, 2026-11-10, 2026-11-11, 2026-11-12, 2026-11-15 and 2026-11-20): the missing
+- `hu.reelee81.reepdf:mupdf-fitz:1.28.7-reepdf` — a modified build of MuPDF
+  1.28.7 made for ReePDF: the unmodified upstream source plus twenty-five patches
+  (modified on 2026-11-08, 2026-11-10, 2026-11-11, 2026-11-12, 2026-11-15, 2026-11-20 and 2026-12-16): the missing
   JNI binding for `PDFDocument.setPageTreeCache`, a new
   `Context.releaseFreeMemory()`, decoding JPEG 2000 images at a reduced
   resolution when they are drawn scaled down, a new `PDFDocument.clearXref()`,
@@ -109,8 +109,12 @@ visible content bounds of PDF pages and the repair of damaged PDFs:
   just to find their end, drawing the repeats of a very large pattern
   cell directly instead of through one huge tile, reading a number that is
   longer than the lexer buffer as one number, keeping the page maps when
-  only the dictionary of a stream changes, and extracting vertical text as
-  whole columns with boxes on the glyphs. The patches, the build script and the exact
+  only the dictionary of a stream changes, extracting vertical text as
+  whole columns with boxes on the glyphs, a new
+  `PDFDocument.authenticatePasswordBytes()` that checks a password given as
+  its exact bytes, saving a 1-bit image whose color space cannot be loaded
+  instead of failing the save, and copying a page that refers to an object
+  the file does not have instead of dropping it. The patches, the build script and the exact
   upstream commits are in the [`mupdf`](mupdf) folder of this repository; the
   built AAR is published as an asset of the GitHub release `mupdf`.
 

@@ -34,6 +34,9 @@ upstream_fixes=(
     "0020 source/pdf/pdf-object.c never part of the page tree"
     "0021 source/pdf/pdf-op-run.c adv = -adv;"
     "0022 source/fitz/stext-device.c VERTICAL_ORIGIN"
+    "0023 source/pdf/pdf-crypt.c pdf_authenticate_password_bytes"
+    "0024 source/pdf/pdf-write.c colorspace cannot be loaded is no bitmap"
+    "0025 source/pdf/pdf-graft.c null object, as pdf_resolve_indirect() resolves it"
 )
 
 current=$(sed -n 's/^version=//p' "$here/build.sh")

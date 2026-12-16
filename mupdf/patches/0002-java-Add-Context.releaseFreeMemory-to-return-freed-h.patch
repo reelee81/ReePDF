@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: reelee81 <reelee81@gmail.com>
 Date: Sun, 8 Nov 2026 19:37:46 +0100
-Subject: [PATCH 2/22] java: Add Context.releaseFreeMemory() to return freed
+Subject: [PATCH 2/25] java: Add Context.releaseFreeMemory() to return freed
  heap memory to the OS.
 
 After a large document is closed, the Android allocator keeps most of the
@@ -23,10 +23,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  4 files changed, 22 insertions(+)
 
 diff --git a/platform/java/jni/context.c b/platform/java/jni/context.c
-index ef09dd5..68ea2d9 100644
+index 3497ee9..df917d7 100644
 --- a/platform/java/jni/context.c
 +++ b/platform/java/jni/context.c
-@@ -342,6 +342,18 @@ FUN(Context_shrinkStore)(JNIEnv *env, jclass cls, jint percent)
+@@ -346,6 +346,18 @@ FUN(Context_shrinkStore)(JNIEnv *env, jclass cls, jint percent)
  	return success != 0;
  }
  

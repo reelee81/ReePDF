@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: reelee81 <reelee81@gmail.com>
 Date: Fri, 20 Nov 2026 11:00:00 +0100
-Subject: [PATCH 21/22] pdf: Pass vertical glyph advances with the sign that
+Subject: [PATCH 21/25] pdf: Pass vertical glyph advances with the sign that
  fitz uses.
 
 In vertical writing mode a PDF font gives the advance of a glyph as w1

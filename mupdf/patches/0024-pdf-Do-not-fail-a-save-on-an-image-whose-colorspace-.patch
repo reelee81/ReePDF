@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: reelee81 <reelee81@gmail.com>
+Date: Wed, 16 Dec 2026 12:30:00 +0100
+Subject: [PATCH 24/25] pdf: Do not fail a save on an image whose colorspace
+ cannot be loaded.
+
+Since 1.28.7, is_bitmap_stream() loads the colorspace of a 1-bit image
+to decide whether to compress it with the CCITT encoding, and an error
+in loading it stops the whole save. A file with such an image, for
+example one whose /ColorSpace is an unknown name or a reference to a
+missing object, could be saved by 1.28.6, and it still draws (without
+that image).
+
+Such an image is now no bitmap: the error is reported as a warning and
+the stream is compressed like the other images. Only a system error,
+such as running out of memory, still stops the save.
+
+Modified for ReePDF on 2026-12-16.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ source/pdf/pdf-write.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/source/pdf/pdf-write.c b/source/pdf/pdf-write.c
+index cf8b65c..48cdbae 100644
+--- a/source/pdf/pdf-write.c
++++ b/source/pdf/pdf-write.c
+@@ -739,6 +739,7 @@ static int is_bitmap_stream(fz_context *ctx, pdf_obj *obj, size_t len, int *w, i
+ 		if (!csobj)
+ 			return 0;
+ 		fz_var(cs);
++		fz_var(isbitmap);
+ 		fz_try(ctx)
+ 		{
+ 			cs = pdf_load_colorspace(ctx, csobj);
+@@ -748,7 +749,12 @@ static int is_bitmap_stream(fz_context *ctx, pdf_obj *obj, size_t len, int *w, i
+ 		fz_always(ctx)
+ 			fz_drop_colorspace(ctx, cs);
+ 		fz_catch(ctx)
+-			fz_rethrow(ctx);
++		{
++			/* An image whose colorspace cannot be loaded is no bitmap:
++			 * compress it like other images instead of failing the save. */
++			fz_rethrow_if(ctx, FZ_ERROR_SYSTEM);
++			fz_report_error(ctx);
++		}
+ 		return isbitmap;
+ 	}
+ }

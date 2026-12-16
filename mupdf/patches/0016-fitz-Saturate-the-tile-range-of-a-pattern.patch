@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: reelee81 <reelee81@gmail.com>
 Date: Thu, 12 Nov 2026 13:36:14 +0100
-Subject: [PATCH 16/22] fitz: Saturate the tile range of a pattern.
+Subject: [PATCH 16/25] fitz: Saturate the tile range of a pattern.
 
 fz_draw_end_tile() converted the first and last tile numbers to int with
 a plain cast. For an empty area they can be far outside the int range
@@ -17,10 +17,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 4 insertions(+), 4 deletions(-)
 
 diff --git a/source/fitz/draw-device.c b/source/fitz/draw-device.c
-index 72c45fd..5834612 100644
+index 96b41e0..40fdf9d 100644
 --- a/source/fitz/draw-device.c
 +++ b/source/fitz/draw-device.c
-@@ -2997,10 +2997,10 @@ fz_draw_end_tile(fz_context *ctx, fz_device *devp)
+@@ -3004,10 +3004,10 @@ fz_draw_end_tile(fz_context *ctx, fz_device *devp)
  	extra_y = tile_tmp.y1 - tile_tmp.y0 - ystep;
  	if (extra_y < 0)
  		extra_y = 0;

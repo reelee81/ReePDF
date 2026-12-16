@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: reelee81 <reelee81@gmail.com>
 Date: Tue, 10 Nov 2026 22:44:34 +0100
-Subject: [PATCH 4/22] java: Add PDFDocument.clearXref() to drop cached objects.
+Subject: [PATCH 4/25] java: Add PDFDocument.clearXref() to drop cached objects.
 
 A PDF document keeps every object it has parsed until it is closed. A
 viewer that scrolls through a large document therefore grows by a few
@@ -17,8 +17,9 @@ Modified for ReePDF on 2026-11-10.
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  platform/java/jni/pdfdocument.c                    | 14 ++++++++++++++
+ platform/java/mupdf_native.h                       |  8 ++++++++
  .../src/com/artifex/mupdf/fitz/PDFDocument.java    |  2 ++
- 2 files changed, 16 insertions(+)
+ 3 files changed, 24 insertions(+)
 
 diff --git a/platform/java/jni/pdfdocument.c b/platform/java/jni/pdfdocument.c
 index 7c4728d..a01fbb3 100644
@@ -45,6 +46,25 @@ index 7c4728d..a01fbb3 100644
  JNIEXPORT jobject JNICALL
  FUN(PDFDocument_findPage)(JNIEnv *env, jobject self, jint jat)
  {
+diff --git a/platform/java/mupdf_native.h b/platform/java/mupdf_native.h
+index a5a2382..4b67659 100644
+--- a/platform/java/mupdf_native.h
++++ b/platform/java/mupdf_native.h
+@@ -4274,6 +4274,14 @@ JNIEXPORT void JNICALL Java_com_artifex_mupdf_fitz_PDFDocument_check
+ JNIEXPORT void JNICALL Java_com_artifex_mupdf_fitz_PDFDocument_setPageTreeCache
+   (JNIEnv *, jobject, jboolean);
+ 
++/*
++ * Class:     com_artifex_mupdf_fitz_PDFDocument
++ * Method:    clearXref
++ * Signature: ()V
++ */
++JNIEXPORT void JNICALL Java_com_artifex_mupdf_fitz_PDFDocument_clearXref
++  (JNIEnv *, jobject);
++
+ /*
+  * Class:     com_artifex_mupdf_fitz_PDFDocument
+  * Method:    findPage
 diff --git a/platform/java/src/com/artifex/mupdf/fitz/PDFDocument.java b/platform/java/src/com/artifex/mupdf/fitz/PDFDocument.java
 index 1bd8474..17c05c9 100644
 --- a/platform/java/src/com/artifex/mupdf/fitz/PDFDocument.java

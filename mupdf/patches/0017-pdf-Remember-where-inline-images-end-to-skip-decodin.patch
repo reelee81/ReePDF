@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: reelee81 <reelee81@gmail.com>
 Date: Thu, 12 Nov 2026 18:28:53 +0100
-Subject: [PATCH 17/22] pdf: Remember where inline images end to skip decoding
+Subject: [PATCH 17/25] pdf: Remember where inline images end to skip decoding
  them again.
 
 An inline image has no length, so every run of a content stream decodes
@@ -184,7 +184,7 @@ index 779e31f..97fa676 100644
  	fz_try(ctx)
  	{
 diff --git a/source/pdf/pdf-object.c b/source/pdf/pdf-object.c
-index 452bebf..db58b64 100644
+index 6ee642c..d9c0771 100644
 --- a/source/pdf/pdf-object.c
 +++ b/source/pdf/pdf-object.c
 @@ -1432,6 +1432,8 @@ void pdf_undo(fz_context *ctx, pdf_document *doc)
@@ -525,10 +525,10 @@ index a33a008..bb48475 100644
  	}
  	fz_always(ctx)
 diff --git a/source/pdf/pdf-write.c b/source/pdf/pdf-write.c
-index bf83a42..74142e8 100644
+index 98f82ea..cf8b65c 100644
 --- a/source/pdf/pdf-write.c
 +++ b/source/pdf/pdf-write.c
-@@ -2727,6 +2727,7 @@ do_pdf_save_document(fz_context *ctx, pdf_document *doc, pdf_write_state *opts,
+@@ -2741,6 +2741,7 @@ do_pdf_save_document(fz_context *ctx, pdf_document *doc, pdf_write_state *opts,
  			pdf_ensure_pages_are_pages(ctx, doc);
  			pdf_drop_page_tree_internal(ctx, doc);
  			pdf_empty_store(ctx, doc);
@@ -537,10 +537,10 @@ index bf83a42..74142e8 100644
  
  		do
 diff --git a/source/pdf/pdf-xref.c b/source/pdf/pdf-xref.c
-index 6f01a7e..f2ecd2f 100644
+index 121f0b2..7908f66 100644
 --- a/source/pdf/pdf-xref.c
 +++ b/source/pdf/pdf-xref.c
-@@ -1996,6 +1996,8 @@ pdf_drop_document_imp(fz_context *ctx, fz_document *doc_)
+@@ -2000,6 +2000,8 @@ pdf_drop_document_imp(fz_context *ctx, fz_document *doc_)
  
  	fz_defer_reap_start(ctx);
  
@@ -549,7 +549,7 @@ index 6f01a7e..f2ecd2f 100644
  	/* Type3 glyphs in the glyph cache can contain pdf_obj pointers
  	 * that we are about to destroy. Simplest solution is to bin the
  	 * glyph cache at this point. */
-@@ -2953,6 +2955,8 @@ pdf_update_object(fz_context *ctx, pdf_document *doc, int num, pdf_obj *newobj)
+@@ -2958,6 +2960,8 @@ pdf_update_object(fz_context *ctx, pdf_document *doc, int num, pdf_obj *newobj)
  	if (!doc)
  		return;
  
@@ -558,7 +558,7 @@ index 6f01a7e..f2ecd2f 100644
  	if (doc->local_xref && doc->local_xref_nesting > 0)
  	{
  		pdf_update_local_object(ctx, doc, num, newobj);
-@@ -2988,6 +2992,8 @@ pdf_update_stream(fz_context *ctx, pdf_document *doc, pdf_obj *obj, fz_buffer *n
+@@ -2993,6 +2997,8 @@ pdf_update_stream(fz_context *ctx, pdf_document *doc, pdf_obj *obj, fz_buffer *n
  	int num;
  	pdf_xref_entry *x;
  

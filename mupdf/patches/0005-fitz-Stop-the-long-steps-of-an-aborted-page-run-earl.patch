@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: reelee81 <reelee81@gmail.com>
 Date: Wed, 11 Nov 2026 12:30:14 +0100
-Subject: [PATCH 5/22] fitz: Stop the long steps of an aborted page run early.
+Subject: [PATCH 5/25] fitz: Stop the long steps of an aborted page run early.
 
 A cookie abort was only noticed by the PDF interpreter between two
 operators, so one long operator (decoding or scaling a large image,
@@ -212,10 +212,10 @@ index e87323a..cb056b6 100644
  			inputpos += ss;
  			outputpos += ds;
 diff --git a/source/fitz/colorspace.c b/source/fitz/colorspace.c
-index 8b5bfdf..2981ce9 100644
+index 2f9ae8c..03a9d00 100644
 --- a/source/fitz/colorspace.c
 +++ b/source/fitz/colorspace.c
-@@ -1241,6 +1241,8 @@ template_convert_lab(fz_context *ctx, const fz_pixmap *src, fz_pixmap *dst, fz_c
+@@ -1261,6 +1261,8 @@ template_convert_lab(fz_context *ctx, const fz_pixmap *src, fz_pixmap *dst, fz_c
  	while (h--)
  	{
  		size_t ww = w;
@@ -224,7 +224,7 @@ index 8b5bfdf..2981ce9 100644
  		while (ww--)
  		{
  			if (sa)
-@@ -1354,6 +1356,8 @@ template_brute_force(fz_context *ctx, const fz_pixmap *src, fz_pixmap *dst, fz_c
+@@ -1376,6 +1378,8 @@ template_brute_force(fz_context *ctx, const fz_pixmap *src, fz_pixmap *dst, fz_c
  	while (h--)
  	{
  		size_t ww = w;
@@ -233,7 +233,7 @@ index 8b5bfdf..2981ce9 100644
  		while (ww--)
  		{
  			if (sa)
-@@ -1476,6 +1480,8 @@ lookup_1d(fz_context *ctx, const fz_pixmap *src, fz_pixmap *dst, fz_colorspace *
+@@ -1498,6 +1502,8 @@ lookup_1d(fz_context *ctx, const fz_pixmap *src, fz_pixmap *dst, fz_colorspace *
  	while (h--)
  	{
  		size_t ww = w;
@@ -242,7 +242,7 @@ index 8b5bfdf..2981ce9 100644
  		while (ww--)
  		{
  			if (sa)
-@@ -1553,6 +1559,8 @@ memoize_nospots(fz_context *ctx, const fz_pixmap *src, fz_pixmap *dst, fz_colors
+@@ -1575,6 +1581,8 @@ memoize_nospots(fz_context *ctx, const fz_pixmap *src, fz_pixmap *dst, fz_colors
  		while (h--)
  		{
  			size_t ww = w;
@@ -251,7 +251,7 @@ index 8b5bfdf..2981ce9 100644
  			while (ww--)
  			{
  				if (*s == *sold && memcmp(sold, s, src_n) == 0)
-@@ -1661,6 +1669,8 @@ memoize_spots(fz_context *ctx, const fz_pixmap *src, fz_pixmap *dst, fz_colorspa
+@@ -1683,6 +1691,8 @@ memoize_spots(fz_context *ctx, const fz_pixmap *src, fz_pixmap *dst, fz_colorspa
  		while (h--)
  		{
  			size_t ww = w;
@@ -425,10 +425,10 @@ index c726d99..4b8a989 100644
  		sp += src->stride;
  		dp += dst->stride;
 diff --git a/source/fitz/draw-device.c b/source/fitz/draw-device.c
-index edb3c68..d8d3546 100644
+index da432f5..3791570 100644
 --- a/source/fitz/draw-device.c
 +++ b/source/fitz/draw-device.c
-@@ -1046,6 +1046,8 @@ draw_glyph(unsigned char *colorbv, fz_pixmap *dst, fz_glyph *glyph,
+@@ -1053,6 +1053,8 @@ draw_glyph(unsigned char *colorbv, fz_pixmap *dst, fz_glyph *glyph,
  				return;
  			while (h--)
  			{
@@ -437,7 +437,7 @@ index edb3c68..d8d3546 100644
  				(*fn)(dp, mp, dst->n, w, colorbv, da, eop);
  				dp += dst->stride;
  				mp += msk->stride;
-@@ -1061,6 +1063,8 @@ draw_glyph(unsigned char *colorbv, fz_pixmap *dst, fz_glyph *glyph,
+@@ -1068,6 +1070,8 @@ draw_glyph(unsigned char *colorbv, fz_pixmap *dst, fz_glyph *glyph,
  				return;
  			while (h--)
  			{
@@ -446,7 +446,7 @@ index edb3c68..d8d3546 100644
  				(*fn)(dp, da, mp, 1, 0, w, col, eop);
  				dp += dst->stride;
  				mp += msk->stride;
-@@ -3052,8 +3056,9 @@ fz_draw_end_tile(fz_context *ctx, fz_device *devp)
+@@ -3059,8 +3063,9 @@ fz_draw_end_tile(fz_context *ctx, fz_device *devp)
  			}
  		}
  
@@ -578,7 +578,7 @@ index dbddb45..5b08dd9 100644
  		sp += src->stride;
  		dp += dst->stride;
 diff --git a/source/fitz/draw-path.c b/source/fitz/draw-path.c
-index c39017f..005c482 100644
+index 7346810..8f56acf 100644
 --- a/source/fitz/draw-path.c
 +++ b/source/fitz/draw-path.c
 @@ -200,6 +200,10 @@ flatten_lineto(fz_context *ctx, void *arg_, float x, float y)
@@ -658,7 +658,7 @@ index c39017f..005c482 100644
  	fz_stroke_quad(ctx, s, s->cur.x, s->cur.y, x1, y1, x2, y2, 0);
  	s->cur.x = x2;
  	s->cur.y = y2;
-@@ -1496,6 +1524,10 @@ dash_lineto(fz_context *ctx, void *s_, float x, float y)
+@@ -1480,6 +1508,10 @@ dash_lineto(fz_context *ctx, void *s_, float x, float y)
  {
  	sctx *s = (sctx *)s_;
  
@@ -669,7 +669,7 @@ index c39017f..005c482 100644
  	fz_dash_lineto(ctx, s, x, y, 0);
  	s->cur.x = x;
  	s->cur.y = y;
-@@ -1506,6 +1538,10 @@ dash_curveto(fz_context *ctx, void *s_, float x1, float y1, float x2, float y2,
+@@ -1490,6 +1522,10 @@ dash_curveto(fz_context *ctx, void *s_, float x1, float y1, float x2, float y2,
  {
  	sctx *s = (sctx *)s_;
  
@@ -680,7 +680,7 @@ index c39017f..005c482 100644
  	fz_dash_bezier(ctx, s, s->cur.x, s->cur.y, x1, y1, x2, y2, x3, y3, 0);
  	s->cur.x = x3;
  	s->cur.y = y3;
-@@ -1516,6 +1552,10 @@ dash_quadto(fz_context *ctx, void *s_, float x1, float y1, float x2, float y2)
+@@ -1500,6 +1536,10 @@ dash_quadto(fz_context *ctx, void *s_, float x1, float y1, float x2, float y2)
  {
  	sctx *s = (sctx *)s_;
  
@@ -731,17 +731,17 @@ index fcd964b..aa287e6 100644
  	do
  	{
 diff --git a/source/fitz/filter-dct.c b/source/fitz/filter-dct.c
-index 5d4a290..dc4455a 100644
+index 36985f8..aaffb4b 100644
 --- a/source/fitz/filter-dct.c
 +++ b/source/fitz/filter-dct.c
-@@ -46,6 +46,7 @@ typedef struct
+@@ -47,6 +47,7 @@ typedef struct
  	struct jpeg_decompress_struct cinfo;
  	struct jpeg_source_mgr srcmgr;
  	struct jpeg_error_mgr errmgr;
 +	struct jpeg_progress_mgr progress;
- 	jmp_buf jb;
  	char msg[JMSG_LENGTH_MAX];
  
+ 	unsigned char buffer[4096];
 @@ -125,6 +126,12 @@ static void error_exit_dct(j_common_ptr cinfo)
  	fz_throw(ctx, FZ_ERROR_LIBRARY, "jpeg error: %s", msg);
  }
@@ -1009,10 +1009,10 @@ index 26fd190..c8eff42 100644
  		fz_warn(ctx, "JPX decode at reduced resolution failed; retrying at full resolution");
  		*applied = 0;
 diff --git a/source/fitz/pixmap.c b/source/fitz/pixmap.c
-index b4bd223..5d43157 100644
+index 8c3f397..54d5c5c 100644
 --- a/source/fitz/pixmap.c
 +++ b/source/fitz/pixmap.c
-@@ -2119,6 +2119,8 @@ fz_convert_separation_pixmap_to_base(fz_context *ctx, const fz_pixmap *src)
+@@ -2120,6 +2120,8 @@ fz_convert_separation_pixmap_to_base(fz_context *ctx, const fz_pixmap *src)
  			{
  				for (y = 0; y < src->h; y++)
  				{
@@ -1021,7 +1021,7 @@ index b4bd223..5d43157 100644
  					for (x = 0; x < src->w; x++)
  					{
  						for (k = 0; k < sn; ++k)
-@@ -2138,6 +2140,8 @@ fz_convert_separation_pixmap_to_base(fz_context *ctx, const fz_pixmap *src)
+@@ -2139,6 +2141,8 @@ fz_convert_separation_pixmap_to_base(fz_context *ctx, const fz_pixmap *src)
  			{
  				for (y = 0; y < src->h; y++)
  				{
@@ -1030,7 +1030,7 @@ index b4bd223..5d43157 100644
  					for (x = 0; x < src->w; x++)
  					{
  						for (k = 0; k < sn; ++k)
-@@ -2158,6 +2162,8 @@ fz_convert_separation_pixmap_to_base(fz_context *ctx, const fz_pixmap *src)
+@@ -2159,6 +2163,8 @@ fz_convert_separation_pixmap_to_base(fz_context *ctx, const fz_pixmap *src)
  			{
  				for (y = 0; y < src->h; y++)
  				{
@@ -1039,7 +1039,7 @@ index b4bd223..5d43157 100644
  					for (x = 0; x < src->w; x++)
  					{
  						for (k = 0; k < sn; ++k)
-@@ -2176,6 +2182,8 @@ fz_convert_separation_pixmap_to_base(fz_context *ctx, const fz_pixmap *src)
+@@ -2177,6 +2183,8 @@ fz_convert_separation_pixmap_to_base(fz_context *ctx, const fz_pixmap *src)
  			{
  				for (y = 0; y < src->h; y++)
  				{
@@ -1049,7 +1049,7 @@ index b4bd223..5d43157 100644
  					{
  						for (k = 0; k < sn; ++k)
 diff --git a/source/fitz/separation.c b/source/fitz/separation.c
-index 0591f67..c3d4b92 100644
+index 832a903..fce1b6c 100644
 --- a/source/fitz/separation.c
 +++ b/source/fitz/separation.c
 @@ -368,6 +368,8 @@ fz_copy_pixmap_area_converting_seps(fz_context *ctx, fz_pixmap *src, fz_pixmap *

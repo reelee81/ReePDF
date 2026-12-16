@@ -16,14 +16,20 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.get
 import com.artifex.mupdf.fitz.AbortException
+import com.artifex.mupdf.fitz.ColorSpace
+import com.artifex.mupdf.fitz.Document
+import com.artifex.mupdf.fitz.Matrix
+import com.artifex.mupdf.fitz.PDFDocument
 import com.itextpdf.io.image.ImageDataFactory
 import com.itextpdf.kernel.geom.PageSize
 import com.itextpdf.kernel.geom.Rectangle
 import com.itextpdf.kernel.pdf.CompressionConstants
+import com.itextpdf.kernel.pdf.EncryptionConstants
 import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfName
 import com.itextpdf.kernel.pdf.PdfNumber
 import com.itextpdf.kernel.pdf.PdfStream
+import com.itextpdf.kernel.pdf.PdfVersion
 import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import com.itextpdf.kernel.pdf.xobject.PdfImageXObject
@@ -234,6 +240,7 @@ class R8SmokeActivity : Activity() {
             file.copyTo(encrypted, overwrite = true)
             import(encrypted, password)
         }
+        step("MuPDF: exact password bytes (R2, R3, R4, R6)") { passwordBytes() }
         step("viewer: aborted render, render, close while rendering") { viewerCore() }
         step("viewer: search, word selection, select all, copy") { viewerText() }
         step("editor: 2x2 labels, a neighbor's mark stays off a label whose crop is reset") { labelsCropReset() }
@@ -430,6 +437,75 @@ class R8SmokeActivity : Activity() {
             val mac = if (pdf.trailer.get(PdfName.AuthCode) != null) " MAC" else ""
             "${pdf.pdfVersion} R${revision ?: "-"}$mac"
         }
+
+    private fun passwordBytes() {
+        val latin = LATIN_PASSWORD.toByteArray(Charsets.ISO_8859_1)
+        val utf8 = LATIN_PASSWORD.toByteArray(Charsets.UTF_8)
+        for ((revision, encryption) in OLD_ENCRYPTIONS) {
+            checkPassword(encryptedPdf(encryption, latin), revision, latin, utf8, LATIN_PASSWORD, opensAsText = true)
+            checkPassword(encryptedPdf(encryption, utf8), revision, utf8, latin, LATIN_PASSWORD, opensAsText = false)
+        }
+        val emoji = EMOJI_PASSWORD.toByteArray(Charsets.UTF_8)
+        checkPassword(
+            encryptedPdf(EncryptionConstants.ENCRYPTION_AES_256, emoji),
+            6,
+            emoji,
+            emoji.copyOf(emoji.size - 1),
+            EMOJI_PASSWORD,
+            opensAsText = true
+        )
+        val empty = Document.openDocument(encryptedPdf(EncryptionConstants.ENCRYPTION_AES_128, ByteArray(0)).absolutePath) as PDFDocument
+        try {
+            check(!empty.needsPassword()) { "empty password: asks for a password" }
+            check(empty.authenticatePasswordBytes(ByteArray(0))) { "empty password: empty bytes rejected" }
+            check(empty.authenticatePasswordBytes(null)) { "empty password: null rejected" }
+            check(darkCenter(empty)) { "empty password: the page is not decrypted" }
+        } finally {
+            empty.destroy()
+        }
+    }
+
+    private fun encryptedPdf(encryption: Int, secret: ByteArray): File {
+        val file = File(dir, "password_${System.nanoTime()}.pdf")
+        val properties = PdfIo.writerProperties().apply {
+            if (encryption == EncryptionConstants.ENCRYPTION_AES_256) setPdfVersion(PdfVersion.PDF_2_0)
+            setStandardEncryption(secret, secret, 0, encryption, null)
+        }
+        PdfDocument(PdfWriter(file.absolutePath, properties)).use { pdf ->
+            PdfCanvas(pdf.addNewPage(PageSize.A6)).rectangle(40.0, 40.0, 217.0, 340.0).fill().release()
+        }
+        return file
+    }
+
+    private fun checkPassword(file: File, revision: Int, exact: ByteArray, wrong: ByteArray, text: String, opensAsText: Boolean) {
+        val label = "R$revision ${exact.size} bytes"
+        check(format(file, exact).endsWith(" R$revision")) { "$label: format ${format(file, exact)}" }
+        val document = Document.openDocument(file.absolutePath) as PDFDocument
+        try {
+            check(document.needsPassword()) { "$label: opens without a password" }
+            check(!document.authenticatePasswordBytes(wrong)) { "$label: wrong bytes accepted" }
+            check(document.authenticatePassword(text) == opensAsText) { "$label: the text path gives ${!opensAsText}" }
+            check(document.authenticatePasswordBytes(exact)) { "$label: exact bytes rejected" }
+            check(darkCenter(document)) { "$label: the page is not decrypted" }
+        } finally {
+            document.destroy()
+        }
+    }
+
+    private fun darkCenter(document: PDFDocument): Boolean {
+        val page = document.loadPage(0)
+        try {
+            val pixmap = page.toPixmap(Matrix(PASSWORD_PAGE_SCALE), ColorSpace.DeviceGray, false)
+            try {
+                val gray = pixmap.getSample(pixmap.width / 2, pixmap.height / 2, 0).toInt() and 0xFF
+                return gray < PASSWORD_DARK
+            } finally {
+                pixmap.destroy()
+            }
+        } finally {
+            page.destroy()
+        }
+    }
 
     private fun take(result: PdfLayoutChangeOperation.Result?) {
         checkNotNull(result) { "no result" }
@@ -1506,6 +1582,15 @@ class R8SmokeActivity : Activity() {
             TouchProbe("teszt.png", 0.5f, "teszt.png")
         )
         const val PUNCTUATED_BASELINE_PT = 680f
+        const val LATIN_PASSWORD = "Secret \u00e1 \u00e9 \u00d6"
+        const val EMOJI_PASSWORD = "Secret \u0151 \uD83D\uDD12"
+        val OLD_ENCRYPTIONS = mapOf(
+            2 to EncryptionConstants.STANDARD_ENCRYPTION_40,
+            3 to EncryptionConstants.STANDARD_ENCRYPTION_128,
+            4 to EncryptionConstants.ENCRYPTION_AES_128
+        )
+        const val PASSWORD_PAGE_SCALE = 0.25f
+        const val PASSWORD_DARK = 128
     }
 
     private class PlacedText(val text: String, val x: Float, val baseline: Float)

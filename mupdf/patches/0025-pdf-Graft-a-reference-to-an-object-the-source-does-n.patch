@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: reelee81 <reelee81@gmail.com>
+Date: Wed, 16 Dec 2026 13:30:00 +0100
+Subject: [PATCH 25/25] pdf: Graft a reference to an object the source does not
+ have as null.
+
+pdf_graft_mapped_object() throws when an indirect reference points
+outside the xref of the source document, so the page or the object that
+holds it cannot be grafted at all. The PDF specification makes such a
+reference the null object, and pdf_resolve_indirect() resolves it so:
+the page draws, but it cannot be copied into another document.
+
+The graft map also takes its size from the source xref only once, when
+it is first used. When grafting loads a broken object, MuPDF repairs
+the source on the fly, and the repair can find objects beyond that
+size; a reference to one of them then failed in the same way, although
+the object exists.
+
+Such a reference is now grafted as the null object, and the map grows
+with the xref of the source.
+
+Modified for ReePDF on 2026-12-16.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ source/pdf/pdf-graft.c | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/source/pdf/pdf-graft.c b/source/pdf/pdf-graft.c
+index 9c2e63c..0ce46af 100644
+--- a/source/pdf/pdf-graft.c
++++ b/source/pdf/pdf-graft.c
+@@ -130,8 +130,20 @@ pdf_graft_mapped_object(fz_context *ctx, pdf_graft_map *map, pdf_obj *obj)
+ 			}
+ 		}
+ 
++		/* The source can grow while it is grafted, when loading a broken
++		 * object makes MuPDF repair it and the repair finds more objects. */
++		if (src_num >= map->len && src_num < pdf_xref_len(ctx, src))
++		{
++			len = pdf_xref_len(ctx, src);
++			map->dst_from_src = fz_realloc_array(ctx, map->dst_from_src, len, int);
++			memset(map->dst_from_src + map->len, 0, (len - map->len) * sizeof(int));
++			map->len = len;
++		}
++
++		/* A reference to an object that the source does not have is the
++		 * null object, as pdf_resolve_indirect() resolves it. */
+ 		if (src_num < 1 || src_num >= map->len)
+-			fz_throw(ctx, FZ_ERROR_ARGUMENT, "source object number out of range");
++			return PDF_NULL;
+ 
+ 		/* Check if we have done this one.  If yes, then just
+ 		 * return our indirect ref */

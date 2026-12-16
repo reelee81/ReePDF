@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: reelee81 <reelee81@gmail.com>
 Date: Wed, 11 Nov 2026 12:30:14 +0100
-Subject: [PATCH 6/22] openjpeg: Add an abort handler that stops a running
+Subject: [PATCH 6/25] openjpeg: Add an abort handler that stops a running
  decode.
 
 opj_set_abort_handler() sets a callback that the decoder asks before
@@ -280,7 +280,7 @@ index 382d8f4..023660d 100644
  
  static OPJ_SIZE_T opj_read_from_file(void * p_buffer, OPJ_SIZE_T p_nb_bytes,
 diff --git a/thirdparty/openjpeg/src/lib/openjp2/openjpeg.h b/thirdparty/openjpeg/src/lib/openjp2/openjpeg.h
-index fe2f1ee..22f1301 100644
+index fe2f1ee..3efa618 100644
 --- a/thirdparty/openjpeg/src/lib/openjp2/openjpeg.h
 +++ b/thirdparty/openjpeg/src/lib/openjp2/openjpeg.h
 @@ -1298,6 +1298,24 @@ OPJ_API OPJ_BOOL OPJ_CALLCONV opj_set_error_handler(opj_codec_t * p_codec,
@@ -346,7 +346,7 @@ index 98dce47..a37d133 100644
      if (t1 == NULL) {
          t1 = opj_t1_create(OPJ_FALSE);
 diff --git a/thirdparty/openjpeg/src/lib/openjp2/tcd.c b/thirdparty/openjpeg/src/lib/openjp2/tcd.c
-index 5d466fb..96dd16b 100644
+index 5d466fb..2637c71 100644
 --- a/thirdparty/openjpeg/src/lib/openjp2/tcd.c
 +++ b/thirdparty/openjpeg/src/lib/openjp2/tcd.c
 @@ -166,12 +166,22 @@ static OPJ_BOOL opj_tcd_t2_decode(opj_tcd_t *p_tcd,

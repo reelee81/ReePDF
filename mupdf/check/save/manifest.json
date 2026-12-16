@@ -1,0 +1,13 @@
+[
+{"name": "gray_bitmap", "fixed_by": null},
+{"name": "indexed_bitmap", "fixed_by": null},
+{"name": "mask_bitmap", "fixed_by": null},
+{"name": "unknown_colorspace", "fixed_by": "0024"},
+{"name": "unknown_family", "fixed_by": "0024"},
+{"name": "indexed_without_lookup", "fixed_by": "0024"},
+{"name": "separation_without_function", "fixed_by": "0024"},
+{"name": "ref_free_entry", "fixed_by": null},
+{"name": "ref_beyond_xref", "fixed_by": "0025"},
+{"name": "repair_grows_xref", "fixed_by": "0025"},
+{"name": "annot_ref_beyond_xref", "fixed_by": "0025"}
+]

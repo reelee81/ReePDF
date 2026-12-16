@@ -2,9 +2,9 @@
 
 ReePDF uses its own build of the MuPDF Java bindings for Android instead of
 the `com.artifex.mupdf:fitz` package from <https://maven.ghostscript.com>.
-The build is MuPDF 1.28.6 with the twenty-two patches in
+The build is MuPDF 1.28.7 with the twenty-five patches in
 [`patches/`](patches), modified for ReePDF on 2026-11-08, 2026-11-10,
-2026-11-11, 2026-11-12, 2026-11-15 and 2026-11-20.
+2026-11-11, 2026-11-12, 2026-11-15, 2026-11-20 and 2026-12-16.
 
 ## Modifications
 
@@ -146,6 +146,38 @@ and with a random function test; on Android (ARM) the output is unchanged.
     sideways and the highlight of the column split into several quads. A
     font with its own vertical metrics (`W2`, or another `DW2`) still gets
     the default, because the device does not know them. It needs `0021`.
+23. `0023` — adds `pdf_authenticate_password_bytes()` and its Java binding
+    `PDFDocument.authenticatePasswordBytes(byte[])`. They check a password
+    given as the exact bytes the encryption uses, without the conversion of
+    `pdf_authenticate_password()` (to PDFDocEncoding for revisions 2 to 4,
+    which drops the characters it does not have, and the SASLprep step for
+    revisions 5 and 6). A file encrypted with the UTF-8 bytes of a
+    non-ASCII password therefore opens, and the bytes do not depend on how
+    the JVM passes text to native code (Android and desktop JVMs differ for
+    characters outside the Basic Multilingual Plane). The bytes may contain
+    zero bytes; the rule against an empty owner password looks at their
+    length, and a null password is the empty password.
+    `pdf_authenticate_password()` converts the text and calls the new
+    function, so its result is unchanged.
+24. `0024` — a 1-bit image whose color space cannot be loaded (an unknown
+    name, an `Indexed` color space without its lookup table, a `Separation`
+    without its tint function) no longer makes saving fail. Since 1.28.7,
+    saving with compression loads the color space of a 1-bit image to decide
+    whether to compress it with the CCITT encoding, and an error in loading
+    it stopped the whole save, although the file draws (without that image)
+    and 1.28.6 saved it. ReePDF saves this way when it repairs a damaged
+    file. Such an image is now not a bitmap: the error becomes a warning and
+    the image is compressed like the others. Only a system error, such as
+    running out of memory, still stops the save.
+25. `0025` — copying a page or an object into another document (grafting)
+    no longer fails on a reference to an object that the source does not
+    have. Upstream throws, so the whole page or object is lost, although
+    the PDF specification makes such a reference the null object and MuPDF
+    draws the page so. The graft map also kept the size of the object table
+    of the source from its first use, so an object that a repair found while
+    copying could not be referenced either. Such a reference is now copied
+    as null, and the map grows with the table. ReePDF copies pages this way
+    when it repairs a damaged file.
 
 Everything else is unchanged upstream code. The Java package stays
 `com.artifex.mupdf.fitz`.
@@ -155,7 +187,7 @@ Everything else is unchanged upstream code. The Java package stays
 `build.sh` downloads exactly these commits from
 <https://github.com/ArtifexSoftware>:
 
-- `mupdf` `da5f5eb890d7b3fb76903160b5f7f48ba1301492` (tag `1.28.6`; the
+- `mupdf` `7f219ad862f17bb33eb1f4f716a8c03c1b588d9e` (tag `1.28.7`; the
   build setup follows `mupdf-android-fitz` 1.28.5, the newest upstream
   Android release)
 - the third-party submodules of that commit that the Android build uses,
@@ -193,6 +225,107 @@ submodule commits of that release. `MUPDF_CHECK_TAG=<tag>` runs the same
 check against a given release, for example the current one after editing a
 patch. Exit code: 0 up to date, 3 newer release available, 1 error.
 
+To rebase the patches on a new release, set its version and commits in
+`build.sh`, fetch it (`bash mupdf/build.sh fetch`), copy the source without
+the `.git` folders into a new git repository, commit it, and apply the
+patches with `git am`, fixing by hand the ones that do not apply. Then run
+`git format-patch --zero-commit --no-signature` and replace the part of each
+patch file after its `---` line with the new output; the header above that
+line stays as it is. Every patch must then apply with `patch -p1` without
+offset or fuzz, and the result must be the same as the git work tree.
+
+## Verifying a build
+
+The [`check`](check) folder holds the desktop checks that every MuPDF update
+and every patch change goes through before the AAR is used. They build MuPDF
+for Linux with the compiler of the machine and the defines of the Android
+build (`TOFU_NOTO`, `TOFU_CJK`, `TOFU_SIL`, `AA_BITS=8`, no barcodes), as a
+release build or with AddressSanitizer, UndefinedBehaviorSanitizer and
+LeakSanitizer. They need GCC or Clang, GNU make, patch and python3. The test
+corpus is any folder of PDF files and is not part of the repository; the
+builds go to `work/mupdf_build/check`.
+
+- `render.c` draws every page 1080 pixels wide and two 512-pixel tiles at
+  three times that scale, extracts its text with the default options of the
+  Java binding, and prints the MD5 sums of the pixels, of every block, line
+  and character of the text, and of the lines and characters alone, so that
+  a change in the grouping of the lines into blocks stands apart
+  (`-m render`); lists the pages that use
+  JPEG (and progressive JPEG), JPEG 2000 and JBIG2 images, shadings and ICC
+  colors (`-m probe`); or aborts the drawing of a page at evenly spaced
+  points of its drawing time, draws it again after each abort and compares
+  the result with an uninterrupted drawing, so an abort must not leave a
+  broken image, tile or glyph in the caches (`-m abort`).
+- `password.c` opens a PDF with passwords given as hex bytes, through
+  `pdf_authenticate_password()` and, when the build has it,
+  `pdf_authenticate_password_bytes()`. [`passwords`](check/passwords) holds
+  24 small encrypted files (revisions 2 to 6), one unencrypted file and
+  their passwords in `manifest.json`.
+- `save.c` repairs a PDF as ReePDF does: it copies every page into a new
+  document through one graft map, gives a page without a usable `MediaBox`
+  the default one, copies the annotations of the page through the same map
+  without their references to the source (`/P`, `/Parent`, `/Popup`,
+  `/IRT`; a widget keeps the field values it inherits), saves the copy with
+  `decompress,compress`, and reports the skipped pages and the pages whose
+  annotations could not be copied. [`save`](check/save) holds eleven small
+  files: seven with a 1-bit image each (a gray image, an indexed one, an
+  image mask and four whose color space cannot be loaded), three whose page
+  refers to an object that is free, that the file does not have, or that
+  only a repair finds, and one whose annotation refers to an object that
+  the file does not have; `manifest.json` names the patch each file needs.
+- `ubsan.supp` hides the known upstream UBSan report of `crypt-aes.c` that
+  the password check reaches.
+- `check.py` builds the variants and runs the checks:
+
+```
+python3 mupdf/check/check.py build NAME --source DIR [--patches DIR] [--skip NUMBER] [--sanitize]
+python3 mupdf/check/check.py render NAME CORPUS OUT.jsonl [--exclude GLOB]
+python3 mupdf/check/check.py compare --pair OLD.jsonl NEW.jsonl [--pair OLD.jsonl NEW.jsonl] [--save FILE]
+python3 mupdf/check/check.py show OLD NEW CORPUS SAVED.json OUTDIR
+python3 mupdf/check/check.py sites OLD.jsonl.san.json NEW.jsonl.san.json
+python3 mupdf/check/check.py probe NAME CORPUS OUT.jsonl
+python3 mupdf/check/check.py abort NAME CORPUS PROBE.jsonl OUT.jsonl
+python3 mupdf/check/check.py password NAME_WITHOUT_0023 NAME_WITH_0023
+python3 mupdf/check/check.py save NAME...
+```
+
+After an update, with the source and the patches of the previous version
+(its `build.sh` from git run with `MUPDF_WORK` set to another folder, its
+patches from `git archive`):
+
+1. Build the previous and the new version, each with and without the
+   patches, render the corpus with all four, and compare the unpatched pair
+   (old, new) and the patched pair (old, new) in one `compare` call. Every
+   field that the update changes must be the same with and without the
+   patches in both versions, and every field that the patches change must
+   be the same in both versions; anything else means that the patches and
+   the upstream changes interact, and `compare` lists it and fails. `show`
+   draws the changed pages with both builds side by side for review.
+2. Build the new version with and without the patches with `--sanitize`
+   and render the corpus with both. AddressSanitizer and LeakSanitizer must
+   report nothing, and `sites` must list no UBSan report that only the
+   patched build has.
+3. `probe` the corpus with a release build and run `abort` on its result
+   with the patched sanitize build: no redraw may differ and nothing may
+   leak.
+4. Run `password` with a patched sanitize build without `0023` and one
+   with it.
+5. Run `save` with the patched sanitize build and with patched sanitize
+   builds that each leave out one patch that `manifest.json` names: without
+   the patch it needs, a file must fail to save, lose a page or lose its
+   annotations, otherwise it must be saved whole, and every whole copy must
+   draw like the original.
+6. The checks cover drawing, text extraction, passwords and the saved test
+   files. Read the upstream changes to the other code ReePDF runs: saving
+   and copying pages (`pdf-write.c`, `pdf-graft.c`), annotations and their
+   appearances (`pdf-annot.c`, `pdf-appearance.c`), the editor's preview,
+   which replaces whole streams (`pdf_update_stream()` in `pdf-xref.c`,
+   `pdf-stream.c`, `pdf-object.c`), finding pages without the page tree
+   cache, as the viewer and the thumbnails open documents (`render.c` keeps
+   the cache; `pdf_lookup_page_loc()` in `pdf-page.c`), `pdf_clear_xref()`
+   (`pdf-xref.c`), search and selection (`stext-search.c`) and the Java
+   binding (`platform/java`).
+
 ## Publishing
 
 Gradle looks for `mupdf-fitz-<version>.aar` first in `mupdf/dist/`,
@@ -212,6 +345,7 @@ tools gives a byte-identical file.
 | `1.28.6-reepdf`  | `37d10493d432db9cce5347768ffe94078b5373c684ab5433b15e83c9ef299cc2` |
 | `1.28.6-reepdf2` | `f563508205887a1bc8c1eb3d6185c8964865d8a203a1fdf0745e1589ed221af0` |
 | `1.28.6-reepdf3` | `694aec8a79800dab126c95dc74ee468cf343b56988825b23c39bcd7eccaa79d0` |
+| `1.28.7-reepdf`  | `d074930204d026dd595774d95a16f68f214d8f5c12fdc89eb0902d603c599ea2` |
 
 ## License
 

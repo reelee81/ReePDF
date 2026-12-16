@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: reelee81 <reelee81@gmail.com>
 Date: Wed, 11 Nov 2026 19:02:16 +0100
-Subject: [PATCH 9/22] fitz: Decode only the needed area of a JPX image.
+Subject: [PATCH 9/25] fitz: Decode only the needed area of a JPX image.
 
 Drawing a zoomed part of a JPEG 2000 image always decoded the whole
 image, because the JPX branch of compressed_image_get_pixmap() could not
@@ -46,10 +46,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  4 files changed, 343 insertions(+), 14 deletions(-)
 
 diff --git a/source/fitz/draw-device.c b/source/fitz/draw-device.c
-index d8d3546..72c45fd 100644
+index 3791570..96b41e0 100644
 --- a/source/fitz/draw-device.c
 +++ b/source/fitz/draw-device.c
-@@ -1820,6 +1820,18 @@ convert_pixmap_for_painting(fz_context *ctx, fz_pixmap *pixmap, fz_colorspace *m
+@@ -1827,6 +1827,18 @@ convert_pixmap_for_painting(fz_context *ctx, fz_pixmap *pixmap, fz_colorspace *m
  	return converted;
  }
  
@@ -68,7 +68,7 @@ index d8d3546..72c45fd 100644
  static fz_irect
  find_src_area_required(fz_matrix local_ctm, fz_image *image, fz_irect clip)
  {
-@@ -1874,6 +1886,7 @@ fz_draw_fill_image(fz_context *ctx, fz_device *devp, fz_image *image, fz_matrix
+@@ -1881,6 +1893,7 @@ fz_draw_fill_image(fz_context *ctx, fz_device *devp, fz_image *image, fz_matrix
  	fz_colorspace *model;
  	fz_irect clip;
  	fz_irect src_area;
@@ -76,7 +76,7 @@ index d8d3546..72c45fd 100644
  	fz_colorspace *src_cs;
  	fz_overprint op = { { 0 } };
  	fz_overprint *eop = &op;
-@@ -1904,6 +1917,7 @@ fz_draw_fill_image(fz_context *ctx, fz_device *devp, fz_image *image, fz_matrix
+@@ -1911,6 +1924,7 @@ fz_draw_fill_image(fz_context *ctx, fz_device *devp, fz_image *image, fz_matrix
  	if (fz_is_empty_irect(src_area))
  		return;
  
@@ -84,7 +84,7 @@ index d8d3546..72c45fd 100644
  	pixmap = fz_get_pixmap_from_image(ctx, image, &src_area, &local_ctm, &dx, &dy);
  	src_cs = fz_default_colorspace(ctx, dev->default_cs, pixmap->colorspace);
  
-@@ -1941,7 +1955,7 @@ fz_draw_fill_image(fz_context *ctx, fz_device *devp, fz_image *image, fz_matrix
+@@ -1948,7 +1962,7 @@ fz_draw_fill_image(fz_context *ctx, fz_device *devp, fz_image *image, fz_matrix
  
  		if (!(devp->hints & FZ_DONT_INTERPOLATE_IMAGES) && ctx->tuning->image_scale(ctx->tuning->image_scale_arg, dx, dy, pixmap->w, pixmap->h))
  		{
@@ -93,7 +93,7 @@ index d8d3546..72c45fd 100644
  			fz_pixmap *scaled = fz_transform_pixmap(ctx, dev, pixmap, &local_ctm, state->dest->x, state->dest->y, dx, dy, gridfit, &clip);
  			if (!scaled)
  			{
-@@ -1996,6 +2010,7 @@ fz_draw_fill_image_mask(fz_context *ctx, fz_device *devp, fz_image *image, fz_ma
+@@ -2003,6 +2017,7 @@ fz_draw_fill_image_mask(fz_context *ctx, fz_device *devp, fz_image *image, fz_ma
  	fz_draw_state *state = &dev->stack[dev->top];
  	fz_irect clip;
  	fz_irect src_area;
@@ -101,7 +101,7 @@ index d8d3546..72c45fd 100644
  	fz_colorspace *colorspace = NULL;
  	fz_overprint op = { { 0 } };
  	fz_overprint *eop;
-@@ -2026,6 +2041,7 @@ fz_draw_fill_image_mask(fz_context *ctx, fz_device *devp, fz_image *image, fz_ma
+@@ -2033,6 +2048,7 @@ fz_draw_fill_image_mask(fz_context *ctx, fz_device *devp, fz_image *image, fz_ma
  	if (fz_is_empty_irect(src_area))
  		return;
  
@@ -109,7 +109,7 @@ index d8d3546..72c45fd 100644
  	pixmap = fz_get_pixmap_mask_from_image(ctx, image, &src_area, &local_ctm, &dx, &dy, state->in_smask);
  
  	fz_var(pixmap);
-@@ -2037,7 +2053,7 @@ fz_draw_fill_image_mask(fz_context *ctx, fz_device *devp, fz_image *image, fz_ma
+@@ -2044,7 +2060,7 @@ fz_draw_fill_image_mask(fz_context *ctx, fz_device *devp, fz_image *image, fz_ma
  
  		if (!(devp->hints & FZ_DONT_INTERPOLATE_IMAGES) && ctx->tuning->image_scale(ctx->tuning->image_scale_arg, dx, dy, pixmap->w, pixmap->h))
  		{
@@ -118,7 +118,7 @@ index d8d3546..72c45fd 100644
  			scaled = fz_transform_pixmap(ctx, dev, pixmap, &local_ctm, state->dest->x, state->dest->y, dx, dy, gridfit, &clip);
  			if (!scaled)
  			{
-@@ -2080,6 +2096,7 @@ fz_draw_clip_image_mask(fz_context *ctx, fz_device *devp, fz_image *image, fz_ma
+@@ -2087,6 +2103,7 @@ fz_draw_clip_image_mask(fz_context *ctx, fz_device *devp, fz_image *image, fz_ma
  	fz_colorspace *model = state->dest->colorspace;
  	fz_irect clip;
  	fz_irect src_area;
@@ -126,7 +126,7 @@ index d8d3546..72c45fd 100644
  
  	fz_var(pixmap);
  
-@@ -2136,6 +2153,7 @@ fz_draw_clip_image_mask(fz_context *ctx, fz_device *devp, fz_image *image, fz_ma
+@@ -2143,6 +2160,7 @@ fz_draw_clip_image_mask(fz_context *ctx, fz_device *devp, fz_image *image, fz_ma
  
  	fz_try(ctx)
  	{
@@ -134,7 +134,7 @@ index d8d3546..72c45fd 100644
  		pixmap = fz_get_pixmap_mask_from_image(ctx, image, &src_area, &local_ctm, &dx, &dy, state->in_smask);
  
  		state[1].mask = fz_new_pixmap_with_bbox(ctx, NULL, bbox, NULL, 1);
-@@ -2159,7 +2177,7 @@ fz_draw_clip_image_mask(fz_context *ctx, fz_device *devp, fz_image *image, fz_ma
+@@ -2166,7 +2184,7 @@ fz_draw_clip_image_mask(fz_context *ctx, fz_device *devp, fz_image *image, fz_ma
  
  		if (!(devp->hints & FZ_DONT_INTERPOLATE_IMAGES) && ctx->tuning->image_scale(ctx->tuning->image_scale_arg, dx, dy, pixmap->w, pixmap->h))
  		{

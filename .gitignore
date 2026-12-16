@@ -19,6 +19,9 @@ docs/
 # Own MuPDF build output: published as a GitHub release asset, not tracked
 /mupdf/dist/
 
+# Python bytecode cache, written when a script such as mupdf/check/check.py is imported
+__pycache__/
+
 # Local config
 local.properties
 

@@ -4,8 +4,8 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(dirname "$here")
 
-version=1.28.6
-revision=${MUPDF_REVISION:-reepdf3}
+version=1.28.7
+revision=${MUPDF_REVISION:-reepdf}
 artifact=mupdf-fitz
 api=26
 abis="armeabi-v7a arm64-v8a x86 x86_64"
@@ -18,7 +18,7 @@ android_jar=${ANDROID_JAR:-$HOME/Android/Sdk/platforms/android-37.0/android.jar}
 gnumake=${GNUMAKE:-/usr/bin/make}
 
 github=https://github.com/ArtifexSoftware
-mupdf_commit=da5f5eb890d7b3fb76903160b5f7f48ba1301492
+mupdf_commit=7f219ad862f17bb33eb1f4f716a8c03c1b588d9e
 submodules=(
     "brotli thirdparty-brotli 05d2263409056fde56805e9cdabd2d31a1f1d427"
     "cmark-gfm thirdparty-cmark-gfm 74e0f5b6b62bbdd1e262c92f4bb2c6c871c6307e"
