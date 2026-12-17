@@ -12,9 +12,9 @@ internal class FakeCoordinates(override val size: IntSize = IntSize.Zero, var to
     override val parentCoordinates: LayoutCoordinates? = null
     override var isAttached = true
 
-    override fun windowToLocal(relativeToWindow: Offset): Offset = relativeToWindow
+    override fun windowToLocal(relativeToWindow: Offset): Offset = Offset(relativeToWindow.x, relativeToWindow.y - top)
 
-    override fun localToWindow(relativeToLocal: Offset): Offset = relativeToLocal
+    override fun localToWindow(relativeToLocal: Offset): Offset = Offset(relativeToLocal.x, relativeToLocal.y + top)
 
     override fun localToRoot(relativeToLocal: Offset): Offset = relativeToLocal
 

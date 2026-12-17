@@ -15,18 +15,18 @@ import org.junit.Test
 class PdfTextWordTest {
     @Test
     fun aTouchInsideALetterFindsItsWholeWordBetweenTheSpaces() {
-        val letters = page { line("az adó alapja") }
+        val letters = page { line("an old record") }
 
-        assertEquals("adó", letters.word(37f, 106f, TOLERANCE)?.text)
-        assertEquals("alapja", letters.word(80f, 101f, TOLERANCE)?.text)
+        assertEquals("old", letters.word(37f, 106f, TOLERANCE)?.text)
+        assertEquals("record", letters.word(80f, 101f, TOLERANCE)?.text)
     }
 
     @Test
     fun aWordLosesThePunctuationAtItsEdgesButKeepsTheOneInside() {
-        val letters = page { line("(kW), adatai: [Gjt. teszt.png quick-cargo-service 50% § -") }
+        val letters = page { line("(kW), values: [Gjt. teszt.png quick-cargo-service 50% § -") }
 
         assertEquals("kW", letters.word(19f, 106f, TOLERANCE)?.text)
-        assertEquals("adatai", letters.word(67f, 106f, TOLERANCE)?.text)
+        assertEquals("values", letters.word(67f, 106f, TOLERANCE)?.text)
         assertEquals("Gjt", letters.word(109f, 106f, TOLERANCE)?.text)
         assertEquals("teszt.png", letters.word(163f, 106f, TOLERANCE)?.text)
         assertEquals("quick-cargo-service", letters.word(223f, 106f, TOLERANCE)?.text)
@@ -35,7 +35,7 @@ class PdfTextWordTest {
 
     @Test
     fun aTouchOnPunctuationOutsideAWordSelectsOnlyThatMark() {
-        val letters = page { line("(kW), adatai: [Gjt. § ...") }
+        val letters = page { line("(kW), values: [Gjt. § ...") }
 
         assertEquals("(", letters.word(13f, 106f, TOLERANCE)?.text)
         assertEquals(")", letters.word(31f, 106f, TOLERANCE)?.text)
@@ -59,7 +59,7 @@ class PdfTextWordTest {
 
     @Test
     fun theHighlightMustTouchTheWholeTouchedWordIncludingItsTrimmedPunctuation() {
-        val word = page { line("(kW), adatai") }.word(19f, 106f, TOLERANCE)!!
+        val word = page { line("(kW), values") }.word(19f, 106f, TOLERANCE)!!
 
         assertEquals("kW", word.text)
         assertTrue(word.touches(box(16f, 100f, 12f, 12f), TOLERANCE))
@@ -71,28 +71,28 @@ class PdfTextWordTest {
     @Test
     fun theStaggeredHeaderCellsGiveOnlyTheTouchedWord() {
         val letters = page {
-            line("Sorszám", left = 58.8f, top = 458.3f, width = 6.27f)
-            line("Forgalmi", left = 112.9f, top = 451.1f, width = 5.81f)
-            line("rendszám", left = 111.3f, top = 465.5f, width = 6.21f)
-            line("Gépjármű fajtája", left = 170.9f, top = 458.3f, width = 5.59f)
+            line("Ordinal", left = 58.8f, top = 458.3f, width = 6.27f)
+            line("Register", left = 112.9f, top = 451.1f, width = 5.81f)
+            line("identity", left = 111.3f, top = 465.5f, width = 6.21f)
+            line("Delivery address", left = 170.9f, top = 458.3f, width = 5.59f)
         }
 
-        assertEquals("Sorszám", letters.word(101f, 469.9f, TOLERANCE)?.text)
-        assertEquals("Sorszám", letters.word(60f, 458.5f, TOLERANCE)?.text)
-        assertEquals("Forgalmi", letters.word(158f, 462.9f, TOLERANCE)?.text)
-        assertEquals("rendszám", letters.word(160f, 465.7f, TOLERANCE)?.text)
-        assertEquals("fajtája", letters.word(258f, 470f, TOLERANCE)?.text)
+        assertEquals("Ordinal", letters.word(101f, 469.9f, TOLERANCE)?.text)
+        assertEquals("Ordinal", letters.word(60f, 458.5f, TOLERANCE)?.text)
+        assertEquals("Register", letters.word(158f, 462.9f, TOLERANCE)?.text)
+        assertEquals("identity", letters.word(160f, 465.7f, TOLERANCE)?.text)
+        assertEquals("address", letters.word(258f, 470f, TOLERANCE)?.text)
     }
 
     @Test
     fun theRightEdgeOfTheLastLetterOfALineStillFindsItsWord() {
         val letters = page {
-            line("egy ketto a")
-            line("harom negy", top = 114.4f)
+            line("one seven a")
+            line("eight nine", top = 114.4f)
         }
 
         assertEquals("a", letters.word(75.9f, 106f, TOLERANCE)?.text)
-        assertEquals("ketto", letters.word(57.9f, 111.9f, TOLERANCE)?.text)
+        assertEquals("seven", letters.word(57.9f, 111.9f, TOLERANCE)?.text)
     }
 
     @Test
@@ -114,11 +114,11 @@ class PdfTextWordTest {
     @Test
     fun aLetterUnderTheTouchWinsOverACloserLetterBesideIt() {
         val letters = page {
-            line("felső", top = 88f)
-            line("alsó", top = 100.5f)
+            line("upper", top = 88f)
+            line("lower", top = 100.5f)
         }
 
-        assertEquals("alsó", letters.word(15f, 100.6f, TOLERANCE)?.text)
+        assertEquals("lower", letters.word(15f, 100.6f, TOLERANCE)?.text)
     }
 
     @Test
@@ -136,7 +136,7 @@ class PdfTextWordTest {
     fun theOwnAnchorsAreKeptWhenTheyCopyExactlyTheWord() {
         var snapped = false
 
-        val (from, to) = middleWord().anchors({ _, _ -> "adó" }) {
+        val (from, to) = middleWord().anchors({ _, _ -> "old" }) {
             snapped = true
             null
         }
@@ -151,7 +151,7 @@ class PdfTextWordTest {
         val snapFrom = Point(1f, 2f)
         val snapTo = Point(3f, 4f)
 
-        val (from, to) = middleWord().anchors({ a, _ -> if (a === snapFrom) "adó" else "adó alapja" }) { snapFrom to snapTo }
+        val (from, to) = middleWord().anchors({ a, _ -> if (a === snapFrom) "old" else "old record" }) { snapFrom to snapTo }
 
         assertSame(snapFrom, from)
         assertSame(snapTo, to)
@@ -159,7 +159,7 @@ class PdfTextWordTest {
 
     @Test
     fun theOwnAnchorsStayWhenNeitherCopiesTheWord() {
-        val (from, to) = middleWord().anchors({ _, _ -> "adó alapja" }) { Point(1f, 2f) to Point(3f, 4f) }
+        val (from, to) = middleWord().anchors({ _, _ -> "old record" }) { Point(1f, 2f) to Point(3f, 4f) }
 
         assertEquals(28f, from.x, 0f)
         assertEquals(46f, to.x, 0f)
@@ -173,5 +173,5 @@ class PdfTextWordTest {
         assertEquals(46f, to.x, 0f)
     }
 
-    private fun middleWord(): PdfTextWord = page { line("az adó alapja") }.word(37f, 106f, TOLERANCE)!!
+    private fun middleWord(): PdfTextWord = page { line("an old record") }.word(37f, 106f, TOLERANCE)!!
 }

@@ -101,9 +101,27 @@ class ViewerTooltipPlacementTest {
         assertEquals(IntOffset(694, 176), ViewerTooltipPlacement.place(anchor, IntSize(300, 86), IntRect(44, 44, 1036, 2224), GAP))
     }
 
+    @Test
+    fun aBubbleKeptInsideTheVisiblePartGoesBelowOnlyWhereItFitsAndElseStaysAbove() {
+        assertEquals(IntOffset(390, 368), placeInside(IntRect(500, 480, 580, 600)))
+        assertEquals(IntOffset(390, 422), placeInside(IntRect(500, 320, 580, 400)))
+        assertEquals(IntOffset(390, 208), placeInside(IntRect(500, 320, 580, 950)))
+        assertEquals(IntOffset(390, 972), ViewerTooltipPlacement.place(IntRect(500, 320, 580, 950), IntSize(300, 90), VISIBLE, GAP))
+    }
+
+    @Test
+    fun theVisiblePartNarrowsTheAreaAndAnEmptyOneLeavesIt() {
+        assertArea(IntRect(44, 300, 1036, 1000), ViewerTooltipPlacement.within(area, IntRect(0, 300, 1080, 1000)))
+        assertArea(IntRect(44, 112, 1036, 900), ViewerTooltipPlacement.within(area, IntRect(0, -500, 1080, 900)))
+        assertArea(area, ViewerTooltipPlacement.within(area, IntRect(0, 2300, 1080, 2400)))
+    }
+
+    private fun placeInside(anchor: IntRect) = ViewerTooltipPlacement.place(anchor, IntSize(300, 90), VISIBLE, GAP, keepsInside = true)
+
     private fun assertArea(expected: IntRect, actual: IntRect) = assertEquals(expected, actual)
 
     private companion object {
         const val GAP = 22
+        val VISIBLE = IntRect(44, 300, 1036, 1000)
     }
 }

@@ -46,14 +46,15 @@ class OutputFileNameTest {
             OutputFileName.sanitizeBase("a/b:c*d?e\"f<g>h|i\\j", now, locale)
         )
         assertEquals("_x_y", OutputFileName.sanitizeBase("\u0001x\ty", now, locale))
+        assertEquals("_x_", OutputFileName.sanitizeBase("${Char(0x7F)}x${Char(0x1F)}", now, locale))
     }
 
     @Test
-    fun trailingDotsAndSpacesAreRemoved() {
-        assertEquals("name", OutputFileName.sanitizeBase("name. . ", now, locale))
+    fun dotsAndSpacesStayAtBothEnds() {
+        assertEquals("name. . ", OutputFileName.sanitizeBase("name. . ", now, locale))
         assertEquals(" lead.ing", OutputFileName.sanitizeBase(" lead.ing", now, locale))
-        assertEquals("_", OutputFileName.sanitizeBase("...", now, locale))
-        assertEquals("_", OutputFileName.sanitizeBase(". .", now, locale))
+        assertEquals("...", OutputFileName.sanitizeBase("...", now, locale))
+        assertEquals(". .", OutputFileName.sanitizeBase(". .", now, locale))
     }
 
     @Test
@@ -66,9 +67,26 @@ class OutputFileNameTest {
     fun reservedDeviceNamesGetAPrefixInAnyCase() {
         assertEquals("_con", OutputFileName.sanitizeBase("con", now, locale))
         assertEquals("_LPT9", OutputFileName.sanitizeBase("LPT9", now, locale))
-        assertEquals("_nul", OutputFileName.sanitizeBase("nul.", now, locale))
+        assertEquals("_nul.", OutputFileName.sanitizeBase("nul.", now, locale))
         assertEquals("COM10", OutputFileName.sanitizeBase("COM10", now, locale))
-        assertEquals("CONsole", OutputFileName.sanitizeBase("CONsole", now, locale))
+        assertEquals("CONSOLE", OutputFileName.sanitizeBase("CONSOLE", now, locale))
+    }
+
+    @Test
+    fun aDeviceNameCountsBeforeTheFirstDotWithoutTrailingSpaces() {
+        assertEquals("_NUL.txt", OutputFileName.sanitizeBase("NUL.txt", now, locale))
+        assertEquals("_con.tar.gz", OutputFileName.sanitizeBase("con.tar.gz", now, locale))
+        assertEquals("_COM1 ", OutputFileName.sanitizeBase("COM1 ", now, locale))
+        assertEquals("_COM¹", OutputFileName.sanitizeBase("COM¹", now, locale))
+        assertEquals("_lpt³ .x", OutputFileName.sanitizeBase("lpt³ .x", now, locale))
+        assertEquals("CONTRACT.txt", OutputFileName.sanitizeBase("CONTRACT.txt", now, locale))
+    }
+
+    @Test
+    fun aPdfEndingALeadingDotAndATrailingDotStay() {
+        assertEquals("Invoice.pdf", OutputFileName.sanitizeBase("Invoice.pdf", now, locale))
+        assertEquals(".hidden", OutputFileName.sanitizeBase(".hidden", now, locale))
+        assertEquals("Invoice.", OutputFileName.sanitizeBase("Invoice.", now, locale))
     }
 
     @Test
@@ -95,6 +113,6 @@ class OutputFileNameTest {
 
     @Test
     fun accentedLettersAreKept() {
-        assertEquals("Számla őszi ÁRVÍZTŰRŐ", OutputFileName.sanitizeBase("Számla őszi ÁRVÍZTŰRŐ", now, locale))
+        assertEquals("Árvíztűrő tükörfúrógép ÁRVÍZTŰRŐ", OutputFileName.sanitizeBase("Árvíztűrő tükörfúrógép ÁRVÍZTŰRŐ", now, locale))
     }
 }

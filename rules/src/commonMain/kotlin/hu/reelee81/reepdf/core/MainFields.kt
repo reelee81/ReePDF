@@ -16,14 +16,16 @@ enum class MainFieldError {
     RANGE_0_100,
     RANGE_0_209,
     RANGE_0_296,
-    NO_FILE_NAME
+    NO_FILE_NAME,
+    RESERVED_NAME,
+    HIDDEN_NAME
 }
 
 sealed interface FieldEdit {
     data object Kept : FieldEdit
     data class Cut(val length: Int) : FieldEdit
     data object Refused : FieldEdit
-    data class Filtered(val text: String) : FieldEdit
+    data class Filtered(val text: String, val refused: String = "") : FieldEdit
 }
 
 object MainFields {
@@ -38,6 +40,7 @@ object MainFields {
     }
 
     fun set(field: MainField, value: String): String {
+        if (!field.number) return FileNameRules.replaced(value.filterNot(::isLineBreak))
         val shown = when (val edit = decided(field, "", 0, 0, value)) {
             FieldEdit.Kept -> value
             is FieldEdit.Cut -> value.substring(0, edit.length)
@@ -59,7 +62,7 @@ object MainFields {
         MainField.MARGIN -> MainFieldError.RANGE_0_100.takeUnless { inRange(text, 0..100) }
         MainField.X -> (if (landscape) MainFieldError.RANGE_0_296 else MainFieldError.RANGE_0_209).takeIf { text.isBlank() }
         MainField.Y -> (if (landscape) MainFieldError.RANGE_0_209 else MainFieldError.RANGE_0_296).takeIf { text.isBlank() }
-        MainField.NAME -> MainFieldError.NO_FILE_NAME.takeIf { text.isBlank() }
+        MainField.NAME -> nameError(FileNameRules.valid(text))
     }
 
     fun fileNameHint(rows: String, columns: String, templates: FileNameTemplates): String {
@@ -71,7 +74,7 @@ object MainFields {
     }
 
     fun outputTemplate(name: String, rows: String, columns: String, templates: FileNameTemplates): String {
-        val template = name.trim()
+        val template = FileNameRules.valid(name)
         if (template.isNotBlank()) return template
         val shownRows = rows.trim().toIntOrNull() ?: 1
         val shownColumns = columns.trim().toIntOrNull() ?: 1
@@ -89,16 +92,33 @@ object MainFields {
         leaveValue(field, entered) != leaveValue(field, left)
 
     private fun decided(field: MainField, text: CharSequence, start: Int, end: Int, inserted: CharSequence): FieldEdit {
-        if (!field.number) {
-            val kept = inserted.filterNot(::isLineBreak).toString()
-            return if (kept.length == inserted.length) FieldEdit.Kept else FieldEdit.Filtered(kept)
-        }
+        if (!field.number) return nameTyped(inserted)
         val cut = cut(text.length - (end - start), inserted)
         val kept = if (cut == null) FieldEdit.Kept else FieldEdit.Cut(cut)
         val range = field.range ?: return kept
         val result = text.subSequence(0, start).toString() + inserted.subSequence(0, cut ?: inserted.length) +
             text.subSequence(end, text.length)
         return if (result.isEmpty() || inRange(result, range)) kept else FieldEdit.Refused
+    }
+
+    private fun nameTyped(inserted: CharSequence): FieldEdit {
+        val kept = StringBuilder(inserted.length)
+        val refused = StringBuilder()
+        for (char in inserted) {
+            when {
+                isLineBreak(char) || char == '\t' -> Unit
+                FileNameRules.forbidden(char) -> refused.append(char)
+                else -> kept.append(char)
+            }
+        }
+        return if (kept.length == inserted.length) FieldEdit.Kept else FieldEdit.Filtered(kept.toString(), refused.toString())
+    }
+
+    private fun nameError(name: String): MainFieldError? = when {
+        name.isBlank() -> MainFieldError.NO_FILE_NAME
+        FileNameRules.reserved(name) -> MainFieldError.RESERVED_NAME
+        FileNameRules.hidden(name) -> MainFieldError.HIDDEN_NAME
+        else -> null
     }
 
     private fun cut(rest: Int, inserted: CharSequence): Int? {

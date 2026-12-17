@@ -7,8 +7,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -49,6 +51,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -63,7 +69,14 @@ import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 
-internal class ViewerTooltipTip(val text: String, val anchor: IntRect, val column: IntRect? = null)
+internal class ViewerTooltipTip(
+    val text: String,
+    val anchor: IntRect,
+    val column: IntRect? = null,
+    val bounds: IntRect? = null,
+    val owner: Any? = null,
+    val announcer: Int? = null
+)
 
 internal class ViewerTooltipColumn {
     var coordinates: LayoutCoordinates? = null
@@ -79,12 +92,29 @@ internal class ViewerTooltipState {
     var releases by mutableIntStateOf(0)
         private set
 
+    var shown by mutableStateOf(emptyList<ViewerTooltipTip>())
+        private set
+
     internal var host: LayoutCoordinates? = null
+
+    private var nextAnnouncer = 0
 
     fun show(text: String, anchor: IntRect, column: IntRect? = null) {
         current = ViewerTooltipTip(text, anchor, column)
         releases = 0
     }
+
+    fun announce(text: String, target: LayoutCoordinates, column: LayoutCoordinates?, visible: IntRect?, owner: Any) {
+        if (!target.isAttached) return
+        val announcer = nextAnnouncer
+        nextAnnouncer = (announcer + 1) % ANNOUNCERS
+        current = ViewerTooltipTip(text, anchorOf(target, null, null), columnOf(column), boundsOf(visible), owner, announcer)
+        releases = 1
+    }
+
+    fun announced(announcer: Int): String = current?.takeIf { it.announcer == announcer }?.text.orEmpty()
+
+    fun showing(owner: Any): Boolean = current?.owner == owner || shown.any { it.owner == owner }
 
     fun release() {
         if (current != null) releases++
@@ -93,6 +123,35 @@ internal class ViewerTooltipState {
     fun dismiss() {
         current = null
     }
+
+    fun appeared(tip: ViewerTooltipTip) {
+        if (tip !in shown) shown = shown + tip
+    }
+
+    fun faded(tip: ViewerTooltipTip) {
+        shown = shown - tip
+    }
+
+    fun anchorOf(coordinates: LayoutCoordinates, center: Float?, height: Float?): IntRect {
+        val origin = attachedHost()?.localPositionOf(coordinates, Offset.Zero) ?: coordinates.positionInRoot()
+        return ViewerTooltipPlacement.anchor(origin, coordinates.size, center, height)
+    }
+
+    fun columnOf(panel: LayoutCoordinates?): IntRect? {
+        val attached = panel?.takeIf { it.isAttached } ?: return null
+        val box = attachedHost()?.localBoundingBoxOf(attached, clipBounds = false) ?: return null
+        return IntRect(box.left.roundToInt(), box.top.roundToInt(), box.right.roundToInt(), box.bottom.roundToInt())
+    }
+
+    private fun boundsOf(visible: IntRect?): IntRect? {
+        visible ?: return null
+        val host = attachedHost() ?: return null
+        val start = host.windowToLocal(Offset(visible.left.toFloat(), visible.top.toFloat()))
+        val end = host.windowToLocal(Offset(visible.right.toFloat(), visible.bottom.toFloat()))
+        return IntRect(start.x.roundToInt(), start.y.roundToInt(), end.x.roundToInt(), end.y.roundToInt())
+    }
+
+    private fun attachedHost(): LayoutCoordinates? = host?.takeIf { it.isAttached }
 }
 
 internal val LocalViewerTooltip = staticCompositionLocalOf<ViewerTooltipState?> { null }
@@ -116,6 +175,7 @@ internal fun ViewerTooltipHost(colors: ViewerColors, fontFamily: FontFamily, sid
     ) {
         CompositionLocalProvider(LocalViewerTooltip provides tooltip, content = content)
         TooltipBubbles(tooltip, colors, fontFamily, side)
+        TooltipAnnouncers(tooltip)
     }
 }
 
@@ -141,22 +201,36 @@ private suspend fun PointerInputScope.watchTouches(tooltip: ViewerTooltipState) 
 
 @Composable
 private fun TooltipBubbles(tooltip: ViewerTooltipState, colors: ViewerColors, fontFamily: FontFamily, side: Dp) {
-    var shown by remember { mutableStateOf(emptyList<ViewerTooltipTip>()) }
     val current = tooltip.current
-    LaunchedEffect(current) { if (current != null && current !in shown) shown = shown + current }
-    for (tip in shown) {
+    LaunchedEffect(current) { if (current != null) tooltip.appeared(current) }
+    for (tip in tooltip.shown) {
         key(tip) {
             val alpha = remember { Animatable(0f) }
             val leaving = tip !== current
             LaunchedEffect(leaving) {
                 if (leaving) {
                     alpha.animateTo(0f, tween(FADE_MS, easing = ACCELERATE_QUAD))
-                    shown = shown - tip
+                    tooltip.faded(tip)
                 } else {
                     alpha.animateTo(1f, tween(FADE_MS, easing = DECELERATE_QUAD))
                 }
             }
             TooltipBubble(tip, if (leaving) "" else TOOLTIP_TAG, { alpha.value }, colors, fontFamily, side)
+        }
+    }
+}
+
+@Composable
+private fun TooltipAnnouncers(tooltip: ViewerTooltipState) {
+    Row {
+        for (announcer in 0 until ANNOUNCERS) {
+            val text = tooltip.announced(announcer)
+            Box(
+                Modifier.size(ANNOUNCER_SIZE).semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    if (text.isNotEmpty()) contentDescription = text
+                }
+            )
         }
     }
 }
@@ -187,9 +261,10 @@ private fun TooltipBubble(tip: ViewerTooltipTip, tag: String, alpha: () -> Float
         },
         modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha() }
     ) { measurables, constraints ->
-        val area = ViewerTooltipPlacement.area(constraints.maxWidth, constraints.maxHeight, side.roundToPx(), EDGE.roundToPx(), tip.column)
+        val screen = ViewerTooltipPlacement.area(constraints.maxWidth, constraints.maxHeight, side.roundToPx(), EDGE.roundToPx(), tip.column)
+        val area = tip.bounds?.let { ViewerTooltipPlacement.within(screen, it) } ?: screen
         val bubble = measurables.single().measure(Constraints(maxWidth = area.width.coerceAtLeast(0)))
-        val at = ViewerTooltipPlacement.place(tip.anchor, IntSize(bubble.width, bubble.height), area, GAP.roundToPx())
+        val at = ViewerTooltipPlacement.place(tip.anchor, IntSize(bubble.width, bubble.height), area, GAP.roundToPx(), keepsInside = tip.bounds != null)
         layout(constraints.maxWidth, constraints.maxHeight) { bubble.place(at) }
     }
 }
@@ -248,7 +323,7 @@ private class ViewerTooltipNode(
             val pointer = awaitTooltipPress(ignoresScrollStop)
             if (pointer == null || !shown()) return@awaitEachGesture
             val tooltip = currentValueOf(LocalViewerTooltip) ?: return@awaitEachGesture
-            tooltip.show(text, anchor(tooltip), column(tooltip))
+            tooltip.show(text, anchor(tooltip), tooltip.columnOf(currentValueOf(LocalViewerTooltipColumn)?.coordinates))
             currentValueOf(LocalHapticFeedback).performHapticFeedback(HapticFeedbackType.LongPress)
             if (yieldsToScroll) {
                 awaitReleaseOrScroll(pointer)
@@ -261,21 +336,10 @@ private class ViewerTooltipNode(
         }
     }
 
-    private fun column(tooltip: ViewerTooltipState): IntRect? {
-        val panel = currentValueOf(LocalViewerTooltipColumn)?.coordinates?.takeIf { it.isAttached } ?: return null
-        val host = tooltip.host?.takeIf { it.isAttached } ?: return null
-        val box = host.localBoundingBoxOf(panel, clipBounds = false)
-        return IntRect(box.left.roundToInt(), box.top.roundToInt(), box.right.roundToInt(), box.bottom.roundToInt())
-    }
-
     private fun anchor(tooltip: ViewerTooltipState): IntRect {
-        val coordinates = requireLayoutCoordinates()
-        val host = tooltip.host?.takeIf { it.isAttached }
-        val origin = host?.localPositionOf(coordinates, Offset.Zero) ?: coordinates.positionInRoot()
         val density = requireDensity()
-        return ViewerTooltipPlacement.anchor(
-            origin,
-            coordinates.size,
+        return tooltip.anchorOf(
+            requireLayoutCoordinates(),
             center?.let { with(density) { it.toPx() } },
             height?.let { with(density) { it.toPx() } }
         )
@@ -307,6 +371,8 @@ internal suspend fun AwaitPointerEventScope.awaitReleaseOrScroll(pointer: Pointe
 const val TOOLTIP_TAG = "tooltip"
 
 private val ALWAYS_SHOWN = { true }
+private const val ANNOUNCERS = 2
+private val ANNOUNCER_SIZE = 1.dp
 private val ACCELERATE_QUAD = Easing { it * it }
 private val DECELERATE_QUAD = Easing { 1f - (1f - it) * (1f - it) }
 private const val HIDE_AFTER_RELEASE_MS = 1500L

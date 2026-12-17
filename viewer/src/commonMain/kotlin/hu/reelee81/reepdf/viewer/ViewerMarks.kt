@@ -41,12 +41,12 @@ class ViewerMarkPath(val verbs: ByteArray, val points: FloatArray) {
             else -> throw IllegalArgumentException("Unknown path verb $verb")
         }
 
-        fun rects(rects: FloatArray): ViewerMarkPath {
-            val count = ViewerTextRects.count(rects)
+        fun rectangles(rectangles: FloatArray): ViewerMarkPath {
+            val count = ViewerTextRectangles.count(rectangles)
             val verbs = ByteArray(count * 5)
             val points = FloatArray(count * 8)
             for (index in 0 until count) {
-                val rect = ViewerTextRects.rect(rects, index)
+                val rect = ViewerTextRectangles.rect(rectangles, index)
                 for (verb in 0 until 5) verbs[index * 5 + verb] = if (verb == 0) MOVE else if (verb == 4) CLOSE else LINE
                 val corners = floatArrayOf(rect.left, rect.top, rect.right, rect.top, rect.right, rect.bottom, rect.left, rect.bottom)
                 corners.copyInto(points, index * 8)

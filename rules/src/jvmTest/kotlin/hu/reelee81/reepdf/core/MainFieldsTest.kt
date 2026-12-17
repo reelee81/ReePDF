@@ -42,6 +42,25 @@ class MainFieldsTest {
     }
 
     @Test
+    fun forbiddenCharactersAreRefusedAndReportedWhileTabsAndLineBreaksDropSilently() {
+        assertTyped(MainField.NAME, "Label", 5, 5, "/", FieldEdit.Filtered("", "/"))
+        assertTyped(MainField.NAME, "", 0, 0, "1\"2<3>4|5:6*7?8/9\\0", FieldEdit.Filtered("1234567890", "\"<>|:*?/\\"))
+        assertTyped(MainField.NAME, "Label", 5, 5, "\t", FieldEdit.Filtered(""))
+        assertTyped(MainField.NAME, "", 0, 0, "Own\tLabel", FieldEdit.Filtered("OwnLabel"))
+        assertTyped(MainField.NAME, "", 0, 0, "Own${Char(1)}Label${Char(0x7F)}", FieldEdit.Filtered("OwnLabel", "${Char(1)}${Char(0x7F)}"))
+        assertTyped(MainField.NAME, "", 0, 0, "Own/\nLabel", FieldEdit.Filtered("OwnLabel", "/"))
+        assertTyped(MainField.NAME, "", 0, 0, " Own Label_[YYYY] ő.pdf. ", FieldEdit.Kept)
+    }
+
+    @Test
+    fun aFileNameSetByCodeShowsForbiddenCharactersAsUnderscores() {
+        assertSet(MainField.NAME, "Own/Label:Sheet\tBand", "Own_Label_Sheet_Band")
+        assertSet(MainField.NAME, "Own?\nLabel", "Own_Label")
+        assertSet(MainField.NAME, "Own${Char(1)}Label${Char(0x7F)}", "Own_Label_")
+        assertSet(MainField.NAME, "CON", "CON")
+    }
+
+    @Test
     fun theLengthLimitNeverSplitsASurrogatePair() {
         assertTyped(MainField.X, "", 0, 0, "12😀", FieldEdit.Cut(2))
         assertTyped(MainField.X, "12", 2, 2, "😀", FieldEdit.Cut(0))
@@ -193,6 +212,20 @@ class MainFieldsTest {
     }
 
     @Test
+    fun aReservedOrHiddenFileNameIsReportedAndAPdfEndingAloneCountsAsEmpty() {
+        assertError(MainField.NAME, "CON", false, MainFieldError.RESERVED_NAME)
+        assertError(MainField.NAME, "nul.txt", true, MainFieldError.RESERVED_NAME)
+        assertError(MainField.NAME, " com¹ .pdf ", false, MainFieldError.RESERVED_NAME)
+        assertError(MainField.NAME, "CONTRACT", false, null)
+        assertError(MainField.NAME, "COM10", true, null)
+        assertError(MainField.NAME, ".hidden", false, MainFieldError.HIDDEN_NAME)
+        assertError(MainField.NAME, " .hidden.PDF", true, MainFieldError.HIDDEN_NAME)
+        assertError(MainField.NAME, ".pdf", true, MainFieldError.NO_FILE_NAME)
+        assertError(MainField.NAME, " .PDF ", false, MainFieldError.NO_FILE_NAME)
+        assertError(MainField.NAME, "Label.", false, null)
+    }
+
+    @Test
     fun theHintNamesTheFirstTemplateOnlyForOneByOne() {
         assertHint("1", "1", templates.first)
         assertHint("2", "1", templates.second)
@@ -215,6 +248,15 @@ class MainFieldsTest {
         assertOutput("", "1", "2", templates.second)
         assertOutput("", "0", "1", templates.first)
         assertOutput("", "abc", "1", templates.first)
+    }
+
+    @Test
+    fun theOutputDropsOneTypedPdfEnding() {
+        assertOutput("Invoice.pdf", "1", "1", "Invoice")
+        assertOutput("Invoice.PDF.pdf", "2", "2", "Invoice.PDF")
+        assertOutput(" Invoice .pdf ", "1", "1", "Invoice ")
+        assertOutput(" .pdf ", "2", "1", templates.second)
+        assertOutput("Invoice.", "1", "1", "Invoice.")
     }
 
     @Test

@@ -1,6 +1,17 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.insert
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.text.TextRange
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -8,6 +19,37 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ViewerFieldKeysTest {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+    }
+
+    @Test
+    fun aTabArrivingAloneIsTakenBackAndClosesLikeTheTabKey() {
+        val tab = ViewerFieldTab()
+        val closes = closes(tab)
+        val field = TextFieldState("Label", TextRange(5))
+        field.typed(tab) { insert(5, "\t") }
+        field.typed(tab) { replace(0, 5, "\t") }
+        assertEquals("Label 2", "${field.text} ${closes()}")
+    }
+
+    @Test
+    fun aTabInsideLongerTextOrBesideAnotherChangeIsLeftToTheField() {
+        val tab = ViewerFieldTab()
+        val closes = closes(tab)
+        val field = TextFieldState("Label", TextRange(5))
+        field.typed(tab) { insert(5, "\tSheet") }
+        field.typed(tab) {
+            insert(0, "1")
+            insert(6, "\t")
+        }
+        field.typed(tab) { insert(0, "2") }
+        assertEquals("21Label\t\tSheet 0", "${field.text} ${closes()}")
+    }
+
     @Test
     fun arrowsAndPageKeysAreTheFieldsButNeverLeaveIt() {
         for (key in STAYING_KEYS) {
@@ -61,6 +103,20 @@ class ViewerFieldKeysTest {
         assertFalse(copies(Key.Copy, ctrl = true))
         assertFalse(copies(Key.Copy, ctrl = false, shift = true))
         for (key in listOf(Key.X, Key.V, Key.A, Key.Z)) assertFalse(copies(key, ctrl = true))
+    }
+
+    private fun closes(tab: ViewerFieldTab): () -> Int {
+        var count = 0
+        scope.launch { tab.follow { count++ } }
+        return { count }
+    }
+
+    private fun TextFieldState.typed(tab: ViewerFieldTab, change: TextFieldBuffer.() -> Unit) {
+        edit {
+            change()
+            with(tab) { transformInput() }
+        }
+        Snapshot.sendApplyNotifications()
     }
 
     private fun copies(key: Key, ctrl: Boolean, shift: Boolean = false, alt: Boolean = false, meta: Boolean = false): Boolean =

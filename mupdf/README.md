@@ -152,7 +152,7 @@ and with a random function test; on Android (ARM) the output is unchanged.
     `pdf_authenticate_password()` (to PDFDocEncoding for revisions 2 to 4,
     which drops the characters it does not have, and the SASLprep step for
     revisions 5 and 6). A file encrypted with the UTF-8 bytes of a
-    non-ASCII password therefore opens, and the bytes do not depend on how
+    non-ASCII password therefore opens. The bytes also do not depend on how
     the JVM passes text to native code (Android and desktop JVMs differ for
     characters outside the Basic Multilingual Plane). The bytes may contain
     zero bytes; the rule against an empty owner password looks at their
@@ -226,7 +226,7 @@ check against a given release, for example the current one after editing a
 patch. Exit code: 0 up to date, 3 newer release available, 1 error.
 
 To rebase the patches on a new release, set its version and commits in
-`build.sh`, fetch it (`bash mupdf/build.sh fetch`), copy the source without
+`build.sh` and fetch it (`bash mupdf/build.sh fetch`). Copy the source without
 the `.git` folders into a new git repository, commit it, and apply the
 patches with `git am`, fixing by hand the ones that do not apply. Then run
 `git format-patch --zero-commit --no-signature` and replace the part of each

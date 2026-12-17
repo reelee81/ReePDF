@@ -46,7 +46,7 @@ class PdfSharingFlowTest {
     private var saves = 0
     private val single = NupConfig(1, 1, 0, isLandscape = false, drawFrame = false, scaleIndividually = false, fitIndividually = false)
     private val grid = NupConfig(2, 2, 5, isLandscape = false, drawFrame = false, scaleIndividually = false, fitIndividually = false)
-    private val password = "titok".toByteArray(Charsets.UTF_8)
+    private val password = "secret".toByteArray(Charsets.UTF_8)
 
     @Before
     fun setUp() {
@@ -323,13 +323,13 @@ class PdfSharingFlowTest {
     }
 
     private fun export(password: ByteArray? = this.password) = PdfOutputOperation(
-        files = PdfOutputOperation.Files(dir, nup(), setOf("nup_temp.pdf", "source_temp", "source_temp_copy", "nup_temp_copy.pdf")),
+        files = PdfOutputOperation.Files(File(dir, "output"), nup()),
         input = PdfOutputOperation.Input(
             baseName = "Labels",
             password = password,
             packed = true,
             batchSize = 2,
-            messages = PdfOutputOperation.Messages("layout missing", "name reserved", "replace failed", "rename failed"),
+            messages = PdfOutputOperation.Messages("layout missing", "replace failed", "rename failed"),
             budget = Long.MAX_VALUE,
             direct = false
         ),

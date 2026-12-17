@@ -2,11 +2,11 @@ package hu.reelee81.reepdf.pdf
 
 class PdfTextPoint(val x: Float, val y: Float)
 
-class PdfTextSpan(val from: PdfTextPoint, val to: PdfTextPoint, val rects: FloatArray)
+class PdfTextSpan(val from: PdfTextPoint, val to: PdfTextPoint, val rectangles: FloatArray)
 
-class PdfTextHits(val rects: FloatArray, val starts: IntArray) {
+class PdfTextHits(val rectangles: FloatArray, val starts: IntArray) {
     init {
-        require(starts.isNotEmpty() && starts.first() == 0 && starts.last() * RECT_SIZE == rects.size) {
+        require(starts.isNotEmpty() && starts.first() == 0 && starts.last() * RECT_SIZE == rectangles.size) {
             "Hit starts do not match the rectangles"
         }
     }
@@ -34,7 +34,7 @@ class PdfTextBaselines(val runs: FloatArray, val estimated: Int) {
     }
 }
 
-class PdfTextHighlight(val rects: FloatArray, val boxes: FloatArray) {
+class PdfTextHighlight(val rectangles: FloatArray, val boxes: FloatArray) {
     val start: PdfTextPoint?
         get() = if (boxes.isEmpty()) null else PdfTextPoint(boxes[0], (boxes[1] + boxes[3]) / 2)
 

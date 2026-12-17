@@ -100,15 +100,10 @@ static void json_string(const char *s)
 
 static void hex_digest(const unsigned char digest[16], char out[33])
 {
-	static const char digits[] = "0123456789abcdef";
 	int i;
 
 	for (i = 0; i < 16; i++)
-	{
-		out[2 * i] = digits[digest[i] >> 4];
-		out[2 * i + 1] = digits[digest[i] & 15];
-	}
-	out[32] = 0;
+		snprintf(out + 2 * i, 3, "%02x", digest[i]);
 }
 
 static void caught(fz_context *ctx, outcome *o)

@@ -3,12 +3,12 @@ package hu.reelee81.reepdf.pdf
 import com.artifex.mupdf.fitz.Quad
 
 internal object PdfTextQuads {
-    fun put(rects: FloatArray, index: Int, quad: Quad, left: Float, top: Float) {
+    fun put(rectangles: FloatArray, index: Int, quad: Quad, left: Float, top: Float) {
         val offset = index * PdfTextHits.RECT_SIZE
-        rects[offset] = minX(quad) - left
-        rects[offset + 1] = minY(quad) - top
-        rects[offset + 2] = maxX(quad) - left
-        rects[offset + 3] = maxY(quad) - top
+        rectangles[offset] = minX(quad) - left
+        rectangles[offset + 1] = minY(quad) - top
+        rectangles[offset + 2] = maxX(quad) - left
+        rectangles[offset + 3] = maxY(quad) - top
     }
 
     private fun minX(quad: Quad) = minOf(quad.ul_x, quad.ur_x, quad.ll_x, quad.lr_x)

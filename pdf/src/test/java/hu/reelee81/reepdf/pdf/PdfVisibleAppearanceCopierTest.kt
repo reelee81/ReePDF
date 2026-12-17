@@ -94,10 +94,10 @@ class PdfVisibleAppearanceCopierTest {
     fun inheritedFormValueAndDocumentDefaultFontAreRegeneratedOnlyForMissingAppearance() {
         val original = makePdf { pdf ->
             val font = pdf.addFont(PdfFontFactory.createFont())
-            val fonts = PdfDictionary().apply { put(PdfName("Helv"), font.pdfObject) }
+            val fonts = PdfDictionary().apply { put(PdfName("Sans"), font.pdfObject) }
             val form = PdfDictionary().apply {
                 put(PdfName.Fields, PdfArray())
-                put(PdfName.DA, PdfString("/Helv 12 Tf 0 g"))
+                put(PdfName.DA, PdfString("/Sans 12 Tf 0 g"))
                 put(PdfName.DR, PdfDictionary().apply { put(PdfName.Font, fonts) })
             }
             pdf.catalog.pdfObject.put(PdfName.AcroForm, form)
@@ -259,14 +259,14 @@ class PdfVisibleAppearanceCopierTest {
     }
 
     @Test
-    fun pushbuttonWithoutAppearanceIsNotGenerated() {
+    fun pushButtonWithoutAppearanceIsNotGenerated() {
         val original = makePdf { pdf ->
             val font = pdf.addFont(PdfFontFactory.createFont())
             pdf.catalog.pdfObject.put(PdfName.AcroForm, PdfDictionary().apply {
                 put(PdfName.Fields, PdfArray())
-                put(PdfName.DA, PdfString("/Helv 12 Tf 0 g"))
+                put(PdfName.DA, PdfString("/Sans 12 Tf 0 g"))
                 put(PdfName.DR, PdfDictionary().apply {
-                    put(PdfName.Font, PdfDictionary().apply { put(PdfName("Helv"), font.pdfObject) })
+                    put(PdfName.Font, PdfDictionary().apply { put(PdfName("Sans"), font.pdfObject) })
                 })
             })
             val button = baseWidget(40f).apply {
@@ -291,9 +291,9 @@ class PdfVisibleAppearanceCopierTest {
     fun annotationsWithoutPrintAreNotPaintedButFieldsWithoutPrintAre() {
         val original = makePdf { pdf ->
             for ((index, entry) in listOf(
-                Triple(PdfName.Ink, 0, "NOPRINT INK"),
-                Triple(PdfName.Stamp, FLAG_NO_VIEW, "NOPRINT STAMP"),
-                Triple(PdfName.Widget, 0, "NOPRINT FIELD")
+                Triple(PdfName.Ink, 0, "NO PRINT INK"),
+                Triple(PdfName.Stamp, FLAG_NO_VIEW, "NO PRINT STAMP"),
+                Triple(PdfName.Widget, 0, "NO PRINT FIELD")
             ).withIndex()) {
                 val annotation = baseWidget(40f + index * 40f).apply {
                     put(PdfName.Subtype, entry.first)
@@ -305,9 +305,9 @@ class PdfVisibleAppearanceCopierTest {
         }
         PdfDocument(PdfReader(ByteArrayInputStream(import(original)))).use { pdf ->
             val text = PdfTextExtractor.getTextFromPage(pdf.getPage(1))
-            assertFalse(text.contains("NOPRINT INK"))
-            assertFalse(text.contains("NOPRINT STAMP"))
-            assertTrue(text.contains("NOPRINT FIELD"))
+            assertFalse(text.contains("NO PRINT INK"))
+            assertFalse(text.contains("NO PRINT STAMP"))
+            assertTrue(text.contains("NO PRINT FIELD"))
             assertTrue(pdf.getPage(1).annotations.isEmpty())
         }
     }
@@ -316,7 +316,7 @@ class PdfVisibleAppearanceCopierTest {
     fun existingAppearanceIsPaintedForNoViewHiddenPrintAndTextAnnotations() {
         val original = makePdf { pdf ->
             for ((subtype, flags, text) in listOf(
-                Triple(PdfName.Widget, FLAG_NO_VIEW, "NOVIEW FIELD"),
+                Triple(PdfName.Widget, FLAG_NO_VIEW, "NO VIEW FIELD"),
                 Triple(PdfName.Ink, FLAG_HIDDEN or FLAG_PRINT, "HIDDEN PRINT INK"),
                 Triple(PdfName.Text, FLAG_PRINT, "NOTE ICON")
             )) {
@@ -330,7 +330,7 @@ class PdfVisibleAppearanceCopierTest {
         }
         PdfDocument(PdfReader(ByteArrayInputStream(import(original)))).use { pdf ->
             val text = PdfTextExtractor.getTextFromPage(pdf.getPage(1))
-            assertTrue(text.contains("NOVIEW FIELD"))
+            assertTrue(text.contains("NO VIEW FIELD"))
             assertTrue(text.contains("HIDDEN PRINT INK"))
             assertTrue(text.contains("NOTE ICON"))
             assertTrue(pdf.getPage(1).annotations.isEmpty())
@@ -436,13 +436,13 @@ class PdfVisibleAppearanceCopierTest {
             val font = pdf.addFont(PdfFontFactory.createFont())
             pdf.catalog.pdfObject.put(PdfName.AcroForm, PdfDictionary().apply {
                 put(PdfName.Fields, PdfArray())
-                put(PdfName.DA, PdfString("/Helv 12 Tf 0 g"))
+                put(PdfName.DA, PdfString("/Sans 12 Tf 0 g"))
                 put(PdfName.DR, PdfDictionary().apply {
-                    put(PdfName.Font, PdfDictionary().apply { put(PdfName("Helv"), font.pdfObject) })
+                    put(PdfName.Font, PdfDictionary().apply { put(PdfName("Sans"), font.pdfObject) })
                 })
             })
             for ((index, pair) in listOf(
-                0 to "NOPRINT VALUE",
+                0 to "NO PRINT VALUE",
                 (FLAG_HIDDEN or FLAG_PRINT) to "HIDDEN VALUE",
                 FLAG_PRINT to "PRINTED VALUE"
             ).withIndex()) {
@@ -459,7 +459,7 @@ class PdfVisibleAppearanceCopierTest {
         PdfDocument(PdfReader(ByteArrayInputStream(import(original)))).use { pdf ->
             val text = PdfTextExtractor.getTextFromPage(pdf.getPage(1))
             assertTrue(text.contains("PRINTED VALUE"))
-            assertFalse(text.contains("NOPRINT VALUE"))
+            assertFalse(text.contains("NO PRINT VALUE"))
             assertFalse(text.contains("HIDDEN VALUE"))
         }
     }
@@ -575,9 +575,9 @@ class PdfVisibleAppearanceCopierTest {
             val shared = appearance(pdf, "VISIBLE BADGE")
             val defaults = PdfDictionary().apply {
                 put(PdfName.Fields, PdfArray())
-                put(PdfName.DA, PdfString("/Helv 12 Tf 0 g"))
+                put(PdfName.DA, PdfString("/Sans 12 Tf 0 g"))
                 put(PdfName.DR, PdfDictionary().apply {
-                    put(PdfName.Font, PdfDictionary().apply { put(PdfName("Helv"), font.pdfObject) })
+                    put(PdfName.Font, PdfDictionary().apply { put(PdfName("Sans"), font.pdfObject) })
                 })
             }
             pdf.catalog.pdfObject.put(PdfName.AcroForm, defaults)

@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.then
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -60,12 +61,13 @@ internal fun ViewerTypingField(editor: ViewerEditor, focusRequests: Int, fontFam
         keyboard?.show()
     }
     KeyboardClosesFirst { editor.isActive && editor.typing != null }
+    val tab = rememberFieldTab(editor::commitTyping)
 
     Box(Modifier.offset(-OFFSCREEN, -OFFSCREEN).size(0.dp)) {
         BasicTextField(
             state = link.state,
             modifier = Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).fieldFocus(fieldFocus).focusRequester(focus).onPreviewKeyEvent { event -> stepsByLine(link, event) || leavesTouch(editor, event) }.fieldKeys(editor::commitTyping),
-            inputTransformation = link.input,
+            inputTransformation = tab.then(link.input),
             textStyle = TextStyle(color = Color.Transparent, fontFamily = fontFamily, fontWeight = FontWeight(mark.weight)),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             cursorBrush = SolidColor(Color.Transparent)

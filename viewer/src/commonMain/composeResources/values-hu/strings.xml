@@ -219,6 +219,10 @@
     <string name="enter_value_0_209">Adj meg 0 és 209 közötti értéket (mm)</string>
     <string name="enter_value_0_296">Adj meg 0 és 296 közötti értéket (mm)</string>
     <string name="file_name_optional">A fájlnév megadása nem kötelező</string>
+    <string name="file_name_reserved">Foglalt név, mentéskor „_” kerül elé</string>
+    <string name="file_name_hidden">A ponttal kezdődő név rejtett fájl lesz</string>
+    <string name="file_name_refused">Fájlnévben nem használható: %1$s</string>
+    <string name="file_name_refused_control">Fájlnévben nem használható jel</string>
     <plurals name="import_warning_skipped_pages">
         <item quantity="one">%1$s: %2$d oldal nem javítható, kimaradt.</item>
         <item quantity="other">%1$s: %2$d oldal nem javítható, kimaradt.</item>

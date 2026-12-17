@@ -86,13 +86,15 @@ internal fun MainPanelField(
     label: String? = null,
     fieldModifier: Modifier = Modifier,
     onTextPlaced: (LayoutCoordinates) -> Unit = {},
-    reveal: TextFieldReveal? = null
+    reveal: TextFieldReveal? = null,
+    errorBubble: () -> Boolean = { true }
 ) {
     val density = LocalDensity.current
     val focus = remember { MainFieldFocus() }
     val box = remember { MainFieldBox() }
     val edits = remember(input.state) { MainFieldEdits(input.state) }
     val finger = remember { ViewerFieldFinger() }
+    val tab = rememberFieldTab(input.onClose)
     val place = remember { BringIntoViewRequester() }
     LaunchedEffect(edits, place) { edits.follow { if (focus.focused) place.bringIntoView() } }
     val focused = focus.focused
@@ -133,7 +135,7 @@ internal fun MainPanelField(
                     .fieldKeys(input.onClose, enterCloses = kind.lines > 1)
                     .fieldFinger(finger)
                     .semantics { fieldSemantics(kind, label, errorText) },
-                inputTransformation = finger.then(input.inputTransformation?.let { edits.then(it) } ?: edits),
+                inputTransformation = finger.then(tab).then(input.inputTransformation?.let { edits.then(it) } ?: edits),
                 textStyle = text,
                 keyboardOptions = input.keyboardOptions,
                 onKeyboardAction = { input.onClose() },
@@ -154,7 +156,7 @@ internal fun MainPanelField(
                         if (errorText != null) {
                             Box(Modifier.align(Alignment.CenterEnd).offset(x = ERROR_ICON_MARGIN).requiredSize(ERROR_ICON)) {
                                 Image(errorIcon, null, Modifier.matchParentSize(), colorFilter = ColorFilter.tint(style.viewerColors.fieldErrorIcon))
-                                if (focused) MainErrorBubblePopup(errorText, box::placed, style)
+                                if (focused && errorBubble()) MainErrorBubblePopup(errorText, box::placed, style)
                             }
                         }
                     }

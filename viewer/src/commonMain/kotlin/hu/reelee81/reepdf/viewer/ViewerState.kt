@@ -350,10 +350,10 @@ class ViewerState(
         val top = view.contentTop
         var bounds: Rect? = null
         for (page in pages.visiblePages(top, top + view.contentHeight)) {
-            val rects = selection.rectsOf(page) ?: continue
-            val count = ViewerTextRects.count(rects)
+            val rectangles = selection.rectanglesOf(page) ?: continue
+            val count = ViewerTextRectangles.count(rectangles)
             if (count == 0) continue
-            val shown = screenBox(pages, view, page, ViewerTextRects.bounds(rects, 0, count))
+            val shown = screenBox(pages, view, page, ViewerTextRectangles.bounds(rectangles, 0, count))
             bounds = bounds?.let {
                 Rect(min(it.left, shown.left), min(it.top, shown.top), max(it.right, shown.right), max(it.bottom, shown.bottom))
             } ?: shown

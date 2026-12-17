@@ -9,6 +9,7 @@ import com.itextpdf.kernel.pdf.PdfVersion
 import com.itextpdf.kernel.pdf.ReaderProperties
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import java.io.File
+import java.text.Normalizer
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,7 +30,7 @@ class PdfOutputOperationTest {
     val temp = TemporaryFolder()
 
     private lateinit var dir: File
-    private val password = "titok".toByteArray(Charsets.UTF_8)
+    private val password = "secret".toByteArray(Charsets.UTF_8)
 
     @Before
     fun setUp() {
@@ -37,21 +38,21 @@ class PdfOutputOperationTest {
     }
 
     @Test
-    fun theLayoutIsCopiedUnderTheCleanedNameAndOlderExportsGo() {
+    fun theLayoutIsCopiedUnderTheCleanedNameIntoItsOwnFolderWhereOlderExportsGo() {
         writeLayout(3)
-        File(dir, "older.pdf").writeText("old export")
+        out().mkdirs()
+        File(out(), "older.pdf").writeText("old export")
+        File(out(), "notes.txt").writeText("text")
         File(dir, "nup_temp_copy.pdf").writeText("copy")
+        File(dir, "edited_1.pdf").writeText("viewer save")
         File(dir, "source_temp").mkdirs()
-        File(dir, "notes.txt").writeText("text")
 
         val result = runBlocking { operation(baseName = "Profile_2: 1").execute {} }
 
-        assertEquals(File(dir, "Profile_2_ 1.pdf"), result.file)
+        assertEquals(File(out(), "Profile_2_ 1.pdf"), result.file)
         assertArrayEquals(nup().readBytes(), result.file.readBytes())
-        assertEquals(
-            setOf("nup_temp.pdf", "nup_temp_copy.pdf", "source_temp", "notes.txt", "Profile_2_ 1.pdf"),
-            dir.list()!!.toSet()
-        )
+        assertEquals(setOf("notes.txt", "Profile_2_ 1.pdf"), out().list()!!.toSet())
+        assertEquals(setOf("nup_temp.pdf", "nup_temp_copy.pdf", "edited_1.pdf", "source_temp", "output"), dir.list()!!.toSet())
     }
 
     @Test
@@ -62,13 +63,13 @@ class PdfOutputOperationTest {
 
         val result = runBlocking { operation(packed = true).execute {} }
 
-        assertEquals(File(dir, "Profile_2.pdf"), result.file)
+        assertEquals(File(out(), "Profile_2.pdf"), result.file)
         TestPdfs.assertPacked(result.file)
         assertEquals(pageContents(nup(), null), pageContents(result.file, null))
         assertEquals(pageWidths(nup(), null), pageWidths(result.file, null))
         assertEquals(pageMarkers(nup(), null), pageMarkers(result.file, null))
         assertArrayEquals(before, nup().readBytes())
-        assertFalse(File(dir, "output_pack.work").exists())
+        assertFalse(File(out(), "output_pack.work").exists())
     }
 
     @Test
@@ -89,7 +90,7 @@ class PdfOutputOperationTest {
         assertEquals(pageContents(nup(), null), pageContents(result.file, password))
         assertEquals(pageWidths(nup(), null), pageWidths(result.file, password))
         assertEquals(pageMarkers(nup(), null), pageMarkers(result.file, password))
-        assertFalse(File(dir, "output_pack.work").exists())
+        assertFalse(File(out(), "output_pack.work").exists())
         assertEquals(5, PdfDocument(PdfReader(nup())).use { it.numberOfPages })
     }
 
@@ -132,7 +133,8 @@ class PdfOutputOperationTest {
         val result = runBlocking { operation(password = accented.toByteArray(Charsets.UTF_8), packed = true).execute {} }
 
         assertEquals(pageContents(nup(), null), pageContents(result.file, accented.toByteArray(Charsets.UTF_8)))
-        for (wrong in listOf(accented.toByteArray(Charsets.ISO_8859_1), "arvizturo tukorfurogep".toByteArray(Charsets.UTF_8))) {
+        val withoutAccents = Normalizer.normalize(accented, Normalizer.Form.NFD).filter { it.category != CharCategory.NON_SPACING_MARK }
+        for (wrong in listOf(accented.toByteArray(Charsets.ISO_8859_1), withoutAccents.toByteArray(Charsets.UTF_8))) {
             assertTrue(runCatching { pageContents(result.file, wrong) }.exceptionOrNull() is BadPasswordException)
         }
     }
@@ -172,12 +174,12 @@ class PdfOutputOperationTest {
         writeLayout(2)
         val operation = operation(password = password, packed = true)
         val result = runBlocking { operation.execute {} }
-        File(dir, "output_pack.work").writeText("left over")
+        File(out(), "output_pack.work").writeText("left over")
 
         runBlocking { operation.discard() }
 
         assertFalse(result.file.exists())
-        assertFalse(File(dir, "output_pack.work").exists())
+        assertFalse(File(out(), "output_pack.work").exists())
         assertTrue(nup().exists())
     }
 
@@ -197,8 +199,8 @@ class PdfOutputOperationTest {
             operation.discard()
         }
 
-        assertFalse(File(dir, "Profile_2.pdf").exists())
-        assertFalse(File(dir, "output_pack.work").exists())
+        assertFalse(File(out(), "Profile_2.pdf").exists())
+        assertFalse(File(out(), "output_pack.work").exists())
         assertArrayEquals(before, nup().readBytes())
     }
 
@@ -206,7 +208,7 @@ class PdfOutputOperationTest {
     fun whenTheExportCannotBeWrittenTheOperationFailsAndTheLayoutIsLeftAlone() {
         writeLayout(2)
         val before = nup().readBytes()
-        File(dir, "Profile_2.pdf").mkdirs()
+        File(out(), "Profile_2.pdf").mkdirs()
 
         for ((pwd, packed) in listOf(null to false, null to true, password to true)) {
             val operation = operation(password = pwd, packed = packed)
@@ -216,35 +218,48 @@ class PdfOutputOperationTest {
 
             assertTrue(failure != null)
             assertArrayEquals(before, nup().readBytes())
-            assertTrue(File(dir, "Profile_2.pdf").isDirectory)
-            assertFalse(File(dir, "output_pack.work").exists())
+            assertTrue(File(out(), "Profile_2.pdf").isDirectory)
+            assertFalse(File(out(), "output_pack.work").exists())
         }
     }
 
     @Test
-    fun aNameOfAWorkFileFailsAndChangesNothing() {
+    fun theNamesOfTheWorkFilesAreFreeAndLeaveTheWorkFilesAlone() {
         writeLayout(2)
         val before = nup().readBytes()
-        File(dir, "older.pdf").writeText("old export")
+        File(dir, "nup_temp_copy.pdf").writeText("copy")
 
         for (name in listOf("nup_temp", "nup_temp_copy")) {
             for (packed in listOf(false, true)) {
-                val failure = runCatching {
-                    runBlocking { operation(baseName = name, password = if (packed) password else null, packed = packed).execute {} }
-                }.exceptionOrNull()
+                val secret = if (packed) password else null
+                val result = runBlocking { operation(baseName = name, password = secret, packed = packed).execute {} }
 
-                assertEquals("name reserved", failure?.message)
+                assertEquals(File(out(), "$name.pdf"), result.file)
+                assertEquals(pageContents(nup(), null), pageContents(result.file, secret))
             }
         }
         assertArrayEquals(before, nup().readBytes())
-        assertEquals(setOf("nup_temp.pdf", "older.pdf"), dir.list()!!.toSet())
+        assertEquals("copy", File(dir, "nup_temp_copy.pdf").readText())
+    }
+
+    @Test
+    fun theBaseNameKeepsItsEndingAndADeviceNameBeforeTheFirstDotGetsAPrefix() {
+        writeLayout(1)
+
+        for ((base, expected) in listOf("Invoice.pdf" to "Invoice.pdf.pdf", "Invoice." to "Invoice..pdf", "NUL.txt" to "_NUL.txt.pdf")) {
+            val result = runBlocking { operation(baseName = base).execute {} }
+
+            assertEquals(File(out(), expected), result.file)
+            assertEquals(expected, result.name)
+        }
     }
 
     @Test
     fun aDirectOpenGivesTheLayoutItselfWithTheCleanedName() {
         writeLayout(3)
         val before = nup().readBytes()
-        File(dir, "older.pdf").writeText("old export")
+        out().mkdirs()
+        File(out(), "older.pdf").writeText("old export")
 
         val operation = operation(baseName = "Profile_2: 1", direct = true)
         val result = runBlocking { operation.execute {} }
@@ -253,16 +268,18 @@ class PdfOutputOperationTest {
         assertEquals(nup(), result.file)
         assertEquals("Profile_2_ 1.pdf", result.name)
         assertArrayEquals(before, nup().readBytes())
-        assertEquals(setOf("nup_temp.pdf"), dir.list()!!.toSet())
+        assertTrue(out().list()!!.isEmpty())
+        assertEquals(setOf("nup_temp.pdf", "output"), dir.list()!!.toSet())
     }
 
     @Test
-    fun aDirectOpenStillRejectsTheNameOfAWorkFile() {
+    fun aDirectOpenTakesTheNameOfAWorkFileToo() {
         writeLayout(2)
 
-        val failure = runCatching { runBlocking { operation(baseName = "nup_temp", direct = true).execute {} } }.exceptionOrNull()
+        val result = runBlocking { operation(baseName = "nup_temp", direct = true).execute {} }
 
-        assertEquals("name reserved", failure?.message)
+        assertEquals(nup(), result.file)
+        assertEquals("nup_temp.pdf", result.name)
         assertTrue(nup().isFile)
     }
 
@@ -276,12 +293,14 @@ class PdfOutputOperationTest {
 
                 assertTrue(result.file.name.toByteArray(Charsets.UTF_8).size <= 255)
                 assertEquals(pageContents(nup(), null), pageContents(result.file, pwd))
-                assertFalse(File(dir, "output_pack.work").exists())
+                assertFalse(File(out(), "output_pack.work").exists())
             }
         }
     }
 
     private fun nup() = File(dir, "nup_temp.pdf")
+
+    private fun out() = File(dir, "output")
 
     private fun writeLayout(pages: Int) {
         val generation = PdfEditProjection.newGeneration()
@@ -322,13 +341,13 @@ class PdfOutputOperationTest {
         direct: Boolean = false,
         clock: () -> Long = { 0L }
     ) = PdfOutputOperation(
-        files = PdfOutputOperation.Files(dir, nup(), setOf("nup_temp.pdf", "source_temp", "source_temp_copy", "nup_temp_copy.pdf")),
+        files = PdfOutputOperation.Files(out(), nup()),
         input = PdfOutputOperation.Input(
             baseName = baseName,
             password = password,
             packed = packed,
             batchSize = batchSize,
-            messages = PdfOutputOperation.Messages("layout missing", "name reserved", "replace failed", "rename failed"),
+            messages = PdfOutputOperation.Messages("layout missing", "replace failed", "rename failed"),
             budget = budget,
             direct = direct
         ),

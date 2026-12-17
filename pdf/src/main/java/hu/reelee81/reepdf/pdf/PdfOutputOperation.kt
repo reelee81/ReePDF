@@ -21,9 +21,9 @@ class PdfOutputOperation(
     private val input: Input,
     private val progress: PdfLayoutChangeOperation.Progress
 ) {
-    class Files(val workDir: File, val nup: File, val protectedNames: Set<String>)
+    class Files(val dir: File, val nup: File)
 
-    class Messages(val layoutMissing: String, val nameReserved: String, val replaceFailed: String, val renameFailed: String)
+    class Messages(val layoutMissing: String, val replaceFailed: String, val renameFailed: String)
 
     class Input(
         val baseName: String,
@@ -74,11 +74,10 @@ class PdfOutputOperation(
 
     private fun namedTarget(): File {
         val safe = OutputFileName.sanitizeBase(input.baseName)
-        if ("$safe.pdf" in files.protectedNames) throw IOException(input.messages.nameReserved)
+        files.dir.mkdirs()
+        OutputExports.removeOld(files.dir)
 
-        OutputExports.removeOld(files.workDir, files.protectedNames)
-
-        val out = File(files.workDir, "$safe.pdf")
+        val out = File(files.dir, "$safe.pdf")
         output = out
         return out
     }
@@ -89,7 +88,7 @@ class PdfOutputOperation(
         return out
     }
 
-    private fun packWork(): File = File(files.workDir, PACK_WORK_NAME)
+    private fun packWork(): File = File(files.dir, PACK_WORK_NAME)
 
     private fun packNamed(password: ByteArray?, stage: (Long) -> PdfProgress, ensureActive: () -> Unit): File {
         val out = namedTarget()

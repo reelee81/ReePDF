@@ -278,7 +278,11 @@ class ViewerStringsTest {
             "enter_value_1_100",
             "enter_value_0_209",
             "enter_value_0_296",
-            "file_name_optional"
+            "file_name_optional",
+            "file_name_reserved",
+            "file_name_hidden",
+            "file_name_refused",
+            "file_name_refused_control"
         )
         val UNTRANSLATED = setOf("position_x", "position_y")
         val VIEWER_PLURALS = setOf("import_warning_skipped_pages")

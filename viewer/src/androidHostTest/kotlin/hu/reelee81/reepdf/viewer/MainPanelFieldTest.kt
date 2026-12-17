@@ -79,6 +79,22 @@ class MainPanelFieldTest {
     }
 
     @Test
+    fun theFileNameFieldReportsTheCharactersItRefused() {
+        val refused = mutableListOf<String>()
+        val field = TextFieldState("Label", TextRange(5))
+        val typing = MainFieldTyping(MainField.NAME) { refused += it }
+        field.edit {
+            insert(5, "/1:2\t")
+            with(typing) { transformInput() }
+        }
+        field.edit {
+            insert(0, "Own")
+            with(typing) { transformInput() }
+        }
+        assertEquals("OwnLabel12 [/:]", "${field.text} $refused")
+    }
+
+    @Test
     fun movingOnlyTheCursorLeavesTheAskingToCompose() {
         val field = Typed("155")
         field.keyed { selection = TextRange(0, 2) }

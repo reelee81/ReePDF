@@ -57,7 +57,11 @@ import hu.reelee81.reepdf.viewer.resources.enter_value_0_100
 import hu.reelee81.reepdf.viewer.resources.enter_value_0_209
 import hu.reelee81.reepdf.viewer.resources.enter_value_0_296
 import hu.reelee81.reepdf.viewer.resources.enter_value_1_100
+import hu.reelee81.reepdf.viewer.resources.file_name_hidden
 import hu.reelee81.reepdf.viewer.resources.file_name_optional
+import hu.reelee81.reepdf.viewer.resources.file_name_refused
+import hu.reelee81.reepdf.viewer.resources.file_name_refused_control
+import hu.reelee81.reepdf.viewer.resources.file_name_reserved
 import hu.reelee81.reepdf.viewer.resources.file_type_text
 import hu.reelee81.reepdf.viewer.resources.landscape
 import hu.reelee81.reepdf.viewer.resources.load_reeprofile1
@@ -398,12 +402,31 @@ private fun PanelField(
         )
     }
     val error = fields.error(field)?.let { stringResource(errorText(it)) }
+    val tooltip = LocalViewerTooltip.current
+    FieldRefusal(fields, places, field, tooltip)
     MainPanelField(
         kind, input, hint, error, style, modifier, label,
         fieldModifier = Modifier.testTag(MainPanelTags.field(field)).onGloballyPositioned { places.fieldPlaced(field, it) },
         onTextPlaced = { places.textPlaced(field, it) },
-        reveal = inView.of(field)
+        reveal = inView.of(field),
+        errorBubble = { tooltip?.showing(field) != true }
     )
+}
+
+@Composable
+private fun FieldRefusal(fields: MainScreenFields, places: MainPanelPlaces, field: MainField, tooltip: ViewerTooltipState?) {
+    val refusal = fields.refusal?.takeIf { it.field == field } ?: return
+    val text = if (refusal.shown.isEmpty()) {
+        stringResource(Res.string.file_name_refused_control)
+    } else {
+        stringResource(Res.string.file_name_refused, refusal.shown)
+    }
+    val column = LocalViewerTooltipColumn.current
+    val area = LocalMainPanelArea.current
+    LaunchedEffect(refusal) {
+        places.box(field)?.let { tooltip?.announce(text, it, column?.coordinates, area?.free(), field) }
+        fields.refusalShown(refusal)
+    }
 }
 
 private fun errorText(error: MainFieldError): StringResource = when (error) {
@@ -412,6 +435,8 @@ private fun errorText(error: MainFieldError): StringResource = when (error) {
     MainFieldError.RANGE_0_209 -> Res.string.enter_value_0_209
     MainFieldError.RANGE_0_296 -> Res.string.enter_value_0_296
     MainFieldError.NO_FILE_NAME -> Res.string.file_name_optional
+    MainFieldError.RESERVED_NAME -> Res.string.file_name_reserved
+    MainFieldError.HIDDEN_NAME -> Res.string.file_name_hidden
 }
 
 private val NUMBER_KEYBOARD = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next)

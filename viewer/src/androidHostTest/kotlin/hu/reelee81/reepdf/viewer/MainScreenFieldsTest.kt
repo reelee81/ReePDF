@@ -1,5 +1,6 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.foundation.text.input.insert
 import androidx.compose.ui.text.TextRange
 import hu.reelee81.reepdf.core.EditorTransfer
 import hu.reelee81.reepdf.core.FileNameTemplates
@@ -99,6 +100,33 @@ class MainScreenFieldsTest {
         fields.languageChanged()
         assertText(MainField.NAME, "Own_[YYYY]")
         assertEquals(TextRange(3, 5), name.selection)
+    }
+
+    @Test
+    fun aRefusedFileNameCharacterAsksOnceForTheBubbleWithTheVisibleCharacters() {
+        typeName("1${Char(1)}:/:2")
+        val refusal = fields.refusal
+        assertEquals("NAME : / 12", "${refusal?.field} ${refusal?.shown} ${fields.name}")
+        fields.refusalShown(refusal!!)
+        assertNull(fields.refusal)
+        typeName(Char(0x7F).toString())
+        assertEquals("NAME  12", "${fields.refusal?.field} ${fields.refusal?.shown} ${fields.name}")
+    }
+
+    @Test
+    fun anOlderShownRefusalLeavesTheNewerOne() {
+        typeName("/")
+        val older = fields.refusal!!
+        typeName("?")
+        fields.refusalShown(older)
+        assertEquals("?", fields.refusal?.shown)
+    }
+
+    @Test
+    fun aStoredFileNameShowsItsForbiddenCharactersAsUnderscores() {
+        current(MainSettings.FILE_NAME_TEMPLATE, "Own/Label\tSheet")
+        fields.loadCurrent()
+        assertText(MainField.NAME, "Own_Label_Sheet")
     }
 
     @Test
@@ -525,6 +553,13 @@ class MainScreenFieldsTest {
     private fun focus(field: MainField) {
         shell.focused = field
         fields.onFocus(field, true)
+    }
+
+    private fun typeName(text: String) {
+        fields.state(MainField.NAME).edit {
+            insert(length, text)
+            with(fields.typing(MainField.NAME)) { transformInput() }
+        }
     }
 
     private fun current(setting: MainSetting<String>, value: String) {

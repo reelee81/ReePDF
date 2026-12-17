@@ -6,17 +6,17 @@ import kotlin.math.min
 
 data class ViewerTextPoint(val x: Float, val y: Float)
 
-class ViewerTextSpan(val from: ViewerTextPoint, val to: ViewerTextPoint, val rects: FloatArray)
+class ViewerTextSpan(val from: ViewerTextPoint, val to: ViewerTextPoint, val rectangles: FloatArray)
 
-class ViewerTextHighlight(val rects: FloatArray, val start: ViewerTextPoint?, val end: ViewerTextPoint?) {
+class ViewerTextHighlight(val rectangles: FloatArray, val start: ViewerTextPoint?, val end: ViewerTextPoint?) {
     companion object {
         val NONE = ViewerTextHighlight(FloatArray(0), null, null)
     }
 }
 
-class ViewerTextHits(val rects: FloatArray, val starts: IntArray) {
+class ViewerTextHits(val rectangles: FloatArray, val starts: IntArray) {
     init {
-        require(starts.isNotEmpty() && starts.first() == 0 && starts.last() * RECT_SIZE == rects.size) {
+        require(starts.isNotEmpty() && starts.first() == 0 && starts.last() * RECT_SIZE == rectangles.size) {
             "Hit starts do not match the rectangles"
         }
     }
@@ -24,7 +24,7 @@ class ViewerTextHits(val rects: FloatArray, val starts: IntArray) {
     val count: Int
         get() = starts.size - 1
 
-    fun bounds(hit: Int): Rect = ViewerTextRects.bounds(rects, starts[hit], starts[hit + 1])
+    fun bounds(hit: Int): Rect = ViewerTextRectangles.bounds(rectangles, starts[hit], starts[hit + 1])
 
     companion object {
         const val RECT_SIZE = 4
@@ -34,21 +34,21 @@ class ViewerTextHits(val rects: FloatArray, val starts: IntArray) {
 
 class ViewerTextHandle(val page: Int, val x: Float, val y: Float, val lineHeight: Float)
 
-object ViewerTextRects {
-    fun count(rects: FloatArray): Int = rects.size / ViewerTextHits.RECT_SIZE
+object ViewerTextRectangles {
+    fun count(rectangles: FloatArray): Int = rectangles.size / ViewerTextHits.RECT_SIZE
 
-    fun rect(rects: FloatArray, index: Int): Rect {
+    fun rect(rectangles: FloatArray, index: Int): Rect {
         val offset = index * ViewerTextHits.RECT_SIZE
-        return Rect(rects[offset], rects[offset + 1], rects[offset + 2], rects[offset + 3])
+        return Rect(rectangles[offset], rectangles[offset + 1], rectangles[offset + 2], rectangles[offset + 3])
     }
 
-    fun bounds(rects: FloatArray, from: Int, until: Int): Rect {
+    fun bounds(rectangles: FloatArray, from: Int, until: Int): Rect {
         var left = Float.MAX_VALUE
         var top = Float.MAX_VALUE
         var right = -Float.MAX_VALUE
         var bottom = -Float.MAX_VALUE
         for (index in from until until) {
-            val rect = rect(rects, index)
+            val rect = rect(rectangles, index)
             left = min(left, rect.left)
             top = min(top, rect.top)
             right = max(right, rect.right)

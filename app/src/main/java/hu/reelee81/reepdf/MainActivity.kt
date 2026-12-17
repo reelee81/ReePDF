@@ -177,6 +177,7 @@ class MainActivity : AppCompatActivity() {
         private const val NUP_TEMP_NAME = "nup_temp.pdf"
         private const val SOURCE_TEMP_COPY_NAME = "source_temp_copy"
         private const val NUP_TEMP_COPY_NAME = "nup_temp_copy.pdf"
+        private const val OUTPUT_DIR_NAME = "output"
         private const val MAX_IMG_W = 8411
         private const val MAX_IMG_H = 8411
         private const val PROGRESS_TICK_MS = 500L
@@ -1997,11 +1998,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun outputOperation(password: ByteArray?, packed: Boolean, direct: Boolean = false): PdfOutputOperation =
         PdfOutputOperation(
-            files = PdfOutputOperation.Files(
-                cacheRoot,
-                nupTempFile(),
-                setOf(NUP_TEMP_NAME, SOURCE_TEMP_NAME, SOURCE_TEMP_COPY_NAME, NUP_TEMP_COPY_NAME)
-            ),
+            files = PdfOutputOperation.Files(File(cacheRoot, OUTPUT_DIR_NAME), nupTempFile()),
             input = PdfOutputOperation.Input(
                 baseName = buildOutputFileName().ifBlank { OutputFileName.defaultDate() },
                 password = password,
@@ -2009,7 +2006,6 @@ class MainActivity : AppCompatActivity() {
                 batchSize = PageBatch.PAGES,
                 messages = PdfOutputOperation.Messages(
                     layoutMissing = getString(R.string.temporary_pdf_not_found),
-                    nameReserved = getString(R.string.output_name_reserved),
                     replaceFailed = getString(R.string.failed_to_replace_original_pdf_with_encrypted_version),
                     renameFailed = getString(R.string.failed_to_rename_encrypted_pdf)
                 ),
@@ -2145,7 +2141,7 @@ class MainActivity : AppCompatActivity() {
                 val uri = withContext(Dispatchers.IO) {
                     FileProvider.getUriForFile(this@MainActivity, "$packageName.provider", named)
                 }
-                sharePdfWithViewOptions(uri)
+                sharePdfWithViewOptions(uri, named.name)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -2160,16 +2156,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildOutputFileName(): String = OutputFileName.replaceTimeTokens(screen.fields.outputTemplate())
 
-    private fun sharePdfWithViewOptions(uri: Uri) {
+    private fun sharePdfWithViewOptions(uri: Uri, name: String) {
         val chooserTitle = getString(R.string.share_pdf_file)
 
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "application/pdf"
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            val displayName = (buildOutputFileName().ifBlank { OutputFileName.defaultDate() }) + ".pdf"
-            putExtra(Intent.EXTRA_TITLE, displayName)
-            putExtra(Intent.EXTRA_SUBJECT, displayName)
+            putExtra(Intent.EXTRA_TITLE, name)
+            putExtra(Intent.EXTRA_SUBJECT, name)
         }
 
         val resolves = packageManager.queryIntentActivities(sendIntent, 0)

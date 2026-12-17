@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
+import hu.reelee81.reepdf.core.FileNameRules
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainFieldError
 import hu.reelee81.reepdf.core.MainFields
@@ -25,6 +26,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+class MainFieldRefusal(val field: MainField, val shown: String)
+
 class MainScreenFields internal constructor(
     private val scope: CoroutineScope,
     private val settings: MainScreenSettings,
@@ -39,7 +42,7 @@ class MainScreenFields internal constructor(
 ) {
     private val entered = HashMap<MainField, String>()
     private val states = MainField.entries.associateWith { TextFieldState() }
-    private val typings = MainField.entries.associateWith { MainFieldTyping(it) }
+    private val typings = MainField.entries.associateWith { field -> MainFieldTyping(field) { charactersRefused(field, it) } }
     private var inProfile = false
     private var rebuildWaiting = false
     private var restoredLeave: Pair<MainField, String?>? = null
@@ -66,6 +69,8 @@ class MainScreenFields internal constructor(
     var scale by mutableStateOf(ScaleMode.OFF)
         private set
     var password by mutableStateOf(false)
+        private set
+    var refusal: MainFieldRefusal? by mutableStateOf(null)
         private set
 
     val hint: String
@@ -191,6 +196,10 @@ class MainScreenFields internal constructor(
             insert(at, text)
             selection = TextRange(at + text.length)
         }
+    }
+
+    fun refusalShown(shown: MainFieldRefusal) {
+        if (refusal === shown) refusal = null
     }
 
     fun chooseFile() {
@@ -373,6 +382,10 @@ class MainScreenFields internal constructor(
             }
             if (isAlive() && shell.hasWorkFile && layoutChanged()) rebuild()
         }
+    }
+
+    private fun charactersRefused(field: MainField, chars: String) {
+        refusal = MainFieldRefusal(field, FileNameRules.shown(chars))
     }
 
     private fun localized(template: String): String = MainSettings.localizedTemplate(template, shell.languages, shell.templates)

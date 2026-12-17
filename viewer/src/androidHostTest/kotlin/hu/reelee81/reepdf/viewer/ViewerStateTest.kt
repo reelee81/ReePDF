@@ -547,13 +547,13 @@ class ViewerStateTest {
         override suspend fun caret(page: Int, point: ViewerTextPoint): ViewerTextPoint? = null
 
         override suspend fun highlight(page: Int, from: ViewerTextPoint?, to: ViewerTextPoint?): ViewerTextHighlight {
-            val rects = highlights(page)
-            if (rects.isEmpty()) return ViewerTextHighlight.NONE
-            val last = rects.size - ViewerTextHits.RECT_SIZE
+            val rectangles = highlights(page)
+            if (rectangles.isEmpty()) return ViewerTextHighlight.NONE
+            val last = rectangles.size - ViewerTextHits.RECT_SIZE
             return ViewerTextHighlight(
-                rects,
-                ViewerTextPoint(rects[0], (rects[1] + rects[3]) / 2),
-                ViewerTextPoint(rects[last + 2], (rects[last + 1] + rects[last + 3]) / 2)
+                rectangles,
+                ViewerTextPoint(rectangles[0], (rectangles[1] + rectangles[3]) / 2),
+                ViewerTextPoint(rectangles[last + 2], (rectangles[last + 1] + rectangles[last + 3]) / 2)
             )
         }
 

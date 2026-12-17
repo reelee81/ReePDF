@@ -21,7 +21,7 @@ class ViewerSelection(private val scope: CoroutineScope) {
 
     private var document: ViewerDocument? = null
     private var wanted: IntRange = IntRange.EMPTY
-    private val pageRects = mutableStateMapOf<Int, FloatArray>()
+    private val pageRectangles = mutableStateMapOf<Int, FloatArray>()
     private val pageEnds = HashMap<Int, Pair<ViewerTextPoint, ViewerTextPoint>>()
     private val shownParts = HashMap<Int, Part>()
     private val fetching = HashMap<Int, Pair<Part, Job>>()
@@ -47,7 +47,7 @@ class ViewerSelection(private val scope: CoroutineScope) {
             return minOf(a.page, b.page)..maxOf(a.page, b.page)
         }
 
-    fun rectsOf(page: Int): FloatArray? = pageRects[page]
+    fun rectanglesOf(page: Int): FloatArray? = pageRectangles[page]
 
     fun attach(document: ViewerDocument?) {
         clear()
@@ -68,7 +68,7 @@ class ViewerSelection(private val scope: CoroutineScope) {
             forget()
             first = Anchor(page, span.from)
             last = Anchor(page, span.to)
-            pageRects[page] = span.rects
+            pageRectangles[page] = span.rectangles
             pageEnds[page] = span.from to span.to
             shownParts[page] = Part(span.from, span.to)
             refresh()
@@ -100,18 +100,18 @@ class ViewerSelection(private val scope: CoroutineScope) {
 
     fun startHandle(): ViewerTextHandle? {
         val page = pages.takeIf { !it.isEmpty() }?.first ?: return null
-        val rects = pageRects[page] ?: return null
-        if (ViewerTextRects.count(rects) == 0) return null
-        val rect = ViewerTextRects.rect(rects, 0)
+        val rectangles = pageRectangles[page] ?: return null
+        if (ViewerTextRectangles.count(rectangles) == 0) return null
+        val rect = ViewerTextRectangles.rect(rectangles, 0)
         return ViewerTextHandle(page, rect.left, rect.bottom, rect.height)
     }
 
     fun endHandle(): ViewerTextHandle? {
         val page = pages.takeIf { !it.isEmpty() }?.last ?: return null
-        val rects = pageRects[page] ?: return null
-        val count = ViewerTextRects.count(rects)
+        val rectangles = pageRectangles[page] ?: return null
+        val count = ViewerTextRectangles.count(rectangles)
         if (count == 0) return null
-        val rect = ViewerTextRects.rect(rects, count - 1)
+        val rect = ViewerTextRectangles.rect(rectangles, count - 1)
         return ViewerTextHandle(page, rect.right, rect.bottom, rect.height)
     }
 
@@ -193,8 +193,8 @@ class ViewerSelection(private val scope: CoroutineScope) {
 
     private fun refresh() {
         val range = pages
-        pageRects.keys.filter { it !in wanted || it !in range }.forEach {
-            pageRects.remove(it)
+        pageRectangles.keys.filter { it !in wanted || it !in range }.forEach {
+            pageRectangles.remove(it)
             pageEnds.remove(it)
             shownParts.remove(it)
         }
@@ -225,7 +225,7 @@ class ViewerSelection(private val scope: CoroutineScope) {
             }
             fetching.remove(page)
             if (page in wanted && partOn(page) == part) {
-                pageRects[page] = shown.rects
+                pageRectangles[page] = shown.rectangles
                 val start = shown.start
                 val end = shown.end
                 if (start != null && end != null) pageEnds[page] = start to end else pageEnds.remove(page)
@@ -242,7 +242,7 @@ class ViewerSelection(private val scope: CoroutineScope) {
         dragTarget = null
         fetching.values.forEach { it.second.cancel() }
         fetching.clear()
-        pageRects.clear()
+        pageRectangles.clear()
         pageEnds.clear()
         shownParts.clear()
         fixed = null

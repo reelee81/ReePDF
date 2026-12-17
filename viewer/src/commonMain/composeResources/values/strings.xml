@@ -222,6 +222,10 @@
     <string name="enter_value_0_209">Enter a value between 0 and 209 (mm)</string>
     <string name="enter_value_0_296">Enter a value between 0 and 296 (mm)</string>
     <string name="file_name_optional">File name is optional</string>
+    <string name="file_name_reserved">Reserved name, saved with “_” in front</string>
+    <string name="file_name_hidden">Names starting with a dot are hidden files</string>
+    <string name="file_name_refused">Not allowed in file names: %1$s</string>
+    <string name="file_name_refused_control">Character not allowed in file names</string>
     <plurals name="import_warning_skipped_pages">
         <item quantity="one">%1$s: %2$d page could not be repaired and was left out.</item>
         <item quantity="other">%1$s: %2$d pages could not be repaired and were left out.</item>

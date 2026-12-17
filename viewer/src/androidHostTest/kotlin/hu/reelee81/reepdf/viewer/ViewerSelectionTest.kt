@@ -43,7 +43,7 @@ class ViewerSelectionTest {
         assertTrue(selection.isActive)
         assertEquals(ViewerSelection.Anchor(2, word.from), selection.first)
         assertEquals(ViewerSelection.Anchor(2, word.to), selection.last)
-        assertArrayEquals(word.rects, selection.rectsOf(2), 0f)
+        assertArrayEquals(word.rectangles, selection.rectanglesOf(2), 0f)
         assertEquals(listOf("word 2"), doc.calls)
         assertHandle(2, 10f, 30f, selection.startHandle())
         assertHandle(2, 50f, 30f, selection.endHandle())
@@ -84,8 +84,8 @@ class ViewerSelectionTest {
         assertEquals(1..2, selection.pages)
         assertNull(selection.startHandle())
         assertHandle(2, 10f, 20f, selection.endHandle())
-        assertNull(selection.rectsOf(3))
-        assertNull(selection.rectsOf(4))
+        assertNull(selection.rectanglesOf(3))
+        assertNull(selection.rectanglesOf(4))
         selection.endDrag()
         assertNull(selection.dragged)
     }
@@ -185,7 +185,7 @@ class ViewerSelectionTest {
         selection.onVisible(5..6)
 
         assertFalse(selection.beginDrag(ViewerSelection.Handle.END))
-        assertNull(selection.rectsOf(2))
+        assertNull(selection.rectanglesOf(2))
     }
 
     @Test
@@ -261,7 +261,7 @@ class ViewerSelectionTest {
         assertTrue(selection.beginDrag(ViewerSelection.Handle.END))
         selection.dragTo(3, ViewerTextPoint(60f, 15f))
 
-        assertArrayEquals(floatArrayOf(0f, 15f, 60f, 25f), selection.rectsOf(3), 0f)
+        assertArrayEquals(floatArrayOf(0f, 15f, 60f, 25f), selection.rectanglesOf(3), 0f)
         assertEquals("highlight 3 0.0,15.0 60.0,15.0", doc.calls.last())
     }
 
@@ -274,7 +274,7 @@ class ViewerSelectionTest {
         selection.clear()
 
         assertFalse(selection.isActive)
-        assertNull(selection.rectsOf(2))
+        assertNull(selection.rectanglesOf(2))
         assertNull(selection.startHandle())
         assertTrue(selection.pages.isEmpty())
     }

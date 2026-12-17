@@ -96,13 +96,13 @@ class PdfTextLettersTest {
     @Test
     fun aWordEndsAtASpaceAndAtTheEndOfItsLine() {
         val letters = page {
-            line("Telje- (kW)")
-            line("sítmény", top = 114f)
+            line("Power- (kW)")
+            line("maximum", top = 114f)
         }
 
-        assertEquals("Telje", letters.word(37f, 106f, TOLERANCE)?.text)
+        assertEquals("Power", letters.word(37f, 106f, TOLERANCE)?.text)
         assertEquals("kW", letters.word(61f, 106f, TOLERANCE)?.text)
-        assertEquals("sítmény", letters.word(12f, 120f, TOLERANCE)?.text)
+        assertEquals("maximum", letters.word(12f, 120f, TOLERANCE)?.text)
     }
 
     @Test
@@ -110,12 +110,12 @@ class PdfTextLettersTest {
         val letters = page {
             startLine(1f, 0f, false)
             add(0xF8E7, box(67.3f, 104f, 6f, 6f), 6f, false, null)
-            "gyártási".forEachIndexed { index, char -> add(char.code, box(79.3f + index * 6f, 100f, 6f, 12f), SIZE, false, null) }
+            "shipping".forEachIndexed { index, char -> add(char.code, box(79.3f + index * 6f, 100f, 6f, 12f), SIZE, false, null) }
             endLine()
         }
 
-        assertEquals("", letters.word(70f, 107f, TOLERANCE)?.text)
-        assertEquals("gyártási", letters.word(82f, 106f, TOLERANCE)?.text)
+        assertEquals(Char(0xF8E7).toString(), letters.word(70f, 107f, TOLERANCE)?.text)
+        assertEquals("shipping", letters.word(82f, 106f, TOLERANCE)?.text)
     }
 
     @Test
@@ -172,8 +172,8 @@ class PdfTextLettersTest {
     @Test
     fun aPointBetweenTwoLinesGoesToTheNearerLine() {
         val letters = page {
-            line("felső", top = 88f)
-            line("alsó", top = 102f)
+            line("upper", top = 88f)
+            line("lower", top = 102f)
         }
 
         assertPoint(10f, 94f, letters.caret(12f, 100.8f)!!.point)
@@ -183,10 +183,10 @@ class PdfTextLettersTest {
     @Test
     fun aPointBetweenStaggeredCellsStaysInItsOwnColumn() {
         val letters = page {
-            line("Sorszám", left = 58.8f, top = 458.3f, width = 6.27f)
-            line("Forgalmi", left = 112.9f, top = 451.1f, width = 5.81f)
-            line("rendszám", left = 111.3f, top = 465.5f, width = 6.21f)
-            line("Gépjármű fajtája", left = 170.9f, top = 458.3f, width = 5.59f)
+            line("Ordinal", left = 58.8f, top = 458.3f, width = 6.27f)
+            line("Register", left = 112.9f, top = 451.1f, width = 5.81f)
+            line("identity", left = 111.3f, top = 465.5f, width = 6.21f)
+            line("Delivery address", left = 170.9f, top = 458.3f, width = 5.59f)
         }
 
         assertEquals(457.1f, letters.caret(135f, 464f)!!.point.y, 0.001f)
@@ -423,9 +423,9 @@ class PdfTextLettersTest {
             endLine()
         }
 
-        val rects = letters.centered(arrayOf(box(10f, 100f, 12f, 12f)), 5f, 50f)
+        val rectangles = letters.centered(arrayOf(box(10f, 100f, 12f, 12f)), 5f, 50f)
 
-        assertRect(floatArrayOf(5f, 49.76f, 17f, 61.76f), rects, 0)
+        assertRect(floatArrayOf(5f, 49.76f, 17f, 61.76f), rectangles, 0)
     }
 
     @Test
@@ -439,10 +439,10 @@ class PdfTextLettersTest {
             endLine()
         }
 
-        val rects = letters.centered(arrayOf(box(10.5f, 100f, 5f, 12f), Quad(112f, 10f, 112f, 16f, 100f, 10f, 100f, 16f)), 0f, 0f)
+        val rectangles = letters.centered(arrayOf(box(10.5f, 100f, 5f, 12f), Quad(112f, 10f, 112f, 16f, 100f, 10f, 100f, 16f)), 0f, 0f)
 
-        assertRect(floatArrayOf(10.5f, 99.76f, 15.5f, 111.76f), rects, 0)
-        assertRect(floatArrayOf(100.24f, 10f, 112.24f, 16f), rects, 1)
+        assertRect(floatArrayOf(10.5f, 99.76f, 15.5f, 111.76f), rectangles, 0)
+        assertRect(floatArrayOf(100.24f, 10f, 112.24f, 16f), rectangles, 1)
     }
 
     @Test
@@ -453,9 +453,9 @@ class PdfTextLettersTest {
             endLine()
         }
 
-        val rects = letters.centered(arrayOf(box(10f, 100f, 6f, 0.6f)), 0f, 0f)
+        val rectangles = letters.centered(arrayOf(box(10f, 100f, 6f, 0.6f)), 0f, 0f)
 
-        assertRect(floatArrayOf(10f, 90.34f, 16f, 104.38f), rects, 0)
+        assertRect(floatArrayOf(10f, 90.34f, 16f, 104.38f), rectangles, 0)
     }
 
     @Test
@@ -467,20 +467,20 @@ class PdfTextLettersTest {
             endLine()
         }
 
-        val rects = letters.centered(
+        val rectangles = letters.centered(
             arrayOf(Quad(110f, 20f, 110f, 50f, 100f, 20f, 100f, 50f), box(10f, 100f, 6f, 12f), box(300f, 300f, 6f, 12f)),
             0f,
             0f
         )
 
-        assertRect(floatArrayOf(100f, 20f, 110f, 50f), rects, 0)
-        assertRect(floatArrayOf(10f, 100f, 16f, 112f), rects, 1)
-        assertRect(floatArrayOf(300f, 300f, 306f, 312f), rects, 2)
+        assertRect(floatArrayOf(100f, 20f, 110f, 50f), rectangles, 0)
+        assertRect(floatArrayOf(10f, 100f, 16f, 112f), rectangles, 1)
+        assertRect(floatArrayOf(300f, 300f, 306f, 312f), rectangles, 2)
     }
 
-    private fun assertRect(expected: FloatArray, rects: FloatArray, index: Int) {
+    private fun assertRect(expected: FloatArray, rectangles: FloatArray, index: Int) {
         val size = PdfTextHits.RECT_SIZE
-        assertEquals(expected.toList(), rects.copyOfRange(index * size, index * size + size).map { (it * 1000f).roundToInt() / 1000f })
+        assertEquals(expected.toList(), rectangles.copyOfRange(index * size, index * size + size).map { (it * 1000f).roundToInt() / 1000f })
     }
 
     private fun assertRun(expected: FloatArray, runs: FloatArray, index: Int) {

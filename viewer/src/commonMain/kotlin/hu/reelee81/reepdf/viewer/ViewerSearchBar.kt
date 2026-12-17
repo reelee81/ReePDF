@@ -100,7 +100,8 @@ internal fun ViewerSearchBar(
     val field = remember { TextFieldState(search.query) }
     val page by rememberUpdatedState(currentPage)
     val finger = remember { ViewerFieldFinger() }
-    val typed = remember(search, finger) { finger.then { search.setQuery(asCharSequence().toString(), page()) } }
+    val tab = rememberFieldTab(closeField)
+    val typed = remember(search, finger, tab) { finger.then(tab).then { search.setQuery(asCharSequence().toString(), page()) } }
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()

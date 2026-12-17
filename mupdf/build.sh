@@ -8,7 +8,7 @@ version=1.28.7
 revision=${MUPDF_REVISION:-reepdf}
 artifact=mupdf-fitz
 api=26
-abis="armeabi-v7a arm64-v8a x86 x86_64"
+abi_list="armeabi-v7a arm64-v8a x86 x86_64"
 
 work=${MUPDF_WORK:-$root/work/mupdf_build}
 out=${MUPDF_OUT:-$here/dist}
@@ -78,8 +78,8 @@ import os, sys, zipfile
 target, base, dirs = sys.argv[1], sys.argv[2], sys.argv[4]
 stamp = tuple(int(x) for x in sys.argv[3].split(","))
 entries = []
-for dirpath, dirnames, filenames in os.walk(base):
-    dirnames.sort()
+for dirpath, folders, filenames in os.walk(base):
+    folders.sort()
     rel = os.path.relpath(dirpath, base).replace(os.sep, "/")
     if rel != "." and (dirs == "all" or rel.split("/")[0] == dirs):
         entries.append((rel + "/", None))
@@ -127,11 +127,11 @@ build() {
     echo "build: make generate"
     make -s -C "$tree/mupdf" -o source/html/css-properties.h generate
 
-    echo "build: ndk-build ($abis, android-$api, $("$gnumake" --version | head -n 1))"
+    echo "build: ndk-build ($abi_list, android-$api, $("$gnumake" --version | head -n 1))"
     GNUMAKE=$gnumake "$ndk/ndk-build" -j"$(nproc)" \
         NDK_PROJECT_PATH=null \
         APP_BUILD_SCRIPT="$tree/mupdf/platform/java/Android.mk" \
-        APP_ABI="$abis" \
+        APP_ABI="$abi_list" \
         APP_PLATFORM="android-$api" \
         APP_OPTIM=release \
         NDK_DEBUG=0 \
@@ -147,7 +147,7 @@ build() {
     zip_dir "$stage/aar/classes.jar" "$stage/classes" 1981,1,1,1,1,0 all
 
     local abi
-    for abi in $abis; do
+    for abi in $abi_list; do
         mkdir -p "$stage/aar/jni/$abi"
         cp "$libs/$abi/libmupdf_java.so" "$stage/aar/jni/$abi/"
     done

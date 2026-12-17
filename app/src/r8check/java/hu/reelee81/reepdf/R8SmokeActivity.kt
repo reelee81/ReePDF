@@ -681,13 +681,13 @@ class R8SmokeActivity : Activity() {
 
     private fun output(password: ByteArray?): File {
         val operation = PdfOutputOperation(
-            files = PdfOutputOperation.Files(dir, nup, setOf("nup_temp.pdf", "source_temp", "source_temp_copy", "nup_temp_copy.pdf")),
+            files = PdfOutputOperation.Files(File(dir, "output"), nup),
             input = PdfOutputOperation.Input(
                 baseName = "R8 smoke",
                 password = password,
                 packed = true,
                 batchSize = BATCH,
-                messages = PdfOutputOperation.Messages("layout missing", "name reserved", "replace failed", "rename failed")
+                messages = PdfOutputOperation.Messages("layout missing", "replace failed", "rename failed")
             ),
             progress = progress
         )
@@ -911,7 +911,7 @@ class R8SmokeActivity : Activity() {
         }
         if (wanted.any { it.id == page.pen.id }) checkPenDrawn(document, page, name)
         val typed = wanted.any { it.id == page.typed.id }
-        val searched = document.search(page.index, TYPED_WORD).rects.isNotEmpty()
+        val searched = document.search(page.index, TYPED_WORD).rectangles.isNotEmpty()
         check(searched == typed) { "$name: typed text ${if (typed) "not found" else "still found"} by search" }
         return found
     }
@@ -1085,10 +1085,10 @@ class R8SmokeActivity : Activity() {
         val label = "viewer page ${index + 1}"
         val limit = TEXT_RECT_LIMIT * max(sizes.widths[index], sizes.heights[index])
         val all = document.highlight(index, null, null)
-        checkRects(all.rects, limit) { "$label select all" }
+        checkRectangles(all.rectangles, limit) { "$label select all" }
         val lines = document.baselines(index, null, null)
         checkBaselines(lines, all.boxes) { "$label baselines" }
-        checkCentered(lines, all.rects) { "$label centered boxes" }
+        checkCentered(lines, all.rectangles) { "$label centered boxes" }
         checkUprightColumns(document, index, lines, label)
         val word = document.copy(index, null, null).split(WHITESPACE)
             .firstOrNull { it.length >= 2 && it.all(Char::isLetterOrDigit) } ?: return
@@ -1096,7 +1096,7 @@ class R8SmokeActivity : Activity() {
         check(hits.count >= 1) { "$label: the copied word '$word' is not found" }
         val counted = document.count(index, word)
         check(counted == hits.count) { "$label: '$word' counts $counted, the search finds ${hits.count}" }
-        checkRects(hits.rects, limit) { "$label search" }
+        checkRectangles(hits.rectangles, limit) { "$label search" }
     }
 
     private suspend fun checkUprightColumns(document: PdfViewerDocument<PdfRasterTarget>, index: Int, lines: PdfTextBaselines, label: String) {
@@ -1110,15 +1110,15 @@ class R8SmokeActivity : Activity() {
             val to = PdfTextPoint(runs[run + 2], runs[run + 3])
             val text = document.copy(index, from, to).trim()
             check(text.codePointCount(0, text.length) >= 2 && '\n' !in text) { "$label: upright line ${line + 1} copies '$text'" }
-            val boxes = document.highlight(index, from, to).rects.size / PdfTextHits.RECT_SIZE
+            val boxes = document.highlight(index, from, to).rectangles.size / PdfTextHits.RECT_SIZE
             check(boxes == 1) { "$label: upright line ${line + 1} is highlighted in $boxes boxes" }
             val needle = text.substring(0, text.offsetByCodePoints(0, 2))
             check(document.search(index, needle).count >= 1) { "$label: upright line ${line + 1} start '$needle' is not found" }
         }
     }
 
-    private fun checkBaselines(lines: PdfTextBaselines, rects: FloatArray, label: () -> String) {
-        val count = rects.size / PdfTextHits.RECT_SIZE
+    private fun checkBaselines(lines: PdfTextBaselines, rectangles: FloatArray, label: () -> String) {
+        val count = rectangles.size / PdfTextHits.RECT_SIZE
         check(lines.count == count) { "${label()}: ${lines.count} lines for $count highlighted lines" }
         check(lines.estimated == 0) { "${label()}: ${lines.estimated} of ${lines.count} lines without their first letter" }
         for (line in 0 until count) {
@@ -1127,15 +1127,15 @@ class R8SmokeActivity : Activity() {
             for (end in 0..1) {
                 val x = lines.runs[run + end * 2]
                 val y = lines.runs[run + end * 2 + 1]
-                val inside = x >= rects[rect] - BASELINE_SLACK_PT && x <= rects[rect + 2] + BASELINE_SLACK_PT &&
-                    y >= rects[rect + 1] - BASELINE_SLACK_PT && y <= rects[rect + 3] + BASELINE_SLACK_PT
-                check(inside) { "${label()}: line ${line + 1} baseline $x, $y outside its box ${rects.copyOfRange(rect, rect + 4).joinToString()}" }
+                val inside = x >= rectangles[rect] - BASELINE_SLACK_PT && x <= rectangles[rect + 2] + BASELINE_SLACK_PT &&
+                    y >= rectangles[rect + 1] - BASELINE_SLACK_PT && y <= rectangles[rect + 3] + BASELINE_SLACK_PT
+                check(inside) { "${label()}: line ${line + 1} baseline $x, $y outside its box ${rectangles.copyOfRange(rect, rect + 4).joinToString()}" }
             }
         }
     }
 
-    private fun checkCentered(lines: PdfTextBaselines, rects: FloatArray, label: () -> String) {
-        check(rects.size / PdfTextHits.RECT_SIZE == lines.count) { "${label()}: ${rects.size / PdfTextHits.RECT_SIZE} boxes for ${lines.count} lines" }
+    private fun checkCentered(lines: PdfTextBaselines, rectangles: FloatArray, label: () -> String) {
+        check(rectangles.size / PdfTextHits.RECT_SIZE == lines.count) { "${label()}: ${rectangles.size / PdfTextHits.RECT_SIZE} boxes for ${lines.count} lines" }
         for (line in 0 until lines.count) {
             val run = line * PdfTextBaselines.RUN_SIZE
             if (lines.runs[run + 7] != 0f) continue
@@ -1143,8 +1143,8 @@ class R8SmokeActivity : Activity() {
             val size = lines.runs[run + 6]
             val middleX = (lines.runs[run] + lines.runs[run + 2]) / 2
             val middleY = (lines.runs[run + 1] + lines.runs[run + 3]) / 2
-            val boxX = (rects[rect] + rects[rect + 2]) / 2
-            val boxY = (rects[rect + 1] + rects[rect + 3]) / 2
+            val boxX = (rectangles[rect] + rectangles[rect + 2]) / 2
+            val boxY = (rectangles[rect + 1] + rectangles[rect + 3]) / 2
             val lift = (boxX - middleX) * lines.runs[run + 4] + (boxY - middleY) * lines.runs[run + 5]
             check(abs(lift - TEXT_MIDDLE * size) <= CENTER_TOLERANCE * size + CENTER_TOLERANCE_PT) {
                 "${label()}: line ${line + 1} box middle $lift above its baseline, wanted ${TEXT_MIDDLE * size}"
@@ -1155,24 +1155,24 @@ class R8SmokeActivity : Activity() {
     private suspend fun checkWordBaseline(document: PdfViewerDocument<PdfRasterTarget>, word: PdfTextSpan) {
         val lines = document.baselines(0, word.from, word.to)
         check(lines.count == 1 && lines.estimated == 0) { "the word's baseline: ${lines.count} lines, ${lines.estimated} estimated" }
-        checkBaselines(lines, word.rects) { "the word's baseline" }
+        checkBaselines(lines, word.rectangles) { "the word's baseline" }
         val run = lines.runs
         val onBaseline = abs(run[1] - TEXT_BASELINE_PT) <= BASELINE_TOLERANCE_PT && abs(run[3] - TEXT_BASELINE_PT) <= BASELINE_TOLERANCE_PT
         check(onBaseline) { "the word's baseline is at ${run[1]} to ${run[3]}, the text is drawn at $TEXT_BASELINE_PT" }
         val upright = abs(run[4]) <= BASELINE_TOLERANCE_PT && abs(run[5] + 1f) <= BASELINE_TOLERANCE_PT
         check(upright && abs(run[6] - TEXT_SIZE_PT) <= BASELINE_TOLERANCE_PT) { "the word's baseline points ${run[4]}, ${run[5]} at size ${run[6]}" }
-        val middle = (word.rects[1] + word.rects[3]) / 2
+        val middle = (word.rectangles[1] + word.rectangles[3]) / 2
         val wanted = TEXT_BASELINE_PT - TEXT_MIDDLE * TEXT_SIZE_PT
         check(abs(middle - wanted) <= BASELINE_TOLERANCE_PT) { "the word's box is centered at $middle, the letters at $wanted" }
     }
 
-    private fun checkRects(rects: FloatArray, limit: Float, label: () -> String) {
-        check(rects.size % PdfTextHits.RECT_SIZE == 0) { "${label()}: ${rects.size} coordinates" }
-        for (offset in rects.indices step PdfTextHits.RECT_SIZE) {
-            val left = rects[offset]
-            val top = rects[offset + 1]
-            val right = rects[offset + 2]
-            val bottom = rects[offset + 3]
+    private fun checkRectangles(rectangles: FloatArray, limit: Float, label: () -> String) {
+        check(rectangles.size % PdfTextHits.RECT_SIZE == 0) { "${label()}: ${rectangles.size} coordinates" }
+        for (offset in rectangles.indices step PdfTextHits.RECT_SIZE) {
+            val left = rectangles[offset]
+            val top = rectangles[offset + 1]
+            val right = rectangles[offset + 2]
+            val bottom = rectangles[offset + 3]
             val inside = listOf(left, top, right, bottom).all { it.isFinite() && abs(it) <= limit }
             check(inside && right >= left && bottom >= top) { "${label()}: rectangle $left, $top, $right, $bottom" }
         }
@@ -1199,7 +1199,7 @@ class R8SmokeActivity : Activity() {
                     counter.release()
                 }
                 val limit = TEXT_RECT_LIMIT * A4_HEIGHT_PT
-                checkRects(accented.rects, limit) { "search" }
+                checkRectangles(accented.rectangles, limit) { "search" }
                 val first = hitBox(accented, 0)
                 val second = hitBox(accented, 1)
                 for (box in listOf(first, second)) {
@@ -1217,7 +1217,7 @@ class R8SmokeActivity : Activity() {
                 check(empty == null) { "a word was selected on an empty area" }
                 selectEveryWord(document)
                 dragBetweenStaggeredLines(document)
-                checkRects(document.highlight(0, null, null).rects, limit) { "select all" }
+                checkRectangles(document.highlight(0, null, null).rectangles, limit) { "select all" }
                 check(TEXT in document.copy(0, null, null)) { "select all does not copy the line" }
                 check(TEXT in document.text(0)) { "the page text misses the line" }
             } finally {
@@ -1270,10 +1270,10 @@ class R8SmokeActivity : Activity() {
         val box = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
         for (rect in hits.starts[hit] until hits.starts[hit + 1]) {
             val offset = rect * PdfTextHits.RECT_SIZE
-            box[0] = min(box[0], hits.rects[offset])
-            box[1] = min(box[1], hits.rects[offset + 1])
-            box[2] = max(box[2], hits.rects[offset + 2])
-            box[3] = max(box[3], hits.rects[offset + 3])
+            box[0] = min(box[0], hits.rectangles[offset])
+            box[1] = min(box[1], hits.rectangles[offset + 1])
+            box[2] = max(box[2], hits.rectangles[offset + 2])
+            box[3] = max(box[3], hits.rectangles[offset + 3])
         }
         return box
     }

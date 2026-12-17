@@ -80,13 +80,13 @@ class MuPdfViewerEngine private constructor(
                 count += hit.size
             }
             starts[hits.size] = count
-            val rects = FloatArray(count * PdfTextHits.RECT_SIZE)
+            val rectangles = FloatArray(count * PdfTextHits.RECT_SIZE)
             var next = 0
             for (hit in hits) {
-                letters.centered(hit, bounds.x0, bounds.y0).copyInto(rects, next * PdfTextHits.RECT_SIZE)
+                letters.centered(hit, bounds.x0, bounds.y0).copyInto(rectangles, next * PdfTextHits.RECT_SIZE)
                 next += hit.size
             }
-            return PdfTextHits(rects, starts)
+            return PdfTextHits(rectangles, starts)
         } finally {
             page.destroy()
         }
@@ -113,9 +113,9 @@ class MuPdfViewerEngine private constructor(
         }
         val quads = page.text.highlight(from, to) ?: return null
         if (quads.none { word.touches(it, tolerance) }) return null
-        val rects = page.letters.centered(quads, page.left, page.top)
-        if (rects.isEmpty()) return null
-        return PdfTextSpan(page.relative(from), page.relative(to), rects)
+        val rectangles = page.letters.centered(quads, page.left, page.top)
+        if (rectangles.isEmpty()) return null
+        return PdfTextSpan(page.relative(from), page.relative(to), rectangles)
     }
 
     override fun caret(pageIndex: Int, point: PdfTextPoint): PdfTextPoint? {
@@ -138,7 +138,7 @@ class MuPdfViewerEngine private constructor(
         val ends = page.letters.ends() ?: return PdfTextHighlight.NONE
         val quads = page.text.highlight(page.absolute(from) ?: ends.first, page.absolute(to) ?: ends.second)
         if (quads.isNullOrEmpty()) return PdfTextHighlight.NONE
-        return PdfTextHighlight(page.letters.centered(quads, page.left, page.top), rects(page, quads))
+        return PdfTextHighlight(page.letters.centered(quads, page.left, page.top), rectangles(page, quads))
     }
 
     override fun baselines(pageIndex: Int, from: PdfTextPoint?, to: PdfTextPoint?): PdfTextBaselines {
@@ -333,11 +333,11 @@ class MuPdfViewerEngine private constructor(
         }
     }
 
-    private fun rects(page: PageText, quads: Array<Quad>?): FloatArray {
+    private fun rectangles(page: PageText, quads: Array<Quad>?): FloatArray {
         if (quads == null) return FloatArray(0)
-        val rects = FloatArray(quads.size * PdfTextHits.RECT_SIZE)
-        quads.forEachIndexed { index, quad -> PdfTextQuads.put(rects, index, quad, page.left, page.top) }
-        return rects
+        val rectangles = FloatArray(quads.size * PdfTextHits.RECT_SIZE)
+        quads.forEachIndexed { index, quad -> PdfTextQuads.put(rectangles, index, quad, page.left, page.top) }
+        return rectangles
     }
 
     private class PageText(val text: StructuredText, val left: Float, val top: Float) {

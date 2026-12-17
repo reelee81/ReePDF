@@ -25,28 +25,8 @@ object OutputFileName {
 
     fun sanitizeBase(name: String, now: Date = Date(), locale: Locale = Locale.getDefault()): String {
         if (name.isBlank()) return defaultDate(now, locale)
-
-        val cleaned = buildString(name.length) {
-            for (ch in name) {
-                if (ch.code in 0x00..0x1F ||
-                    ch == '"' || ch == '<' || ch == '>' || ch == '|' ||
-                    ch == ':' || ch == '*' || ch == '?' || ch == '/' || ch == '\\'
-                ) append('_') else append(ch)
-            }
-        }
-
-        var trimmed = cleaned.trimEnd { it == ' ' || it == '.' }
-        if (trimmed.isEmpty()) trimmed = "_"
-
-        if (trimmed == "." || trimmed == "..") trimmed = "_$trimmed"
-        val reserved = setOf(
-            "CON","PRN","AUX","NUL",
-            "COM1","COM2","COM3","COM4","COM5","COM6","COM7","COM8","COM9",
-            "LPT1","LPT2","LPT3","LPT4","LPT5","LPT6","LPT7","LPT8","LPT9"
-        )
-        if (trimmed.uppercase() in reserved) trimmed = "_$trimmed"
-
-        return takeBaseBytes(trimmed)
+        val cleaned = FileNameRules.replaced(name)
+        return takeBaseBytes(if (FileNameRules.reserved(cleaned)) "_$cleaned" else cleaned)
     }
 
     private fun takeBaseBytes(text: String): String {

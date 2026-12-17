@@ -1,15 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- MAINACTIVITY THEME -->
     <style name="Theme.ReePDF" parent="Base.Theme.ReePDF" />
 
-    <!-- PDFVIEWER THEME -->
     <style name="Theme.ReePDF.PdfViewer" parent="Base.Theme.ReePDF">
         <item name="android:colorBackground">@color/pdf_viewer_sb_bg_color</item>
         <item name="android:statusBarColor">@color/pdf_viewer_sb_bg_color</item>
     </style>
 
-    <!-- BASE THEME -->
     <style name="Base.Theme.ReePDF" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:colorBackground">@color/app_background_color</item>
         <item name="android:statusBarColor">@color/app_background_color</item>
@@ -20,7 +17,6 @@
         <item name="android:textViewStyle">@style/Widget.ReePDF.TextView</item>
     </style>
 
-    <!-- NORMAL TEXT -->
     <style name="TextAppearance.ReePDF.Text.Normal" parent="TextAppearance.Material3.BodyMedium">
         <item name="android:textSize">@dimen/dp_13</item>
         <item name="fontFamily">@font/roboto</item>

@@ -52,15 +52,15 @@ internal class FakeTextDocument(override val pageCount: Int) : ViewerDocument {
         calls += "search $page $query"
         if (page in failingPages) throw IllegalStateException("broken page")
         val count = boxCounts(page)
-        val rects = FloatArray(count * ViewerTextHits.RECT_SIZE)
+        val rectangles = FloatArray(count * ViewerTextHits.RECT_SIZE)
         for (hit in 0 until count) {
             val offset = hit * ViewerTextHits.RECT_SIZE
-            rects[offset] = 10f * hit
-            rects[offset + 1] = 20f
-            rects[offset + 2] = 10f * hit + 5f
-            rects[offset + 3] = 30f
+            rectangles[offset] = 10f * hit
+            rectangles[offset + 1] = 20f
+            rectangles[offset + 2] = 10f * hit + 5f
+            rectangles[offset + 3] = 30f
         }
-        return ViewerTextHits(rects, IntArray(count + 1) { it })
+        return ViewerTextHits(rectangles, IntArray(count + 1) { it })
     }
 
     override suspend fun word(page: Int, point: ViewerTextPoint, tolerance: Float): ViewerTextSpan? {

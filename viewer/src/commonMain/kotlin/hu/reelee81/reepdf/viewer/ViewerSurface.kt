@@ -165,21 +165,6 @@ class ViewerSurface(
         plan()
     }
 
-    fun scrollToPage(page: Int) {
-        val pages = layout
-        if (pages == null || viewWidth <= 0) {
-            pendingPage = page
-            pendingSpot = null
-            return
-        }
-        val next = ViewerViewport.atPage(page, viewWidth, viewHeight, pages, zoomLimits, gutter, cover())
-        zooming = false
-        viewport = next
-        renderZoom = next.zoom
-        scrolled()
-        plan()
-    }
-
     fun hide() {
         val doc = document ?: return
         cancelRenders()

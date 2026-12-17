@@ -68,7 +68,6 @@
     <string name="jpeg_compress_failed_at">JPEG compress failed at y=%1$d</string>
     <string name="failed_to_replace_original_pdf_with_encrypted_version">Failed to replace original PDF with encrypted version</string>
     <string name="failed_to_rename_encrypted_pdf">Failed to rename encrypted PDF</string>
-    <string name="output_name_reserved">This file name is used by the app\'s working files. Choose another name.</string>
     <string name="pdf_edits_save_failed">Saving PDF edits failed: %1$s</string>
     <string name="no_app_can_open_link">No app can open the link</string>
     <string name="no_email_app">No email app found</string>

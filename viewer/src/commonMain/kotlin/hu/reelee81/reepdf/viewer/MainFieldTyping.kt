@@ -8,7 +8,7 @@ import hu.reelee81.reepdf.core.FieldEdit
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainFields
 
-internal class MainFieldTyping(private val field: MainField) : InputTransformation {
+internal class MainFieldTyping(private val field: MainField, private val onRefused: (String) -> Unit = {}) : InputTransformation {
     override fun TextFieldBuffer.transformInput() {
         val changes = changes
         val ranges = (0 until changes.changeCount).map { changes.getOriginalRange(it) to changes.getRange(it) }
@@ -21,7 +21,10 @@ internal class MainFieldTyping(private val field: MainField) : InputTransformati
                 revertAllChanges()
                 return
             }
-            is FieldEdit.Filtered -> replace(change.start, change.end, edit.text)
+            is FieldEdit.Filtered -> {
+                replace(change.start, change.end, edit.text)
+                if (edit.refused.isNotEmpty()) onRefused(edit.refused)
+            }
         }
         val zeros = MainFields.leadingZeros(field, asCharSequence())
         if (zeros > 0) delete(0, zeros)

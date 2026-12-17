@@ -72,7 +72,7 @@ class PdfVisibleAppearanceCopier(
                     if (normal?.get(appearanceState(annotation, normal)) is PdfName) continue
                     val fieldType = inherited(annotation, PdfName.FT)
                     val fieldFlags = (inherited(annotation, PdfName.Ff) as? PdfNumber)?.intValue() ?: 0
-                    if (fieldType == PdfName.Btn && fieldFlags and FIELD_PUSHBUTTON != 0) continue
+                    if (fieldType == PdfName.Btn && fieldFlags and FIELD_PUSH_BUTTON != 0) continue
                     if (fieldType == PdfName.Tx || fieldType == PdfName.Btn || fieldType == PdfName.Ch) {
                         try {
                             drawGeneratedWidget(annotation, fromPage.document, rect, contentCanvas(), toPage.document)
@@ -338,7 +338,7 @@ class PdfVisibleAppearanceCopier(
         const val FLAG_INVISIBLE = 1
         const val FLAG_HIDDEN = 2
         const val FLAG_PRINT = 4
-        const val FIELD_PUSHBUTTON = 1 shl 16
+        const val FIELD_PUSH_BUTTON = 1 shl 16
         val offState = PdfName("Off")
         val standardSubtypes = setOf(
             "Text", "Link", "FreeText", "Line", "Square", "Circle", "Polygon", "PolyLine", "Highlight",

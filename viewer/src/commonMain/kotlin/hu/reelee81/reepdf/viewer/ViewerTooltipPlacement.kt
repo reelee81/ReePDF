@@ -11,12 +11,18 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 object ViewerTooltipPlacement {
-    fun place(anchor: IntRect, bubble: IntSize, area: IntRect, gap: Int): IntOffset {
+    fun place(anchor: IntRect, bubble: IntSize, area: IntRect, gap: Int, keepsInside: Boolean = false): IntOffset {
         val centered = anchor.left + Alignment.CenterHorizontally.align(bubble.width, anchor.width, LayoutDirection.Ltr)
         val x = centered.coerceIn(area.left, max(area.left, area.right - bubble.width))
         val above = anchor.top - gap - bubble.height
-        val y = if (above >= area.top) above else anchor.bottom + gap
+        val below = anchor.bottom + gap
+        val y = if (above >= area.top || (keepsInside && below + bubble.height > area.bottom)) above else below
         return IntOffset(x, y)
+    }
+
+    fun within(area: IntRect, bounds: IntRect): IntRect {
+        val inside = IntRect(max(area.left, bounds.left), max(area.top, bounds.top), min(area.right, bounds.right), min(area.bottom, bounds.bottom))
+        return if (inside.width > 0 && inside.height > 0) inside else area
     }
 
     fun area(width: Int, height: Int, side: Int, edge: Int, column: IntRect?): IntRect {

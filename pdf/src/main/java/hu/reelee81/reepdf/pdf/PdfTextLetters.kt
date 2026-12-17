@@ -152,7 +152,7 @@ internal class PdfTextLetters private constructor(
     }
 
     fun centered(quads: Array<Quad>, left: Float, top: Float): FloatArray {
-        val rects = FloatArray(quads.size * PdfTextHits.RECT_SIZE)
+        val rectangles = FloatArray(quads.size * PdfTextHits.RECT_SIZE)
         var next = 0
         quads.forEachIndexed { index, quad ->
             val letter = firstLetter(quad, next).takeIf { it >= 0 } ?: letterInside(quad)
@@ -163,10 +163,10 @@ internal class PdfTextLetters private constructor(
             val known = letter >= 0 && height > 0f && !verticals[lineOf(letter)] && !baselines[letter].isNaN() && sizes[letter] > 0f
             val offset = index * PdfTextHits.RECT_SIZE
             if (!known) {
-                rects[offset] = minOf(quad.ul_x, quad.ur_x, quad.ll_x, quad.lr_x) - left
-                rects[offset + 1] = minOf(quad.ul_y, quad.ur_y, quad.ll_y, quad.lr_y) - top
-                rects[offset + 2] = maxOf(quad.ul_x, quad.ur_x, quad.ll_x, quad.lr_x) - left
-                rects[offset + 3] = maxOf(quad.ul_y, quad.ur_y, quad.ll_y, quad.lr_y) - top
+                rectangles[offset] = minOf(quad.ul_x, quad.ur_x, quad.ll_x, quad.lr_x) - left
+                rectangles[offset + 1] = minOf(quad.ul_y, quad.ur_y, quad.ll_y, quad.lr_y) - top
+                rectangles[offset + 2] = maxOf(quad.ul_x, quad.ur_x, quad.ll_x, quad.lr_x) - left
+                rectangles[offset + 3] = maxOf(quad.ul_y, quad.ur_y, quad.ll_y, quad.lr_y) - top
                 return@forEachIndexed
             }
             val size = sizes[letter]
@@ -177,12 +177,12 @@ internal class PdfTextLetters private constructor(
             val unitY = upY / height
             val xs = floatArrayOf(quad.ll_x + unitX * low, quad.lr_x + unitX * low, quad.ll_x + unitX * high, quad.lr_x + unitX * high)
             val ys = floatArrayOf(quad.ll_y + unitY * low, quad.lr_y + unitY * low, quad.ll_y + unitY * high, quad.lr_y + unitY * high)
-            rects[offset] = xs.min() - left
-            rects[offset + 1] = ys.min() - top
-            rects[offset + 2] = xs.max() - left
-            rects[offset + 3] = ys.max() - top
+            rectangles[offset] = xs.min() - left
+            rectangles[offset + 1] = ys.min() - top
+            rectangles[offset + 2] = xs.max() - left
+            rectangles[offset + 3] = ys.max() - top
         }
-        return rects
+        return rectangles
     }
 
     private fun letterInside(quad: Quad): Int {

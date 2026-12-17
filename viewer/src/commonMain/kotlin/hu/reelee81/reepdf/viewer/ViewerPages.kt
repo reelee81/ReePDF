@@ -878,16 +878,16 @@ private fun DrawScope.drawTexts(state: ViewerState, colors: ViewerColors, page: 
         val chosen = if (current?.page == page) current.index else -1
         for (hit in 0 until hits.count) {
             val color = if (hit == chosen) colors.searchCurrentHit else colors.searchHit
-            drawTextRects(hits.rects, hits.starts[hit], hits.starts[hit + 1], x, y, zoom, color)
+            drawTextRectangles(hits.rectangles, hits.starts[hit], hits.starts[hit + 1], x, y, zoom, color)
         }
     }
-    state.selection.rectsOf(page)?.let { rects ->
-        drawTextRects(rects, 0, ViewerTextRects.count(rects), x, y, zoom, colors.selection)
+    state.selection.rectanglesOf(page)?.let { rectangles ->
+        drawTextRectangles(rectangles, 0, ViewerTextRectangles.count(rectangles), x, y, zoom, colors.selection)
     }
 }
 
-private fun DrawScope.drawTextRects(
-    rects: FloatArray,
+private fun DrawScope.drawTextRectangles(
+    rectangles: FloatArray,
     from: Int,
     until: Int,
     x: Double,
@@ -899,10 +899,10 @@ private fun DrawScope.drawTextRects(
     val area = Path()
     for (index in from until until) {
         val offset = index * ViewerTextHits.RECT_SIZE
-        val left = (x + rects[offset] * zoom).toFloat()
-        val top = (y + rects[offset + 1] * zoom).toFloat()
-        val right = (x + rects[offset + 2] * zoom).toFloat()
-        val bottom = (y + rects[offset + 3] * zoom).toFloat()
+        val left = (x + rectangles[offset] * zoom).toFloat()
+        val top = (y + rectangles[offset + 1] * zoom).toFloat()
+        val right = (x + rectangles[offset + 2] * zoom).toFloat()
+        val bottom = (y + rectangles[offset + 3] * zoom).toFloat()
         area.addRect(Rect(left, top, right, bottom))
     }
     drawPath(area, color, blendMode = BlendMode.Multiply)

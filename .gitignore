@@ -25,9 +25,12 @@ __pycache__/
 # Local config
 local.properties
 
-# IDE
+# IDE: only the project dictionary of the spell checker is tracked
 *.iml
-.idea/
+/.idea/*
+!/.idea/dictionaries/
+/.idea/dictionaries/*
+!/.idea/dictionaries/project.xml
 
 # OS
 .DS_Store

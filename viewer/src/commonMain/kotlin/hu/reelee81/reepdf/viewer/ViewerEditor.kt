@@ -840,7 +840,7 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
         if (!current.builder.add(point.x, point.y)) return
         when (current.mode) {
             Mode.FREE -> wet = current.freehand()
-            Mode.TEXT -> requestRects(current, point)
+            Mode.TEXT -> requestRectangles(current, point)
             Mode.UNDECIDED -> if (!current.tool.onlyOnText) wet = current.freehand()
         }
     }
@@ -1099,11 +1099,11 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
             wet = null
             current.job = null
             val last = current.last
-            if (last != null) requestRects(current, last) else if (current.ending) commit(current)
+            if (last != null) requestRectangles(current, last) else if (current.ending) commit(current)
         }
     }
 
-    private fun requestRects(current: Stroke, point: ViewerTextPoint) {
+    private fun requestRectangles(current: Stroke, point: ViewerTextPoint) {
         current.target = point
         if (current.job?.isActive == true) return
         val doc = document ?: return
@@ -1114,7 +1114,7 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
                 current.target = null
                 val found = try {
                     doc.caret(current.page, target)?.let { caret ->
-                        if (current.tool.onlyOnText) doc.baselines(current.page, anchor, caret) else doc.highlight(current.page, anchor, caret).rects
+                        if (current.tool.onlyOnText) doc.baselines(current.page, anchor, caret) else doc.highlight(current.page, anchor, caret).rectangles
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -1299,8 +1299,8 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
                 val kind = if (tool == ViewerEditTool.UNDERLINE) ViewerMarkKind.UNDERLINE else ViewerMarkKind.STRIKETHROUGH
                 return ViewerMark(page, kind, color, 0f, ViewerTextLines.path(shown, kind, wavy, ViewerTextLines.MARKS))
             }
-            if (ViewerTextRects.count(shown) == 0) return null
-            return ViewerMark(page, ViewerMarkKind.TEXT_HIGHLIGHT, color, 0f, ViewerMarkPath.rects(shown))
+            if (ViewerTextRectangles.count(shown) == 0) return null
+            return ViewerMark(page, ViewerMarkKind.TEXT_HIGHLIGHT, color, 0f, ViewerMarkPath.rectangles(shown))
         }
     }
 

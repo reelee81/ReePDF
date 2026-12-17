@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.then
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.Composable
@@ -698,6 +699,7 @@ private fun PasswordField(dialog: MainScreenDialog.Password, dialogs: MainScreen
         backgroundColor = style.viewerColors.textSelection
     )
     val finger = remember { ViewerFieldFinger() }
+    val tab = rememberFieldTab(null)
     LaunchedEffect(dialog) {
         focus.requestFocus()
         keyboard?.hide()
@@ -741,7 +743,7 @@ private fun PasswordField(dialog: MainScreenDialog.Password, dialogs: MainScreen
                             }
                         )
                     },
-                inputTransformation = finger,
+                inputTransformation = finger.then(tab),
                 textStyle = text,
                 keyboardOptions = KeyboardOptions(
                     autoCorrectEnabled = false,

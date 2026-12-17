@@ -1,5 +1,15 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -7,6 +17,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import kotlinx.coroutines.flow.drop
 
 internal object ViewerFieldKeys {
     fun leaves(key: Key): Boolean = when (key) {
@@ -41,3 +52,27 @@ internal fun Modifier.fieldKeys(onClose: (() -> Unit)?, enterCloses: Boolean = f
     if (leaves && event.type == KeyEventType.KeyDown) onClose?.invoke()
     leaves
 }.onKeyEvent { event -> ViewerFieldKeys.stays(event.key) }
+
+internal class ViewerFieldTab : InputTransformation {
+    private var tabs by mutableIntStateOf(0)
+
+    override fun TextFieldBuffer.transformInput() {
+        if (changes.changeCount != 1) return
+        val typed = changes.getRange(0)
+        if (typed.length != 1 || asCharSequence()[typed.min] != '\t') return
+        revertAllChanges()
+        tabs++
+    }
+
+    suspend fun follow(onTab: () -> Unit) {
+        snapshotFlow { tabs }.drop(1).collect { onTab() }
+    }
+}
+
+@Composable
+internal fun rememberFieldTab(onClose: (() -> Unit)?): InputTransformation {
+    val tab = remember { ViewerFieldTab() }
+    val close by rememberUpdatedState(onClose)
+    LaunchedEffect(tab) { tab.follow { close?.invoke() } }
+    return tab
+}

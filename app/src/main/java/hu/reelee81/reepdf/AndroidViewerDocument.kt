@@ -54,20 +54,20 @@ class AndroidViewerDocument private constructor(
     override suspend fun renderTiles(tiles: List<ViewerTile>): ViewerTilesRender = raster.renderTiles(tiles.first().page, tiles)
 
     override suspend fun search(page: Int, query: String): ViewerTextHits =
-        document.search(page, query).let { ViewerTextHits(it.rects, it.starts) }
+        document.search(page, query).let { ViewerTextHits(it.rectangles, it.starts) }
 
     override suspend fun count(page: Int, query: String): Int = counter.count(page, query)
 
     override fun releaseCount() = counter.release()
 
     override suspend fun word(page: Int, point: ViewerTextPoint, tolerance: Float): ViewerTextSpan? =
-        document.word(page, point.toPdf(), tolerance)?.let { ViewerTextSpan(it.from.toViewer(), it.to.toViewer(), it.rects) }
+        document.word(page, point.toPdf(), tolerance)?.let { ViewerTextSpan(it.from.toViewer(), it.to.toViewer(), it.rectangles) }
 
     override suspend fun caret(page: Int, point: ViewerTextPoint): ViewerTextPoint? =
         document.caret(page, point.toPdf())?.toViewer()
 
     override suspend fun highlight(page: Int, from: ViewerTextPoint?, to: ViewerTextPoint?): ViewerTextHighlight =
-        document.highlight(page, from?.toPdf(), to?.toPdf()).let { ViewerTextHighlight(it.rects, it.start?.toViewer(), it.end?.toViewer()) }
+        document.highlight(page, from?.toPdf(), to?.toPdf()).let { ViewerTextHighlight(it.rectangles, it.start?.toViewer(), it.end?.toViewer()) }
 
     override suspend fun baselines(page: Int, from: ViewerTextPoint?, to: ViewerTextPoint?): FloatArray =
         document.baselines(page, from?.toPdf(), to?.toPdf()).runs
