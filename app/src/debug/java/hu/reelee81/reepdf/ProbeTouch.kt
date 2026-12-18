@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
 
 object ProbeTouch {
@@ -18,13 +19,19 @@ object ProbeTouch {
     fun start(intent: Intent, reply: BroadcastReceiver.PendingResult) {
         val gesture = gesture(intent.getStringExtra(FIRST), intent.getStringExtra(SECOND)) ?: return answer(reply, "error=args")
         val modes = intent.getStringExtra(THIRD)?.split(',')?.toSet().orEmpty()
-        if (modes.any { it != NOWAIT && it != STILL }) return answer(reply, "error=mode")
+        if (modes.any { it != NOWAIT && it != STILL && it != HANDLE }) return answer(reply, "error=mode")
         val nowait = NOWAIT in modes
         if (gesture.totalMs > if (nowait) MAX_NOWAIT_MS else MAX_MS) return answer(reply, "error=long")
         val screen = ProbeScreens.front ?: return answer(reply, "error=screen")
         if (since != null) return answer(reply, "error=busy")
         if (gesture.points().any { (x, y) -> !inside(screen, x, y) }) return answer(reply, "error=outside")
-        val run = Run(screen, gesture, reply.takeUnless { nowait }, still = STILL in modes)
+        val target = if (HANDLE in modes) {
+            val (x, y) = gesture.points().first()
+            ProbeTextMenu.handleWindow(x, y) ?: return answer(reply, "error=handle")
+        } else {
+            null
+        }
+        val run = Run(screen, gesture, reply.takeUnless { nowait }, still = STILL in modes, target = target)
         last = null
         if (nowait) answer(reply, "ok=1|started=1")
         run.start()
@@ -73,7 +80,8 @@ object ProbeTouch {
         private val screen: Activity,
         private val gesture: Gesture,
         private val reply: BroadcastReceiver.PendingResult?,
-        private val still: Boolean
+        private val still: Boolean,
+        private val target: View?
     ) : Runnable {
         private var downTime = 0L
         private var frame = 0
@@ -127,16 +135,16 @@ object ProbeTouch {
         }
 
         private fun send(action: Int, time: Long, count: Int, share: Float): Boolean? {
-            if (screen.isFinishing || screen.isDestroyed) {
+            if (screen.isFinishing || screen.isDestroyed || target?.isAttachedToWindow == false) {
                 done("error=gone")
                 return null
             }
             val event = event(downTime, time, action, gesture.fingers.take(count).map { it.at(share) })
             val at = IntArray(2)
-            screen.window.decorView.getLocationOnScreen(at)
+            (target ?: screen.window.decorView).getLocationOnScreen(at)
             event.offsetLocation(-at[0].toFloat(), -at[1].toFloat())
             return try {
-                screen.dispatchTouchEvent(event)
+                target?.dispatchTouchEvent(event) ?: screen.dispatchTouchEvent(event)
             } finally {
                 event.recycle()
             }
@@ -227,6 +235,7 @@ object ProbeTouch {
     private const val THIRD = "c"
     private const val NOWAIT = "nowait"
     private const val STILL = "still"
+    private const val HANDLE = "handle"
     private const val FRAME_MS = 16L
     private const val TAP_MS = 80L
     private const val LONG_EXTRA_MS = 300L

@@ -7,9 +7,11 @@ import androidx.lifecycle.ViewModelProvider
 import hu.reelee81.reepdf.viewer.ViewerEditQuestion
 import hu.reelee81.reepdf.viewer.ViewerEditTool
 import hu.reelee81.reepdf.viewer.ViewerState
+import hu.reelee81.reepdf.viewer.ViewerTextHandle
 import hu.reelee81.reepdf.viewer.ViewerTextPoint
 import hu.reelee81.reepdf.viewer.ViewerWait
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class ProbeViewer(private val screen: PdfViewer) {
     private val model: PdfViewerModel
@@ -52,6 +54,7 @@ class ProbeViewer(private val screen: PdfViewer) {
             "vwTypedMarks" -> ProbeTyped(screen, state).marks()
             "vwType" -> ProbeTyped(screen, state).type(Uri.decode(first.orEmpty()))
             "vwKey" -> ProbeTyped(screen, state).key(first, intent.getStringExtra(SECOND), intent.getStringExtra(THIRD))
+            "vwKeyboard" -> ProbeTyped(screen, state).keyboard(first)
             "vwClip" -> ProbeTyped(screen, state).clipboard()
             "vwClipSet" -> ProbeTyped(screen, state).setClipboard(Uri.decode(first.orEmpty()))
             "vwClipClear" -> ProbeTyped(screen, state).clearClipboard()
@@ -91,6 +94,11 @@ class ProbeViewer(private val screen: PdfViewer) {
             "undo=${flag(editor.canUndo)}",
             "redo=${flag(editor.canRedo)}",
             "search=${flag(state.search.isActive)}",
+            "searchText=${Uri.encode(state.search.query).ifEmpty { "-" }}",
+            "searchHits=${state.search.total}",
+            "sel=${flag(state.selection.isActive)}",
+            "selMade=${state.selection.madeCount}",
+            "windowFocus=${flag(screen.hasWindowFocus())}",
             "question=${editor.question?.name ?: "none"}",
             "pad=${pad?.slot ?: "none"}",
             "padEmpty=${pad?.let { flag(it.isEmpty) } ?: "-"}",
@@ -112,8 +120,17 @@ class ProbeViewer(private val screen: PdfViewer) {
             "surface=${ProbeSurface.text(view, surface)}",
             "curPage=$page",
             "pageBox=${ProbeSurface.onScreen(surface, pageRect(state, page))}",
-            "zoom=${state.resumeState().spot?.zoom?.let { "%.3f".format(Locale.ROOT, it) } ?: "-"}"
+            "zoom=${state.resumeState().spot?.zoom?.let { "%.3f".format(Locale.ROOT, it) } ?: "-"}",
+            "selStart=${handle(state, surface, state.selection.startHandle(), -1)}",
+            "selEnd=${handle(state, surface, state.selection.endHandle(), 1)}"
         )
+    }
+
+    private fun handle(state: ViewerState, surface: android.graphics.Rect?, handle: ViewerTextHandle?, side: Int): String {
+        val anchor = handle?.let(state::handlePoint) ?: return "-"
+        surface ?: return "-"
+        val radius = HANDLE_RADIUS_DP * screen.resources.displayMetrics.density
+        return "${surface.left + (anchor.x + side * radius).roundToInt()},${surface.top + (anchor.y + radius).roundToInt()}"
     }
 
     private fun tools(state: ViewerState): List<String> {
@@ -254,6 +271,7 @@ class ProbeViewer(private val screen: PdfViewer) {
         const val PANEL = "panel"
         const val STROKE_STEP = 1f
         const val PAD_STEP = 0.002f
+        const val HANDLE_RADIUS_DP = 12f
         val STROKE = listOf(
             ViewerTextPoint(90f, 120f),
             ViewerTextPoint(150f, 90f),

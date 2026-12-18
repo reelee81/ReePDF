@@ -23,6 +23,7 @@ internal fun ViewerPageMenu(state: ViewerState, area: () -> Rect, onCopy: () -> 
                 TextMenuAction.CUT, TextMenuAction.PASTE -> Unit
             }
         },
+        owner = state.selection,
         bounds = { state.selectionBounds() },
         hasHandles = { true },
         area = area
@@ -44,6 +45,7 @@ internal fun ViewerTypedMenu(state: ViewerState, actions: ViewerActions, area: (
                 TextMenuAction.SELECT_ALL -> editor.selectAllTyped()
             }
         },
+        owner = editor,
         bounds = { typedBounds(state) },
         hasHandles = { editor.showsTypedHandles },
         area = area
@@ -54,6 +56,7 @@ internal fun ViewerTypedMenu(state: ViewerState, actions: ViewerActions, area: (
 private fun SelectionMenu(
     actions: List<TextMenuAction>,
     onAction: (TextMenuAction) -> Unit,
+    owner: Any,
     bounds: () -> Rect?,
     hasHandles: () -> Boolean,
     area: () -> Rect
@@ -61,7 +64,7 @@ private fun SelectionMenu(
     val density = LocalDensity.current
     val handles = with(density) { (ViewerSelectionHandles.RADIUS * 2).toPx() }
     val room = with(density) { TextMenuPlacement.ROOM.toPx() }
-    TextMenu(actions, onAction) {
+    TextMenu(actions, onAction, owner) {
         val shown = area()
         bounds()?.let { TextMenuPlacement.content(it.translate(Offset(shown.left, shown.top)), shown, if (hasHandles()) handles else 0f, room) }
     }

@@ -28,6 +28,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -44,13 +45,15 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 
 @Composable
-internal actual fun TextMenu(actions: List<TextMenuAction>, onAction: (TextMenuAction) -> Unit, content: () -> Rect?) {
+internal actual fun TextMenu(actions: List<TextMenuAction>, onAction: (TextMenuAction) -> Unit, owner: Any, content: () -> Rect?) {
     val view = LocalView.current
-    val menu = rememberFloatingTextMenu(view, LocalTextMenuTurn.current)
+    val turn = LocalTextMenuTurn.current
+    val menu = rememberFloatingTextMenu(view, turn, owner)
     val offered by rememberUpdatedState(actions)
     val chosen by rememberUpdatedState(onAction)
     val placed by rememberUpdatedState(content)
     val shown by remember { derivedStateOf { offered.isNotEmpty() && placed() != null } }
+    LaunchedEffect(turn, owner) { turn.claimWhenShown(owner) { shown } }
     LaunchedEffect(menu, shown) {
         if (!shown) return@LaunchedEffect
         menu.show(
@@ -61,9 +64,20 @@ internal actual fun TextMenu(actions: List<TextMenuAction>, onAction: (TextMenuA
 }
 
 @Composable
+internal actual fun TextMenuClaim(owner: Any, made: Any?, touched: Any?) {
+    val turn = LocalTextMenuTurn.current
+    DisposableEffect(turn, owner) {
+        onDispose { turn.release(owner) }
+    }
+    LaunchedEffect(turn, owner, made) { turn.claim(owner) }
+    LaunchedEffect(turn, owner, touched) { turn.touch(owner) }
+}
+
+@Composable
 internal fun FieldTextMenus(keyboardCover: (() -> Int)? = null, content: @Composable () -> Unit) {
     val turn = remember { TextMenuTurn() }
-    val menu = rememberFloatingTextMenu(LocalView.current, turn)
+    val owner = remember { Any() }
+    val menu = rememberFloatingTextMenu(LocalView.current, turn, owner)
     val density = LocalDensity.current
     val cover by rememberUpdatedState(keyboardCover)
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy()) }
@@ -76,14 +90,19 @@ internal fun FieldTextMenus(keyboardCover: (() -> Int)? = null, content: @Compos
         }
     }
     CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides provider, LocalTextMenuTurn provides turn) {
-        Box(Modifier.onGloballyPositioned { coordinates = it }, propagateMinConstraints = true) { content() }
+        Box(
+            Modifier
+                .onGloballyPositioned { coordinates = it }
+                .onFocusChanged { turn.focusChanged(owner, it.hasFocus) },
+            propagateMinConstraints = true
+        ) { content() }
     }
 }
 
 @Composable
-private fun rememberFloatingTextMenu(view: View, turn: TextMenuTurn): FloatingTextMenu {
+private fun rememberFloatingTextMenu(view: View, turn: TextMenuTurn, owner: Any): FloatingTextMenu {
     val window = LocalWindowInfo.current
-    val menu = remember(view, turn, window) { FloatingTextMenu(view, turn) { window.isWindowFocused } }
+    val menu = remember(view, turn, window, owner) { FloatingTextMenu(view, turn, owner) { window.isWindowFocused } }
     DisposableEffect(menu) {
         menu.start()
         onDispose { menu.stop() }
@@ -102,7 +121,7 @@ private class FieldTextMenu(
     }
 
     override suspend fun showTextContextMenu(dataProvider: TextContextMenuDataProvider) {
-        menu.show(items = { items(dataProvider) }, content = { content(dataProvider) })
+        menu.request(items = { items(dataProvider) }, content = { content(dataProvider) })
     }
 
     private fun items(source: TextContextMenuDataProvider): List<FloatingTextMenu.Item> =
@@ -125,25 +144,75 @@ private class FieldTextMenu(
     }
 }
 
-private class TextMenuTurn {
-    private var holder by mutableStateOf<FloatingTextMenu?>(null)
+internal fun interface TextMenuShowing {
+    fun giveWay()
+}
 
-    val isFree: Boolean
-        get() = holder == null
+internal class TextMenuTurn {
+    private var owner by mutableStateOf<Any?>(null)
+    private var touched by mutableStateOf<Any?>(null)
+    private var showing: TextMenuShowing? = null
+    private var focused: Any? = null
+    private var interrupted: Any? = null
 
-    fun take(menu: FloatingTextMenu) {
-        holder?.takeIf { it !== menu }?.giveWay()
-        holder = menu
+    fun allows(claim: Any): Boolean = owner == null || owner === claim
+
+    fun take(claim: Any, menu: TextMenuShowing) {
+        showing?.takeIf { it !== menu }?.giveWay()
+        showing = menu
+        owner = claim
     }
 
-    fun leave(menu: FloatingTextMenu) {
-        if (holder === menu) holder = null
+    fun touch(asker: Any) {
+        touched = asker
+    }
+
+    fun claim(claim: Any) {
+        touch(claim)
+        if (owner === claim) return
+        showing?.giveWay()
+        owner = claim
+    }
+
+    suspend fun claimWhenShown(asker: Any, shown: () -> Boolean) {
+        snapshotFlow { shown() && touched === asker }.collect { if (it) claim(asker) }
+    }
+
+    fun focusChanged(asker: Any, hasFocus: Boolean) {
+        focused = asker.takeIf { hasFocus }
+        if (!hasFocus) release(asker)
+    }
+
+    fun request(asker: Any): Boolean {
+        if (focused !== asker) return false
+        if (interrupted === asker) interrupted = null else claim(asker)
+        return true
+    }
+
+    fun requestEnded(asker: Any, windowFocused: Boolean) {
+        if (focused !== asker) return
+        interrupted = asker.takeUnless { windowFocused }
+        if (windowFocused) touch(asker)
+    }
+
+    fun closed(menu: TextMenuShowing) {
+        if (showing === menu) showing = null
+    }
+
+    fun release(claim: Any) {
+        if (owner === claim) owner = null
+        if (interrupted === claim) interrupted = null
     }
 }
 
 private val LocalTextMenuTurn = staticCompositionLocalOf { TextMenuTurn() }
 
-private class FloatingTextMenu(private val view: View, private val turn: TextMenuTurn, private val isWindowFocused: () -> Boolean) {
+private class FloatingTextMenu(
+    private val view: View,
+    private val turn: TextMenuTurn,
+    private val owner: Any,
+    private val isWindowFocused: () -> Boolean
+) : TextMenuShowing {
     class Item(val id: Int, val label: String, val onClick: () -> Unit)
 
     private val turns = MutatorMutex()
@@ -168,7 +237,7 @@ private class FloatingTextMenu(private val view: View, private val turn: TextMen
         mode?.finish()
     }
 
-    fun giveWay() {
+    override fun giveWay() {
         if (mode != null) reopens = true
     }
 
@@ -177,10 +246,24 @@ private class FloatingTextMenu(private val view: View, private val turn: TextMen
         close()
     }
 
+    suspend fun request(items: () -> List<Item>, content: () -> Rect?) {
+        if (!turn.request(owner)) return
+        try {
+            show(items, content)
+        } finally {
+            turn.requestEnded(owner, isWindowFocused())
+        }
+    }
+
     suspend fun show(items: () -> List<Item>, content: () -> Rect?) {
         turns.mutate {
-            while (open(items, content)) snapshotFlow { isWindowFocused() && turn.isFree }.first { it }
+            if (!turn.allows(owner)) awaitTurn()
+            while (open(items, content)) awaitTurn()
         }
+    }
+
+    private suspend fun awaitTurn() {
+        snapshotFlow { isWindowFocused() && turn.allows(owner) }.first { it }
     }
 
     private suspend fun open(items: () -> List<Item>, content: () -> Rect?): Boolean {
@@ -190,7 +273,7 @@ private class FloatingTextMenu(private val view: View, private val turn: TextMen
             ended.complete(Unit)
         }
         reopens = false
-        turn.take(this)
+        turn.take(owner, this)
         try {
             val started = view.startActionMode(callback, ActionMode.TYPE_FLOATING) ?: return false
             mode = started
@@ -201,7 +284,7 @@ private class FloatingTextMenu(private val view: View, private val turn: TextMen
                 if (!ended.isCompleted) started.finish()
             }
         } finally {
-            turn.leave(this)
+            turn.closed(this)
         }
         return reopens
     }
@@ -237,6 +320,7 @@ private class FloatingTextMenu(private val view: View, private val turn: TextMen
                 val entry = menu.add(Menu.NONE, item.id, index, item.label)
                 entry.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
                 entry.setOnMenuItemClickListener {
+                    turn.touch(owner)
                     item.onClick()
                     true
                 }

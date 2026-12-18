@@ -279,6 +279,28 @@ class ViewerSelectionTest {
         assertTrue(selection.pages.isEmpty())
     }
 
+    @Test
+    fun everyNewSelectionCountsTheSameWordAgainToo() {
+        document()
+        selection.onVisible(0..3)
+
+        selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f)
+        selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f)
+
+        assertEquals(ViewerSelection.Anchor(2, word.from), selection.first)
+        assertEquals(2, selection.madeCount)
+
+        selection.selectWord(1, ViewerTextPoint(20f, 25f), 3f)
+        assertTrue(selection.beginDrag(ViewerSelection.Handle.END))
+        selection.dragTo(2, ViewerTextPoint(70f, 25f))
+        selection.endDrag()
+        assertEquals(2, selection.madeCount)
+
+        selection.selectAll(2)
+        selection.clear()
+        assertEquals(3, selection.madeCount)
+    }
+
     private companion object {
         const val LINE_HEIGHT = 10f
     }

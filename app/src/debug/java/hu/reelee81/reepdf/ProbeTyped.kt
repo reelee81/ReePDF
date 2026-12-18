@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -136,6 +137,17 @@ class ProbeTyped(private val screen: PdfViewer, private val state: ViewerState) 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return "error=api"
         clipboard.clearPrimaryClip()
         return clipboard()
+    }
+
+    fun keyboard(action: String?): String {
+        val view = screen.currentFocus ?: return "error=focus"
+        val keyboard = screen.getSystemService(InputMethodManager::class.java) ?: return "error=keyboard"
+        val done = when (action) {
+            "show" -> keyboard.showSoftInput(view, 0)
+            "hide" -> keyboard.hideSoftInputFromWindow(view.windowToken, 0)
+            else -> return "error=action"
+        }
+        return "ok=1|done=${flag(done)}|keyboard=${state.keyboardCover}"
     }
 
     private fun after(): String {

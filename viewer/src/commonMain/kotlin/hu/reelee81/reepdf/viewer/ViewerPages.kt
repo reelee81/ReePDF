@@ -203,6 +203,8 @@ internal fun ViewerPages(
         if (editing && typing != null) TypingCaret(state, caretColor) { caretShown }
         PageDescriptions(state)
         FastScroller(state, fastScroll, colors, fontFamily) { scrollerAlpha.value }
+        if (state.selection.isActive) TextMenuClaim(state.selection, state.selection.madeCount, motion.touchCount)
+        if (editing && typing?.touch == true) TextMenuClaim(state.editor, null, null)
         if (!motion.busy && state.showsTextMenu) {
             if (state.selection.isActive && state.selection.dragged == null) ViewerPageMenu(state, menuArea, onCopy)
             if (editing && typing?.touch == true) ViewerTypedMenu(state, actions, menuArea)
@@ -251,11 +253,12 @@ internal class ViewerTouch(
     val readableText: Float
 )
 
-private fun ViewerMotion.doubleTap(state: ViewerState, scope: CoroutineScope, tap: Offset) {
+internal fun ViewerMotion.doubleTap(state: ViewerState, scope: CoroutineScope, tap: Offset) {
     val start = state.viewport ?: return
     val pages = state.layout ?: return
     if (state.isWaiting) return
     val target = start.doubleTapZoom(pages) ?: return
+    touched()
     start(scope) {
         try {
             animate(start.zoom, target, animationSpec = tween(ViewerViewport.DOUBLE_TAP_ANIMATION_MS.toInt())) { value, _ ->

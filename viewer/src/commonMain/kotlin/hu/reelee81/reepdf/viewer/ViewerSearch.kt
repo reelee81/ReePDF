@@ -76,7 +76,7 @@ class ViewerSearch(
     }
 
     fun setQuery(text: String, fromPage: Int) {
-        if (text == query) return
+        if (!isActive || text == query) return
         val from = current?.page ?: startPage ?: fromPage
         query = text
         cancelJobs()

@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.view.inspector.WindowInspector
 import android.widget.ImageButton
 import android.widget.TextView
+import kotlin.math.roundToInt
 
 object ProbeTextMenu {
     fun state(): String = (listOf("ok=1") + keys() + "handles=${handles()}").joinToString("|")
@@ -58,6 +59,13 @@ object ProbeTextMenu {
         view.visibility != View.VISIBLE || view.width == 0 || view.height == 0 -> emptyList()
         view is ViewGroup -> listOf(view) + (0 until view.childCount).flatMap { views(view.getChildAt(it)) }
         else -> listOf(view)
+    }
+
+    fun handleWindow(x: Float, y: Float): View? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        return WindowInspector.getGlobalWindowViews().filter { it.isShown }.lastOrNull { root ->
+            box(root).contains(x.roundToInt(), y.roundToInt()) && ProbeList.hits(root).any { hit -> hit.node.config.any { it.key.name == HANDLE } }
+        }
     }
 
     private fun handles(): String {

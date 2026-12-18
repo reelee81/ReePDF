@@ -1,6 +1,7 @@
 package hu.reelee81.reepdf.viewer
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -36,6 +37,8 @@ class ViewerSelection(private val scope: CoroutineScope) {
         private set
     var dragged by mutableStateOf<Handle?>(null)
         private set
+    var madeCount by mutableIntStateOf(0)
+        private set
 
     val isActive: Boolean
         get() = first != null && last != null
@@ -68,6 +71,7 @@ class ViewerSelection(private val scope: CoroutineScope) {
             forget()
             first = Anchor(page, span.from)
             last = Anchor(page, span.to)
+            madeCount += 1
             pageRectangles[page] = span.rectangles
             pageEnds[page] = span.from to span.to
             shownParts[page] = Part(span.from, span.to)
@@ -82,6 +86,7 @@ class ViewerSelection(private val scope: CoroutineScope) {
         forget()
         first = Anchor(page, null)
         last = Anchor(page, null)
+        madeCount += 1
         refresh()
     }
 

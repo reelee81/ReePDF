@@ -24,7 +24,10 @@ internal enum class TextMenuAction {
 }
 
 @Composable
-internal expect fun TextMenu(actions: List<TextMenuAction>, onAction: (TextMenuAction) -> Unit, content: () -> Rect?)
+internal expect fun TextMenu(actions: List<TextMenuAction>, onAction: (TextMenuAction) -> Unit, owner: Any, content: () -> Rect?)
+
+@Composable
+internal expect fun TextMenuClaim(owner: Any, made: Any?, touched: Any?)
 
 internal object TextMenuPlacement {
     val ROOM = 64.dp

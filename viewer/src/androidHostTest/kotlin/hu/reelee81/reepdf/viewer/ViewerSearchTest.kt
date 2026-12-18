@@ -24,7 +24,10 @@ class ViewerSearchTest {
     }
 
     private fun document(pageCount: Int, hits: Map<Int, Int>) =
-        FakeTextDocument(pageCount).apply { hitCounts = { hits[it] ?: 0 } }.also(search::attach)
+        FakeTextDocument(pageCount).apply { hitCounts = { hits[it] ?: 0 } }.also {
+            search.attach(it)
+            search.start()
+        }
 
     private fun searches(query: String, vararg pages: Int) = pages.map { "search $it $query" }
 
@@ -361,10 +364,34 @@ class ViewerSearchTest {
         search.stop()
         assertFalse(doc.counting)
 
+        search.start()
         search.setQuery("d", 0)
         assertTrue(doc.counting)
         search.attach(FakeTextDocument(1))
         assertFalse(doc.counting)
+    }
+
+    @Test
+    fun aClosedSearchTakesNoQuery() {
+        val doc = document(3, mapOf(1 to 2))
+        search.onVisible(0..2)
+        search.setQuery("word", 0)
+        search.stop()
+        doc.calls.clear()
+        jumps.clear()
+
+        search.setQuery("word", 0)
+
+        assertEquals("", search.query)
+        assertNull(search.hitsOf(1))
+        assertNull(search.current)
+        assertTrue(doc.calls.isEmpty())
+        assertTrue(jumps.isEmpty())
+
+        search.start()
+        assertEquals("", search.query)
+        search.setQuery("word", 0)
+        assertEquals(2, search.total)
     }
 
     @Test

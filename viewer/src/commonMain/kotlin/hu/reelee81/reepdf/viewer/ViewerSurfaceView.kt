@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -116,10 +117,24 @@ internal fun ViewerSurfaceView(
 internal class ViewerMotion {
     private var job: Job? = null
     private var animating by mutableStateOf(false)
-    var touching by mutableStateOf(false)
+    private var held by mutableStateOf(false)
+    var touchCount by mutableIntStateOf(0)
+        private set
+
+    var touching: Boolean
+        get() = held
+        set(value) {
+            if (held == value) return
+            held = value
+            touched()
+        }
 
     val busy: Boolean
         get() = touching || animating
+
+    fun touched() {
+        touchCount += 1
+    }
 
     fun stop() {
         job?.cancel()
