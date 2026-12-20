@@ -156,8 +156,11 @@ class ProbeDialogs(private val screen: MainActivity) {
         val field = nodes.lastOrNull { SemanticsProperties.Password in it.config }
         val title = nodes.lastOrNull { ProbeSemantics.text(it) == dialog.shownTitle }
         val file = dialog.fileName?.let { name -> nodes.lastOrNull { ProbeSemantics.text(it) == name } }
+        val selected = field?.config?.getOrNull(SemanticsProperties.TextSelectionRange)
         return listOf(
+            "pwSel=${selected?.let { "${it.min},${it.max}" } ?: "-"}",
             "pwField=${ProbeSemantics.box(field)}",
+            "pwClassifier=${ProbeSemantics.classifier(field)}",
             "pwTitleBox=${ProbeSemantics.box(title)}",
             "pwFileBox=${ProbeSemantics.box(file)}"
         )
@@ -388,7 +391,8 @@ class ProbeDialogs(private val screen: MainActivity) {
         private const val PASSWORD_FIELD = "pwd_edittext"
 
         private val PASSWORD_KEYS = listOf(
-            "pwTitle", "pwFile", "pwFileLines", "pwFileCut", "pwHint", "pwError", "pwLen", "pwVisible", "pwField", "pwTitleBox", "pwFileBox"
+            "pwTitle", "pwFile", "pwFileLines", "pwFileCut", "pwHint", "pwError", "pwLen", "pwVisible", "pwSel", "pwField", "pwClassifier",
+            "pwTitleBox", "pwFileBox"
         )
     }
 }

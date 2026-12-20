@@ -9,7 +9,8 @@ class PdfTextCaretTest {
     private val point = Point(10f, 104f)
     private val midline = Point(10f, 106f)
     private val finger = Point(11f, 109f)
-    private val caret = PdfTextCaret(3, point, midline)
+    private val along = Point(1f, 0f)
+    private val caret = PdfTextCaret(3, point, midline, along, 12f)
 
     @Test
     fun theOwnPointIsUsedWhenMuPdfPlacesItOnTheCaretLetter() {
@@ -33,7 +34,7 @@ class PdfTextCaretTest {
 
     @Test
     fun aPointOnTheMidlineIsAskedOnlyOnce() {
-        val onMidline = PdfTextCaret(3, midline, midline)
+        val onMidline = PdfTextCaret(3, midline, midline, along, 12f)
         val asked = mutableListOf<Point>()
 
         val chosen = onMidline.choose(finger) {

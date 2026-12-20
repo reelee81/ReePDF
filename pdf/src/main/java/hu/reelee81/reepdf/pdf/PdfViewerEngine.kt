@@ -13,7 +13,7 @@ interface PdfViewerEngine<T> {
 
     fun word(pageIndex: Int, point: PdfTextPoint, tolerance: Float): PdfTextSpan?
 
-    fun caret(pageIndex: Int, point: PdfTextPoint): PdfTextPoint?
+    fun caret(pageIndex: Int, point: PdfTextPoint): PdfTextPlace?
 
     fun highlight(pageIndex: Int, from: PdfTextPoint?, to: PdfTextPoint?): PdfTextHighlight
 

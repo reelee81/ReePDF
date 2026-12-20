@@ -1,10 +1,14 @@
 package hu.reelee81.reepdf.pdf
 
+import hu.reelee81.reepdf.core.LineDirection
+
 class PdfTextPoint(val x: Float, val y: Float)
 
-class PdfTextSpan(val from: PdfTextPoint, val to: PdfTextPoint, val rectangles: FloatArray)
+class PdfTextPlace(val point: PdfTextPoint, val middle: PdfTextPoint, val along: PdfTextPoint, val lineHeight: Float, val index: Int)
 
-class PdfTextHits(val rectangles: FloatArray, val starts: IntArray) {
+class PdfTextSpan(val from: PdfTextPoint, val to: PdfTextPoint, val highlight: PdfTextHighlight)
+
+class PdfTextHits(val rectangles: FloatArray, val starts: IntArray, val quads: FloatArray? = null) {
     init {
         require(starts.isNotEmpty() && starts.first() == 0 && starts.last() * RECT_SIZE == rectangles.size) {
             "Hit starts do not match the rectangles"
@@ -34,18 +38,24 @@ class PdfTextBaselines(val runs: FloatArray, val estimated: Int) {
     }
 }
 
-class PdfTextHighlight(val rectangles: FloatArray, val boxes: FloatArray) {
-    val start: PdfTextPoint?
-        get() = if (boxes.isEmpty()) null else PdfTextPoint(boxes[0], (boxes[1] + boxes[3]) / 2)
+class PdfTextEnd(
+    val point: PdfTextPoint,
+    val corner: PdfTextPoint,
+    val along: LineDirection,
+    val height: Float,
+    val isAhead: Boolean,
+    val anchor: PdfTextPoint,
+    val index: Int
+)
 
-    val end: PdfTextPoint?
-        get() {
-            if (boxes.isEmpty()) return null
-            val last = boxes.size - PdfTextHits.RECT_SIZE
-            return PdfTextPoint(boxes[last + 2], (boxes[last + 1] + boxes[last + 3]) / 2)
-        }
-
+class PdfTextHighlight(
+    val rectangles: FloatArray,
+    val boxes: FloatArray,
+    val start: PdfTextEnd?,
+    val end: PdfTextEnd?,
+    val quads: FloatArray? = null
+) {
     companion object {
-        val NONE = PdfTextHighlight(FloatArray(0), FloatArray(0))
+        val NONE = PdfTextHighlight(FloatArray(0), FloatArray(0), null, null)
     }
 }

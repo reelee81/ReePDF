@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import hu.reelee81.reepdf.core.LineDirection
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.time.Duration.Companion.milliseconds
@@ -29,8 +30,7 @@ class ViewerState(
     private var document: ViewerDocument? = null
     private var openJob: Job? = null
     private var revealJob: Job? = null
-    internal var uncoveredHeight = Int.MAX_VALUE
-        private set
+    private var uncovered by mutableIntStateOf(Int.MAX_VALUE)
     private var visibleRange = IntRange.EMPTY
     private val pageTexts = mutableStateMapOf<Int, String>()
     private val textJobs = HashMap<Int, Job>()
@@ -38,6 +38,7 @@ class ViewerState(
     val search = ViewerSearch(scope, searchDebounceMs) { page, bounds -> reveal(page, bounds) }
     val selection = ViewerSelection(scope)
     val editor = ViewerEditor(scope) { pages -> surface.refresh(pages) }
+    val textApps = ViewerTextApps(scope)
     private var saveJob: Job? = null
     private var pendingResume: ViewerResume? = null
 
@@ -93,6 +94,9 @@ class ViewerState(
     val viewport: ViewerViewport?
         get() = surface.viewport
 
+    internal val uncoveredHeight: Int
+        get() = uncovered
+
     val failedPages: Set<Int>
         get() = surface.failedPages
 
@@ -109,7 +113,10 @@ class ViewerState(
         get() = surface.currentPage
 
     val selectionPage: Int
-        get() = selection.pages.let { if (it.isEmpty()) currentPage else currentPage.coerceIn(it) }
+        get() = surface.mostVisiblePage { selection.rectanglesOf(it)?.isNotEmpty() == true }
+            ?: selection.pages.let { if (it.isEmpty()) currentPage else currentPage.coerceIn(it) }
+
+    internal fun heldText(): ViewerHeldText? = if (editor.isActive) editor.heldText() else selection.heldText()
 
     fun pageImage(page: Int): ViewerImage? = surface.pageImage(page)
 
@@ -135,13 +142,12 @@ class ViewerState(
                 opened = created
                 val pageSizes = created.pageSizes()
                 document = created
-                surface.attach(created, pageSizes)
                 search.attach(created)
                 selection.attach(created)
                 editor.attach(created)
                 pendingResume?.let { resumed -> resumeEditing(resumed, edits, created.pageCount) }
                 pendingResume = null
-                surface.applyLayout()
+                surface.attach(created, pageSizes)
             } catch (e: CancellationException) {
                 if (document !== opened) opened?.close()
                 throw e
@@ -290,6 +296,7 @@ class ViewerState(
     fun handleBack(): Boolean = when {
         editor.isActive -> {
             when {
+                editor.typing?.hasSelection == true -> editor.deselectTyped()
                 editor.signatures.pad?.isDrawing == true -> Unit
                 editor.signatures.pad != null -> editor.signatures.cancelPad()
                 editor.signatures.deleting != null -> editor.signatures.dismissDelete()
@@ -299,6 +306,10 @@ class ViewerState(
                 editor.state.hasChanges -> editor.question = ViewerEditQuestion.EXIT
                 else -> editor.discard()
             }
+            true
+        }
+        search.isActive && search.input.hasSelection -> {
+            search.input.deselect()
             true
         }
         selection.isActive -> {
@@ -313,8 +324,8 @@ class ViewerState(
     }
 
     fun setUncoveredHeight(height: Int) {
-        uncoveredHeight = if (height > 0) height else Int.MAX_VALUE
-        surface.setUncovered(uncoveredHeight)
+        uncovered = if (height > 0) height else Int.MAX_VALUE
+        surface.setUncovered(uncovered)
     }
 
     fun pageText(page: Int): String? = pageTexts[page]
@@ -323,6 +334,43 @@ class ViewerState(
 
     fun handlePoint(handle: ViewerTextHandle): Offset? =
         screenRect(handle.page, Rect(handle.x, handle.y, handle.x, handle.y))?.topLeft
+
+    internal fun placeOf(handle: ViewerTextHandle): ViewerHandlePlace? =
+        handlePoint(handle)?.let { ViewerHandlePlace(it, handle.along, if (handle.isAhead) ViewerHandleHang.AHEAD else ViewerHandleHang.BEHIND) }
+
+    internal fun handlePlace(kind: ViewerSelection.Handle): ViewerHandlePlace? {
+        if (!editor.isActive) return selection.handleOf(kind)?.let(::placeOf)
+        val (top, bottom) = editor.handleIndex(kind)?.let(::typedCaretLine) ?: return null
+        return ViewerHandlePlace.under(top, bottom, kind).takeIf { kind != ViewerSelection.Handle.CARET || isInView(bottom) }
+    }
+
+    internal fun shownPlace(kind: ViewerSelection.Handle): ViewerHandlePlace? =
+        handlePlace(kind)?.takeIf { isInView(it.corner) && it.corner.y <= uncoveredHeight }
+
+    fun handleCenter(kind: ViewerSelection.Handle, radius: Float): Offset? = handlePlace(kind)?.let { ViewerSelectionHandles.center(it, radius) }
+
+    internal fun handleReach(radius: Float): ViewerHandleReach {
+        val kinds = when {
+            !editor.isActive || editor.showsTypedHandles -> listOf(ViewerSelection.Handle.START, ViewerSelection.Handle.END)
+            editor.showsCaretHandle -> listOf(ViewerSelection.Handle.CARET)
+            else -> return ViewerHandleReach.NONE
+        }
+        val known = kinds.mapNotNull { kind -> handlePlace(kind)?.let { ViewerSelectionHandles.reach(it.along, it.hangs, radius) } }
+            .ifEmpty { kinds.map { ViewerSelectionHandles.reach(LineDirection.RIGHT, ViewerHandleHang.of(it), radius) } }
+        return ViewerHandleReach(known.maxOf { it.above }, known.maxOf { it.below })
+    }
+
+    private fun isInView(point: Offset): Boolean {
+        val view = viewport ?: return false
+        return point.x >= 0f && point.x <= view.width && point.y >= 0f && point.y <= view.height
+    }
+
+    internal fun isHandleCovered(kind: ViewerSelection.Handle, radius: Float): Boolean {
+        val view = viewport ?: return false
+        if (uncoveredHeight >= view.height || !showsTextMenu) return false
+        val place = shownPlace(kind) ?: return false
+        return place.corner.y + ViewerSelectionHandles.reach(place.along, place.hangs, radius).below > uncoveredHeight
+    }
 
     fun typedCaretLine(index: Int): Pair<Offset, Offset>? {
         val open = editor.typing ?: return null
@@ -392,7 +440,8 @@ class ViewerState(
     }
 
     private fun closeDocument() {
-        val doc = surface.detach()
+        surface.detach()
+        val doc = document
         document = null
         search.attach(null)
         selection.attach(null)

@@ -111,7 +111,7 @@ class PdfViewerDocument<T> private constructor(
     suspend fun word(pageIndex: Int, point: PdfTextPoint, tolerance: Float): PdfTextSpan? =
         readText(pageIndex) { engine.word(pageIndex, point, tolerance) }
 
-    suspend fun caret(pageIndex: Int, point: PdfTextPoint): PdfTextPoint? =
+    suspend fun caret(pageIndex: Int, point: PdfTextPoint): PdfTextPlace? =
         readText(pageIndex) { engine.caret(pageIndex, point) }
 
     suspend fun highlight(pageIndex: Int, from: PdfTextPoint?, to: PdfTextPoint?): PdfTextHighlight =

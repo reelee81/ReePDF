@@ -10,9 +10,48 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+internal class ViewerSelectionActions(
+    private val scope: CoroutineScope,
+    private val state: ViewerState,
+    private val actions: ViewerActions
+) {
+    private var reading: Job? = null
+
+    fun copy(tooLarge: String) = read { text, isSame ->
+        when {
+            text == null -> actions.onMessage(tooLarge)
+            text.isNotEmpty() -> actions.onCopy(text)
+        }
+        if (text != null && isSame) state.selection.clear()
+    }
+
+    fun open(app: ViewerTextApp, tooLarge: String) = read { text, isSame ->
+        when {
+            !isSame -> Unit
+            text == null -> actions.onMessage(tooLarge)
+            else -> state.textApps.open(app, text, actions)
+        }
+    }
+
+    private fun read(use: (text: String?, isSame: Boolean) -> Unit) {
+        if (reading?.isActive == true) return
+        val range = state.selection.range ?: return
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val text = state.selection.copyText(range)
+            use(text, state.selection.range == range)
+        }
+        reading = job
+        job.start()
+    }
+}
 
 @Composable
-internal fun ViewerPageMenu(state: ViewerState, area: () -> Rect, onCopy: () -> Unit) {
+internal fun ViewerPageMenu(state: ViewerState, area: () -> Rect, onCopy: () -> Unit, onApp: (ViewerTextApp) -> Unit) {
     val page = state.selectionPage
     SelectionMenu(
         actions = TextMenuAction.ofPage(state.selection.isWholePage(page)),
@@ -23,9 +62,11 @@ internal fun ViewerPageMenu(state: ViewerState, area: () -> Rect, onCopy: () -> 
                 TextMenuAction.CUT, TextMenuAction.PASTE -> Unit
             }
         },
+        apps = state.textApps,
+        onApp = onApp,
         owner = state.selection,
         bounds = { state.selectionBounds() },
-        hasHandles = { true },
+        reach = state::handleReach,
         area = area
     )
 }
@@ -45,9 +86,11 @@ internal fun ViewerTypedMenu(state: ViewerState, actions: ViewerActions, area: (
                 TextMenuAction.SELECT_ALL -> editor.selectAllTyped()
             }
         },
+        apps = state.textApps.takeIf { open.hasSelection },
+        onApp = { app -> editor.typing?.selectedText?.let { state.textApps.open(app, it, actions) } },
         owner = editor,
         bounds = { typedBounds(state) },
-        hasHandles = { editor.showsTypedHandles },
+        reach = state::handleReach,
         area = area
     )
 }
@@ -56,17 +99,29 @@ internal fun ViewerTypedMenu(state: ViewerState, actions: ViewerActions, area: (
 private fun SelectionMenu(
     actions: List<TextMenuAction>,
     onAction: (TextMenuAction) -> Unit,
+    apps: ViewerTextApps?,
+    onApp: (ViewerTextApp) -> Unit,
     owner: Any,
     bounds: () -> Rect?,
-    hasHandles: () -> Boolean,
+    reach: (radius: Float) -> ViewerHandleReach,
     area: () -> Rect
 ) {
     val density = LocalDensity.current
-    val handles = with(density) { (ViewerSelectionHandles.RADIUS * 2).toPx() }
+    val radius = with(density) { ViewerSelectionHandles.RADIUS.toPx() }
     val room = with(density) { TextMenuPlacement.ROOM.toPx() }
-    TextMenu(actions, onAction, owner) {
+    TextMenu(actions, onAction, apps?.list.orEmpty(), onApp, owner) {
+        if (apps != null && apps.list == null) return@TextMenu null
         val shown = area()
-        bounds()?.let { TextMenuPlacement.content(it.translate(Offset(shown.left, shown.top)), shown, if (hasHandles()) handles else 0f, room) }
+        bounds()?.let { TextMenuPlacement.content(it.translate(Offset(shown.left, shown.top)), shown, reach(radius), room) }
+    }
+}
+
+@Composable
+internal fun TextAppsWatch(state: ViewerState, actions: ViewerActions) {
+    val focused = LocalWindowInfo.current.isWindowFocused
+    val waiting = state.isWaiting
+    LaunchedEffect(state, actions, waiting, focused) {
+        if (!waiting && (focused || state.textApps.list == null)) state.textApps.refresh(actions)
     }
 }
 

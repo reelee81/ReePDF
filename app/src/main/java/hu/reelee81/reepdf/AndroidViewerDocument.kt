@@ -10,6 +10,8 @@ import hu.reelee81.reepdf.pdf.PdfMarkText
 import hu.reelee81.reepdf.pdf.PdfRasterTarget
 import hu.reelee81.reepdf.pdf.PdfSearchCounter
 import hu.reelee81.reepdf.pdf.PdfStreamEdit
+import hu.reelee81.reepdf.pdf.PdfTextEnd
+import hu.reelee81.reepdf.pdf.PdfTextHighlight
 import hu.reelee81.reepdf.pdf.PdfTextPoint
 import hu.reelee81.reepdf.pdf.PdfViewerDocument
 import hu.reelee81.reepdf.viewer.ViewerDocument
@@ -25,6 +27,8 @@ import hu.reelee81.reepdf.viewer.ViewerPageSizes
 import hu.reelee81.reepdf.viewer.ViewerRender
 import hu.reelee81.reepdf.viewer.ViewerSavedMark
 import hu.reelee81.reepdf.viewer.ViewerStreamEdit
+import hu.reelee81.reepdf.viewer.ViewerTextCaret
+import hu.reelee81.reepdf.viewer.ViewerTextEnd
 import hu.reelee81.reepdf.viewer.ViewerTextHighlight
 import hu.reelee81.reepdf.viewer.ViewerTextHits
 import hu.reelee81.reepdf.viewer.ViewerTextPoint
@@ -54,20 +58,20 @@ class AndroidViewerDocument private constructor(
     override suspend fun renderTiles(tiles: List<ViewerTile>): ViewerTilesRender = raster.renderTiles(tiles.first().page, tiles)
 
     override suspend fun search(page: Int, query: String): ViewerTextHits =
-        document.search(page, query).let { ViewerTextHits(it.rectangles, it.starts) }
+        document.search(page, query).let { ViewerTextHits(it.rectangles, it.starts, it.quads) }
 
     override suspend fun count(page: Int, query: String): Int = counter.count(page, query)
 
     override fun releaseCount() = counter.release()
 
     override suspend fun word(page: Int, point: ViewerTextPoint, tolerance: Float): ViewerTextSpan? =
-        document.word(page, point.toPdf(), tolerance)?.let { ViewerTextSpan(it.from.toViewer(), it.to.toViewer(), it.rectangles) }
+        document.word(page, point.toPdf(), tolerance)?.let { ViewerTextSpan(it.from.toViewer(), it.to.toViewer(), it.highlight.toViewer()) }
 
-    override suspend fun caret(page: Int, point: ViewerTextPoint): ViewerTextPoint? =
-        document.caret(page, point.toPdf())?.toViewer()
+    override suspend fun caret(page: Int, point: ViewerTextPoint): ViewerTextCaret? =
+        document.caret(page, point.toPdf())?.let { ViewerTextCaret(it.point.toViewer(), it.middle.toViewer(), it.along.toViewer(), it.lineHeight, it.index) }
 
     override suspend fun highlight(page: Int, from: ViewerTextPoint?, to: ViewerTextPoint?): ViewerTextHighlight =
-        document.highlight(page, from?.toPdf(), to?.toPdf()).let { ViewerTextHighlight(it.rectangles, it.start?.toViewer(), it.end?.toViewer()) }
+        document.highlight(page, from?.toPdf(), to?.toPdf()).toViewer()
 
     override suspend fun baselines(page: Int, from: ViewerTextPoint?, to: ViewerTextPoint?): FloatArray =
         document.baselines(page, from?.toPdf(), to?.toPdf()).runs
@@ -113,6 +117,10 @@ class AndroidViewerDocument private constructor(
     private fun ViewerTextPoint.toPdf() = PdfTextPoint(x, y)
 
     private fun PdfTextPoint.toViewer() = ViewerTextPoint(x, y)
+
+    private fun PdfTextEnd.toViewer() = ViewerTextEnd(point.toViewer(), corner.toViewer(), along, height, isAhead, anchor.toViewer(), index)
+
+    private fun PdfTextHighlight.toViewer() = ViewerTextHighlight(rectangles, start?.toViewer(), end?.toViewer(), quads)
 
     override fun release(image: ViewerImage) = raster.release(image)
 

@@ -724,46 +724,49 @@ private fun PasswordField(dialog: MainScreenDialog.Password, dialogs: MainScreen
         verticalAlignment = Alignment.Bottom
     ) {
         CompositionLocalProvider(LocalTextSelectionColors provides selection) {
-            BasicSecureTextField(
-                state = dialog.input,
-                modifier = Modifier.weight(1f)
-                    .focusRequester(focus)
-                    .textFieldInView()
-                    .onFocusChanged {
-                        focused = it.isFocused
-                        dialog.focused = it.isFocused
-                    }
-                    .fieldKeys(null)
-                    .fieldFinger(finger)
-                    .semantics {
-                        customActions = listOf(
-                            CustomAccessibilityAction(toggle) {
-                                dialogs.togglePasswordVisible()
-                                true
-                            }
-                        )
-                    },
-                inputTransformation = finger.then(tab),
-                textStyle = text,
-                keyboardOptions = KeyboardOptions(
-                    autoCorrectEnabled = false,
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Done,
-                    showKeyboardOnFocus = false
-                ),
-                onKeyboardAction = { dialogs.acceptPassword() },
-                cursorBrush = SolidColor(style.viewerColors.textCursor),
-                decorator = { field ->
-                    Box(Modifier.padding(FIELD_INSETS).fillMaxWidth().heightIn(min = FIELD_HEIGHT), contentAlignment = Alignment.BottomCenter) {
-                        if (dialog.input.text.isEmpty()) {
-                            BasicText(hint, Modifier.fillMaxWidth(), style = text.copy(color = hintColor))
+            WithoutTextClassifier {
+                BasicSecureTextField(
+                    state = dialog.input,
+                    modifier = Modifier.weight(1f)
+                        .focusRequester(focus)
+                        .textFieldInView()
+                        .onFocusChanged {
+                            focused = it.isFocused
+                            dialog.focused = it.isFocused
                         }
-                        Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { field() }
-                    }
-                },
-                textObfuscationMode = if (dialog.visible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
-                textObfuscationCharacter = OBFUSCATION
-            )
+                        .fieldKeys(null)
+                        .fieldFinger(finger)
+                        .withoutTextApps()
+                        .semantics {
+                            customActions = listOf(
+                                CustomAccessibilityAction(toggle) {
+                                    dialogs.togglePasswordVisible()
+                                    true
+                                }
+                            )
+                        },
+                    inputTransformation = finger.then(tab),
+                    textStyle = text,
+                    keyboardOptions = KeyboardOptions(
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                        showKeyboardOnFocus = false
+                    ),
+                    onKeyboardAction = { dialogs.acceptPassword() },
+                    cursorBrush = SolidColor(style.viewerColors.textCursor),
+                    decorator = { field ->
+                        Box(Modifier.padding(FIELD_INSETS).fillMaxWidth().heightIn(min = FIELD_HEIGHT), contentAlignment = Alignment.BottomCenter) {
+                            if (dialog.input.text.isEmpty()) {
+                                BasicText(hint, Modifier.fillMaxWidth(), style = text.copy(color = hintColor))
+                            }
+                            Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { field() }
+                        }
+                    },
+                    textObfuscationMode = if (dialog.visible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
+                    textObfuscationCharacter = OBFUSCATION
+                )
+            }
         }
         Spacer(Modifier.width(EYE_GAP))
         Box(

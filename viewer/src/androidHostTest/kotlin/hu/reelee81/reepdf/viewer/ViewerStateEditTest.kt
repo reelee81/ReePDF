@@ -33,6 +33,13 @@ class ViewerStateEditTest {
         state.onSize(VIEW_WIDTH, VIEW_HEIGHT, SPACING)
     }
 
+    private fun assertCaret(expected: Int) {
+        val open = checkNotNull(state.editor.typing)
+        assertEquals(expected, open.cursor)
+        assertEquals(expected, open.anchor)
+        assertFalse(open.touch)
+    }
+
     private fun drawSomething() {
         state.editor.beginStroke(0, ViewerTextPoint(10f, 10f), 1f, 5f)
         state.editor.extendStroke(ViewerTextPoint(50f, 10f))
@@ -68,6 +75,34 @@ class ViewerStateEditTest {
         assertTrue(state.handleBack())
         assertNull(state.editor.question)
         assertTrue(state.editor.isActive)
+    }
+
+    @Test
+    fun backTakesTheSelectionInTheTextBoxAwayBeforeItClosesTheBox() {
+        val editor = state.editor
+        editor.textFonts = ViewerTextFonts { File("../app/src/main/res/font/roboto_regular.ttf").readBytes() }
+        opened()
+        state.startEditing()
+        editor.selectTool(ViewerEditTool.TEXT)
+        editor.tapText(0, ViewerTextPoint(20f, 20f), 100f, 200f, 2f)
+        editor.typeText("word", 4)
+        editor.selectAllTyped()
+        editor.tapSwatch()
+
+        assertTrue(state.handleBack())
+        assertCaret(4)
+        assertEquals("word", editor.typing?.mark?.text?.text)
+        assertEquals(ViewerEditPanel.COLORS, editor.panel)
+        assertTrue(state.handleBack())
+        assertNull(editor.panel)
+        assertTrue(state.handleBack())
+        assertNull(editor.typing)
+        assertNull(editor.question)
+
+        editor.tapText(0, ViewerTextPoint(20f, 20f), 100f, 200f, 2f)
+        editor.moveCaret(1, 3)
+        assertTrue(state.handleBack())
+        assertCaret(1)
     }
 
     @Test
@@ -417,7 +452,7 @@ class ViewerStateEditTest {
 
         override suspend fun word(page: Int, point: ViewerTextPoint, tolerance: Float): ViewerTextSpan? = null
 
-        override suspend fun caret(page: Int, point: ViewerTextPoint): ViewerTextPoint? = null
+        override suspend fun caret(page: Int, point: ViewerTextPoint): ViewerTextCaret? = null
 
         override suspend fun highlight(page: Int, from: ViewerTextPoint?, to: ViewerTextPoint?) = ViewerTextHighlight.NONE
 

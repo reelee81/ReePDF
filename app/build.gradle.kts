@@ -31,8 +31,8 @@ android {
         applicationId = "hu.reelee81.reepdf"
         minSdk = 26
         targetSdk = 37
-        versionCode = 356
-        versionName = "3.56"
+        versionCode = 357
+        versionName = "3.57"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

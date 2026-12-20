@@ -17,6 +17,7 @@ import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import hu.reelee81.reepdf.viewer.ViewerActions
@@ -26,6 +27,7 @@ import hu.reelee81.reepdf.viewer.ViewerEditQuestion
 import hu.reelee81.reepdf.viewer.ViewerEditSaveResult
 import hu.reelee81.reepdf.viewer.ViewerResume
 import hu.reelee81.reepdf.viewer.ViewerState
+import hu.reelee81.reepdf.viewer.ViewerTextApp
 import hu.reelee81.reepdf.viewer.ViewerWait
 import hu.reelee81.reepdf.viewer.viewerView
 import java.io.File
@@ -62,6 +64,7 @@ class PdfViewer : AppCompatActivity(), ViewerActions {
     private var serviceJob: Job? = null
     private val serviceScreen = PdfProcessingForegroundService.screen()
     private var accessibility: AccessibilityManager? = null
+    private val apps = AndroidTextApps(this)
     private val touchExploration = AccessibilityManager.TouchExplorationStateChangeListener { enabled ->
         model.state?.readsPageTexts = enabled
     }
@@ -255,6 +258,11 @@ class PdfViewer : AppCompatActivity(), ViewerActions {
         val clip = getSystemService(ClipboardManager::class.java)?.primaryClip ?: return null
         return if (clip.itemCount > 0) clip.getItemAt(0).text?.toString() else null
     }
+
+    override suspend fun textApps(): List<ViewerTextApp> = apps.list()
+
+    override fun openTextApp(app: ViewerTextApp, text: String): Boolean =
+        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && apps.open(app, text)
 
     override fun onMessage(text: String) {
         Toast.makeText(this, text, Toast.LENGTH_LONG).show()

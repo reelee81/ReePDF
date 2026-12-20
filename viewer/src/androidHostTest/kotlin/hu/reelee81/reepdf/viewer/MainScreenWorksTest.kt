@@ -402,8 +402,10 @@ class MainScreenWorksTest {
 
     private fun settle() = scheduler.runCurrent()
 
-    private fun assertBack(expected: MainBack) =
-        assertEquals(expected, MainOperations.back(dialogs.reachable.asReversed().map { it.kind }, operations.progressShown, works.isWorking, state.isHeld))
+    private fun assertBack(expected: MainBack) {
+        val open = dialogs.reachable.asReversed().map { it.kind }
+        assertEquals(expected, MainOperations.back(open, operations.progressShown, works.isWorking, state.isHeld, selected = false))
+    }
 
     private fun elapse(ms: Long) {
         scheduler.advanceTimeBy(ms.milliseconds)

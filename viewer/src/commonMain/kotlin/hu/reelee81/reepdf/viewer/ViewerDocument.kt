@@ -27,7 +27,7 @@ interface ViewerDocument : ViewerPageSource {
 
     suspend fun word(page: Int, point: ViewerTextPoint, tolerance: Float): ViewerTextSpan?
 
-    suspend fun caret(page: Int, point: ViewerTextPoint): ViewerTextPoint?
+    suspend fun caret(page: Int, point: ViewerTextPoint): ViewerTextCaret?
 
     suspend fun highlight(page: Int, from: ViewerTextPoint?, to: ViewerTextPoint?): ViewerTextHighlight
 
@@ -68,6 +68,10 @@ interface ViewerActions {
     fun clipboardHasText(): Boolean
 
     fun clipboardText(): String?
+
+    suspend fun textApps(): List<ViewerTextApp>
+
+    fun openTextApp(app: ViewerTextApp, text: String): Boolean
 
     fun onMessage(text: String)
 }

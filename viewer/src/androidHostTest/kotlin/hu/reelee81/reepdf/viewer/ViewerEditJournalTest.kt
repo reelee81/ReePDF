@@ -365,7 +365,7 @@ class ViewerEditJournalTest {
 
         override suspend fun word(page: Int, point: ViewerTextPoint, tolerance: Float): ViewerTextSpan? = null
 
-        override suspend fun caret(page: Int, point: ViewerTextPoint): ViewerTextPoint = point
+        override suspend fun caret(page: Int, point: ViewerTextPoint) = uprightCaret(point)
 
         override suspend fun highlight(page: Int, from: ViewerTextPoint?, to: ViewerTextPoint?) = ViewerTextHighlight.NONE
 

@@ -70,7 +70,6 @@ class PageCropperState(spec: PageCropperSpec, private val scope: CoroutineScope)
                 val pageSizes = created.pageSizes()
                 source = created
                 surface.attach(created, pageSizes)
-                surface.applyLayout()
             } catch (e: CancellationException) {
                 if (source !== opened) opened?.close()
                 throw e

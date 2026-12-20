@@ -19,7 +19,7 @@ internal object ViewerTypedPress {
 internal object ViewerTypedWords {
     fun wordAt(font: ViewerTextFont, mark: ViewerMarkText, point: ViewerTextPoint): Pair<Int, Int>? {
         val local = mark.local(point) ?: return null
-        val lines = ViewerTypedLayout.lines(font, mark.text)
+        val lines = mark.lines(font)
         val line = lines[floor(-local.y / (ViewerMarkText.LINE_HEIGHT * mark.size)).toInt().coerceIn(0, lines.lastIndex)]
         val text = line.text
         val x = local.x / mark.size

@@ -20,5 +20,6 @@ The application keeps its working files (temporary PDF files and page thumbnails
 This data is excluded from Android cloud backup and from device-to-device transfer.
 When you uninstall the application, Android permanently deletes all of this data from your device.
 Files that you have explicitly saved or shared to another location (for example, to the Downloads folder or to another application) are not affected by uninstalling the application.
+Text that you select is passed to another application only when you choose that application in the selection menu; that application then handles the text under its own privacy policy.
 
 If you have any questions about how the application works or how it handles data, please contact the developer using the contact information provided in the GitHub repository.

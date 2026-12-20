@@ -4,7 +4,11 @@ import android.app.Activity
 import android.content.Intent
 import android.view.View
 import android.view.ViewGroup
+import android.view.textclassifier.TextClassificationManager
+import android.view.textclassifier.TextClassifier
+import androidx.compose.runtime.CompositionLocalMap
 import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -29,6 +33,13 @@ object ProbeSemantics {
     }
 
     fun text(node: SemanticsNode): String? = node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
+
+    fun classifier(node: SemanticsNode?): String {
+        val layout = node?.layoutInfo ?: return "-"
+        val locals = layout.javaClass.getMethod("getCompositionLocalMap").invoke(layout) as? CompositionLocalMap ?: return "-"
+        val chosen = locals[LocalContext].getSystemService(TextClassificationManager::class.java)?.textClassifier ?: return "-"
+        return if (chosen === TextClassifier.NO_OP) "off" else "on"
+    }
 
     fun box(node: SemanticsNode?): String {
         if (node == null) return "-"

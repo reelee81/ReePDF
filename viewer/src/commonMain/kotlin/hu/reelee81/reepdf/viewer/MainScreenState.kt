@@ -1,5 +1,6 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -123,17 +124,27 @@ class MainScreenState(
         fingerHeld = false
     }
 
+    private val focusedField: TextFieldState?
+        get() = dialogs.focusedPassword ?: fields.focused?.let(fields::state)
+
     fun back() {
         val open = dialogs.reachable.asReversed().map { it.kind }
-        when (val back = MainOperations.back(open, operations.progressShown, works.isWorking, isHeld)) {
+        val selected = focusedField?.takeIf { it.hasSelection }
+        when (val back = MainOperations.back(open, operations.progressShown, works.isWorking, isHeld, selected != null)) {
             MainBack.Ignore -> Unit
+            MainBack.Deselect -> selected?.deselect()
             is MainBack.Close -> dialogs.close(back.dialog)
             MainBack.Exit -> requestExit()
         }
     }
 
     fun requestExit() {
-        if (MainOperations.asksBeforeExit(list.count, list.reloading)) dialogs.open(MainScreenDialog.ExitApp) else dialogShell.exitApp()
+        if (MainOperations.asksBeforeExit(list.count, list.reloading)) openAfterField(MainScreenDialog.ExitApp) else dialogShell.exitApp()
+    }
+
+    internal fun openAfterField(window: MainScreenDialog) {
+        fields.focused?.let(fields::done)
+        if (!operations.progressShown) dialogs.open(window)
     }
 
     fun started() {

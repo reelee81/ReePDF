@@ -18,7 +18,7 @@
     <string name="search_next">Next</string>
     <string name="selection_select_all">Select all</string>
     <string name="selection_partial">Partially selected</string>
-    <string name="selection_too_large">The selection is too large to copy.</string>
+    <string name="selection_too_large">The selection is too large.</string>
     <string name="page_description_text">Page %1$d: %2$s</string>
     <string name="page_description">Page %1$d</string>
     <string name="signature_position">Signature position</string>

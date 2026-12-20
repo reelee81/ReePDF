@@ -107,12 +107,38 @@ class ViewerTypedTextTest {
         assertEquals(3, ViewerTypedLayout.caretAt(regular, mark, ViewerTextPoint(80f, 100f + line * 1.5f)))
         assertEquals(6, ViewerTypedLayout.caretAt(regular, mark, ViewerTextPoint(200f, 100f + line * 9f)))
         assertEquals(4, ViewerTypedLayout.caretAt(regular, mark, ViewerTextPoint(0f, 100f + line * 2.5f)))
-        val (firstRow, firstX) = ViewerTypedLayout.caret(regular, "Fő\n\nút", 1)
+        val (firstRow, firstX) = ViewerTypedLayout.caret(regular, mark, 1)
         assertEquals(0, firstRow)
         assertEquals(f, firstX, 0f)
-        val (emptyRow, emptyX) = ViewerTypedLayout.caret(regular, "Fő\n\nút", 4)
+        val (emptyRow, emptyX) = ViewerTypedLayout.caret(regular, mark, 4)
         assertEquals(2, emptyRow)
         assertEquals(0f, emptyX, 0f)
+    }
+
+    @Test
+    fun theLinesOfATextAreComputedOnceAndGoOnWithItsCopies() {
+        val mark = ViewerTypedPlacement.mark(0, 0x202FB0, ViewerMarkText.upright("Smith\n\nJohn", 400, 10f, 40f, 60f), regular)
+        val lines = mark.typed.lines(regular)
+        val moved = ViewerTypedPlacement.moved(mark, regular, 15f, 25f, 300f, 400f)
+        val resized = ViewerTypedPlacement.resized(mark, regular, ViewerTextPoint(200f, 300f), 300f, 400f)
+        val recolored = ViewerTypedPlacement.recolored(mark, 0x000000)
+        for (changed in listOf(mark, moved, resized, recolored)) assertSame(lines, changed.typed.lines(regular))
+        assertTrue(resized.typed.size > mark.typed.size)
+
+        val black = fonts.font(900)
+        val bold = ViewerTypedPlacement.reweighted(mark, black, 900, 300f, 400f)
+        val edited = ViewerTypedPlacement.edited(mark, regular, "Smith\n\nJane", 300f, 400f)
+        assertLines(black, "Smith\n\nJohn", bold)
+        assertLines(regular, "Smith\n\nJane", edited)
+        assertLines(regular, "Smith\n\nJohn", mark)
+    }
+
+    private fun assertLines(font: ViewerTextFont, text: String, mark: ViewerMark) {
+        val expected = ViewerTypedLayout.lines(font, text)
+        val actual = mark.typed.lines(font)
+        assertEquals(text, mark.typed.text)
+        assertEquals(expected.map { it.start to it.text }, actual.map { it.start to it.text })
+        for ((index, line) in expected.withIndex()) assertArrayEquals(line.offsets, actual[index].offsets, 0f)
     }
 
     @Test
@@ -138,7 +164,7 @@ class ViewerTypedTextTest {
 
         assertEquals(ViewerMarkKind.TYPED, placed.kind)
         assertArrayEquals(floatArrayOf(1f, 0f, 0f, -1f, 100f, 200f - ViewerMarkText.LINE_HEIGHT * 6f), text.matrix, 0.0001f)
-        val width = ViewerTypedLayout.widths(regular, "Smith")[0] * 12f
+        val width = ViewerTypedLayout.widths(regular, text)[0] * 12f
         assertArrayEquals(floatArrayOf(100f, text.matrix[5], 100f + width, text.matrix[5] + ViewerMarkText.LINE_HEIGHT * 12f), box(placed.path), 0.001f)
 
         val atEdge = ViewerTypedPlacement.placed(0, 0, "John Smith", 400, 12f, ViewerTextPoint(280f, 395f), regular, 300f, 400f)

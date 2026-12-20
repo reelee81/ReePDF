@@ -72,21 +72,7 @@ class MuPdfViewerEngine private constructor(
         try {
             val bounds = page.bounds
             val hits = page.search(needle, StructuredText.SEARCH_IGNORE_CASE) ?: return PdfTextHits.NONE
-            val letters = pageText(pageIndex).letters
-            val starts = IntArray(hits.size + 1)
-            var count = 0
-            hits.forEachIndexed { index, hit ->
-                starts[index] = count
-                count += hit.size
-            }
-            starts[hits.size] = count
-            val rectangles = FloatArray(count * PdfTextHits.RECT_SIZE)
-            var next = 0
-            for (hit in hits) {
-                letters.centered(hit, bounds.x0, bounds.y0).copyInto(rectangles, next * PdfTextHits.RECT_SIZE)
-                next += hit.size
-            }
-            return PdfTextHits(rectangles, starts)
+            return pageText(pageIndex).letters.hits(hits, bounds.x0, bounds.y0)
         } finally {
             page.destroy()
         }
@@ -111,42 +97,35 @@ class MuPdfViewerEngine private constructor(
             val b = Point(x, y)
             page.text.snapSelection(a, b, StructuredText.SELECT_WORDS)?.let { a to b }
         }
-        val quads = page.text.highlight(from, to) ?: return null
-        if (quads.none { word.touches(it, tolerance) }) return null
-        val rectangles = page.letters.centered(quads, page.left, page.top)
-        if (rectangles.isEmpty()) return null
-        return PdfTextSpan(page.relative(from), page.relative(to), rectangles)
+        val (low, high) = page.inOrder(from, to)
+        if (page.letters.quads(low.index, high.index).none { word.touches(it, tolerance) }) return null
+        return PdfTextSpan(page.relative(from), page.relative(to), page.letters.highlight(low, high, page.left, page.top))
     }
 
-    override fun caret(pageIndex: Int, point: PdfTextPoint): PdfTextPoint? {
+    override fun caret(pageIndex: Int, point: PdfTextPoint): PdfTextPlace? {
         val page = pageText(pageIndex)
         val finger = Point(point.x + page.left, point.y + page.top)
         val caret = page.letters.caret(finger.x, finger.y) ?: return null
-        val chosen = caret.choose(finger) { candidate ->
-            val handles = page.text.snapSelection(
-                Point(candidate.x, candidate.y),
-                Point(candidate.x, candidate.y),
-                StructuredText.SELECT_CHARS
-            )
-            handles != null && page.letters.snapsTo(caret.index, handles, candidate)
-        }
-        return page.relative(chosen)
+        val chosen = caret.choose(finger) { candidate -> page.snap(candidate)?.let { page.letters.snapsTo(caret.index, it, candidate) } == true }
+        return PdfTextPlace(
+            point = page.relative(chosen),
+            middle = page.relative(caret.midline),
+            along = PdfTextPoint(caret.along.x, caret.along.y),
+            lineHeight = caret.lineHeight,
+            index = page.landing(chosen)
+        )
     }
 
     override fun highlight(pageIndex: Int, from: PdfTextPoint?, to: PdfTextPoint?): PdfTextHighlight {
         val page = pageText(pageIndex)
-        val ends = page.letters.ends() ?: return PdfTextHighlight.NONE
-        val quads = page.text.highlight(page.absolute(from) ?: ends.first, page.absolute(to) ?: ends.second)
-        if (quads.isNullOrEmpty()) return PdfTextHighlight.NONE
-        return PdfTextHighlight(page.letters.centered(quads, page.left, page.top), rectangles(page, quads))
+        val (low, high) = page.ends(from, to) ?: return PdfTextHighlight.NONE
+        return page.letters.highlight(low, high, page.left, page.top)
     }
 
     override fun baselines(pageIndex: Int, from: PdfTextPoint?, to: PdfTextPoint?): PdfTextBaselines {
         val page = pageText(pageIndex)
-        val ends = page.letters.ends() ?: return PdfTextBaselines.NONE
-        val quads = page.text.highlight(page.absolute(from) ?: ends.first, page.absolute(to) ?: ends.second)
-            ?: return PdfTextBaselines.NONE
-        return page.letters.baselines(quads, page.left, page.top)
+        val (low, high) = page.ends(from, to) ?: return PdfTextBaselines.NONE
+        return page.letters.baselines(low.index, high.index, page.left, page.top)
     }
 
     override fun copy(pageIndex: Int, from: PdfTextPoint?, to: PdfTextPoint?): String {
@@ -333,19 +312,21 @@ class MuPdfViewerEngine private constructor(
         }
     }
 
-    private fun rectangles(page: PageText, quads: Array<Quad>?): FloatArray {
-        if (quads == null) return FloatArray(0)
-        val rectangles = FloatArray(quads.size * PdfTextHits.RECT_SIZE)
-        quads.forEachIndexed { index, quad -> PdfTextQuads.put(rectangles, index, quad, page.left, page.top) }
-        return rectangles
-    }
-
     private class PageText(val text: StructuredText, val left: Float, val top: Float) {
         val letters: PdfTextLetters by lazy(LazyThreadSafetyMode.NONE) { readLetters() }
 
         fun absolute(point: PdfTextPoint?): Point? = point?.let { Point(it.x + left, it.y + top) }
 
         fun relative(point: Point) = PdfTextPoint(point.x - left, point.y - top)
+
+        fun snap(point: Point): Quad? = text.snapSelection(Point(point.x, point.y), Point(point.x, point.y), StructuredText.SELECT_CHARS)
+
+        fun landing(point: Point): Int = letters.landing(snap(point), point)
+
+        fun inOrder(from: Point, to: Point): List<PdfTextAnchor> = listOf(from, to).map { PdfTextAnchor(it, landing(it)) }.sortedBy { it.index }
+
+        fun ends(from: PdfTextPoint?, to: PdfTextPoint?): List<PdfTextAnchor>? =
+            letters.ends()?.let { (first, last) -> inOrder(absolute(from) ?: first, absolute(to) ?: last) }
 
         private fun readLetters(): PdfTextLetters {
             val builder = PdfTextLetters.Builder()

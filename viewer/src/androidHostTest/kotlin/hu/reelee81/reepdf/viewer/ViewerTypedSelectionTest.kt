@@ -91,6 +91,15 @@ class ViewerTypedSelectionTest {
         assertNull(nearest(Offset(100f, 110f), null, null))
     }
 
+    @Test
+    fun theDropUnderTheCaretIsGrabbedOnlyBelowTheLineOfTheCaret() {
+        val caret = Offset(100f, 100f)
+        for (under in listOf(Offset(100f, 100f), Offset(85f, 130f), Offset(115f, 130f), Offset(100f, 115f))) {
+            assertEquals(ViewerSelection.Handle.CARET, nearest(under, null, null, caret))
+        }
+        for (beside in listOf(Offset(100f, 99f), Offset(84f, 115f), Offset(116f, 115f), Offset(100f, 131f))) assertNull(nearest(beside, null, null, caret))
+    }
+
     private fun assertSpan(expected: Pair<Int, Int>, actual: Pair<Int, Int>) = assertEquals(expected, actual)
 
     private fun press(elapsed: Long, distance: Float, pressed: Boolean, fingers: Int, takenAway: Boolean = false): TypedPress =
@@ -103,6 +112,12 @@ class ViewerTypedSelectionTest {
         return ViewerTypedWords.wordAt(regular, text, ViewerTextPoint(x, y))
     }
 
-    private fun nearest(position: Offset, start: Offset?, end: Offset?): ViewerSelection.Handle? =
-        ViewerSelectionHandles.nearest(position, start, end, radius = 10f, slop = 10f)
+    private fun nearest(position: Offset, start: Offset?, end: Offset?, caret: Offset? = null): ViewerSelection.Handle? =
+        ViewerSelectionHandles.nearest(position, radius = 10f, slop = 10f, caretSide = 30f) { kind ->
+            when (kind) {
+                ViewerSelection.Handle.START -> start
+                ViewerSelection.Handle.END -> end
+                ViewerSelection.Handle.CARET -> caret
+            }?.let { upright(it, kind) }
+        }
 }

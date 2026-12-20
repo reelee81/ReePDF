@@ -82,7 +82,7 @@ class ViewerStrokeTest {
 
     @Test
     fun aTextHighlightIsHitInsideAndNearItsRectangles() {
-        val path = ViewerMarkPath.rectangles(floatArrayOf(10f, 10f, 50f, 20f, 10f, 30f, 30f, 40f))
+        val path = ViewerMarkPath.quads(ViewerTextRectangles.corners(floatArrayOf(10f, 10f, 50f, 20f, 10f, 30f, 30f, 40f)))
 
         assertEquals(10, path.verbs.size)
         assertTrue(ViewerMarkHit.hits(ViewerMarkKind.TEXT_HIGHLIGHT, path, 0f, 40f, 15f, 1f))

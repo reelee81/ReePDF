@@ -30,6 +30,22 @@ class ScreenSourcesTest {
         assertEquals(mapOf("ViewerPages.kt" to 1, "ViewerEditPanels.kt" to 1), uses("""LocalFontFamilyResolver provides pageFonts\b"""))
     }
 
+    @Test
+    fun aPasswordIsNeverOfferedToOtherApps() {
+        assertEquals(uses("""\b(BasicSecureTextField)\("""), uses("""\.withoutTextApps\(\)(?!:)"""))
+    }
+
+    @Test
+    fun theTextClassifierOfThePhoneNeverGetsAPassword() {
+        assertEquals(uses("""\b(BasicSecureTextField)\("""), uses("""WithoutTextClassifier \{\s+(BasicSecureTextField)\("""))
+    }
+
+    @Test
+    fun aShadowClipsItsContentWhateverTheElevation() {
+        assertEquals(mapOf("ViewerMagnifier.kt" to 1), uses("""\.shadow\("""))
+        assertEquals(uses("""\.shadow\("""), uses("""\.shadow\(.*, clip = true\)"""))
+    }
+
     private fun uses(pattern: String): Map<String, Int> =
         sources.associate { it.name to Regex(pattern).findAll(it.readText()).count() }.filterValues { it > 0 }
 }

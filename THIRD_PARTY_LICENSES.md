@@ -16,9 +16,9 @@ the **Apache License 2.0**:
 - `androidx.core:core-ktx:1.20.0`
 - `androidx.appcompat:appcompat:1.8.0`
 - `com.google.android.material:material:1.14.0`
-- `androidx.activity:activity:1.13.0`
+- `androidx.activity:activity:1.13.1`
 - `androidx.constraintlayout:constraintlayout:2.2.2`
-- `androidx.recyclerview:recyclerview:1.4.0`
+- `androidx.recyclerview:recyclerview:1.2.1`
 - `androidx.fragment:fragment:1.9.2`
 - `androidx.window:window:1.5.1`
 - `androidx.lifecycle:lifecycle-runtime:2.11.1`

@@ -49,6 +49,27 @@ class ViewerSurfaceTest {
         assertEquals(checkNotNull(plain.viewport).zoom, checkNotNull(far.viewport).zoom, 0f)
     }
 
+    @Test
+    fun theCurrentPageIsTheOneWithTheLargestVisibleArea() {
+        assertEquals(0, currentPageAt(height = 400, zoom = 1f, top = 150.0))
+        assertEquals(1, currentPageAt(height = 400, zoom = 1f, top = 250.0))
+        assertEquals(1, currentPageAt(height = 400, zoom = 4f, top = 280.0))
+    }
+
+    @Test
+    fun betweenTwoPagesTheUpperOneIsTheCurrentPage() {
+        assertEquals(1, currentPageAt(height = 200, zoom = 25f, top = 711.0))
+    }
+
+    private fun currentPageAt(height: Int, zoom: Float, top: Double): Int = ViewerSurface(scope).run {
+        attach(Source, ViewerPageSizes(floatArrayOf(400f, 100f, 400f), floatArrayOf(300f, 400f, 100f)))
+        onSize(400, height, 10.0)
+        zoomBy(zoom, 0.0, 0.0)
+        endZoom()
+        scrollToY(top * zoom)
+        currentPage
+    }
+
     private object Source : ViewerPageSource {
         override val pageCount = PAGES
 

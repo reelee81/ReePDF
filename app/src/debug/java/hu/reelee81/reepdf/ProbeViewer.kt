@@ -4,10 +4,11 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.geometry.Rect
 import androidx.lifecycle.ViewModelProvider
+import hu.reelee81.reepdf.core.LineDirection
 import hu.reelee81.reepdf.viewer.ViewerEditQuestion
 import hu.reelee81.reepdf.viewer.ViewerEditTool
+import hu.reelee81.reepdf.viewer.ViewerSelection
 import hu.reelee81.reepdf.viewer.ViewerState
-import hu.reelee81.reepdf.viewer.ViewerTextHandle
 import hu.reelee81.reepdf.viewer.ViewerTextPoint
 import hu.reelee81.reepdf.viewer.ViewerWait
 import java.util.Locale
@@ -121,16 +122,23 @@ class ProbeViewer(private val screen: PdfViewer) {
             "curPage=$page",
             "pageBox=${ProbeSurface.onScreen(surface, pageRect(state, page))}",
             "zoom=${state.resumeState().spot?.zoom?.let { "%.3f".format(Locale.ROOT, it) } ?: "-"}",
-            "selStart=${handle(state, surface, state.selection.startHandle(), -1)}",
-            "selEnd=${handle(state, surface, state.selection.endHandle(), 1)}"
+            "selStart=${pageHandle(state, ViewerSelection.Handle.START)}",
+            "selEnd=${pageHandle(state, ViewerSelection.Handle.END)}",
+            "selTurn=${listOf(state.selection.startHandle(), state.selection.endHandle()).joinToString(",") { turn(it?.along) }}"
         )
     }
 
-    private fun handle(state: ViewerState, surface: android.graphics.Rect?, handle: ViewerTextHandle?, side: Int): String {
-        val anchor = handle?.let(state::handlePoint) ?: return "-"
-        surface ?: return "-"
-        val radius = HANDLE_RADIUS_DP * screen.resources.displayMetrics.density
-        return "${surface.left + (anchor.x + side * radius).roundToInt()},${surface.top + (anchor.y + radius).roundToInt()}"
+    fun drawnHandles(): String {
+        val state = model.state ?: return "-"
+        return ViewerSelection.Handle.entries.map { handle(state, it) }.filter { it != "-" }.joinToString(";").ifEmpty { "-" }
+    }
+
+    private fun pageHandle(state: ViewerState, kind: ViewerSelection.Handle): String = if (state.editor.isActive) "-" else handle(state, kind)
+
+    private fun handle(state: ViewerState, kind: ViewerSelection.Handle): String {
+        val surface = ProbeSurface.box(screen, state.viewport, state.bottomGap) ?: return "-"
+        val center = state.handleCenter(kind, HANDLE_RADIUS_DP * screen.resources.displayMetrics.density) ?: return "-"
+        return "${surface.left + center.x.roundToInt()},${surface.top + center.y.roundToInt()}"
     }
 
     private fun tools(state: ViewerState): List<String> {
@@ -262,24 +270,26 @@ class ProbeViewer(private val screen: PdfViewer) {
 
     private fun flag(value: Boolean): String = ProbeWindow.flag(value)
 
-    private companion object {
-        const val COMMAND = "k"
-        const val FIRST = "a"
-        const val SECOND = "b"
-        const val THIRD = "c"
-        const val CENTER = "center"
-        const val PANEL = "panel"
-        const val STROKE_STEP = 1f
-        const val PAD_STEP = 0.002f
-        const val HANDLE_RADIUS_DP = 12f
-        val STROKE = listOf(
+    companion object {
+        fun turn(along: LineDirection?): String = along?.let { "%.1f".format(Locale.ROOT, it.degrees) } ?: "-"
+
+        private const val COMMAND = "k"
+        private const val FIRST = "a"
+        private const val SECOND = "b"
+        private const val THIRD = "c"
+        private const val CENTER = "center"
+        private const val PANEL = "panel"
+        private const val STROKE_STEP = 1f
+        private const val PAD_STEP = 0.002f
+        private const val HANDLE_RADIUS_DP = 12f
+        private val STROKE = listOf(
             ViewerTextPoint(90f, 120f),
             ViewerTextPoint(150f, 90f),
             ViewerTextPoint(210f, 150f),
             ViewerTextPoint(270f, 95f),
             ViewerTextPoint(330f, 140f)
         )
-        val PAD_STROKE = listOf(
+        private val PAD_STROKE = listOf(
             0.10f to 0.25f,
             0.20f to 0.10f,
             0.30f to 0.30f,

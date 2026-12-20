@@ -5,12 +5,15 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
 import android.widget.ImageButton
+import android.widget.ListView
 import android.widget.TextView
+import androidx.compose.ui.semantics.SemanticsNode
 import kotlin.math.roundToInt
 
 object ProbeTextMenu {
@@ -23,7 +26,8 @@ object ProbeTextMenu {
             "bar=${ProbeWindow.flag(buttons.isNotEmpty())}",
             "barBox=${panel?.takeIf { buttons.isNotEmpty() }?.let { ProbeWindow.rect(box(it)) } ?: "-"}",
             "barMore=${panel?.let(::more)?.let { ProbeWindow.rect(box(it)) } ?: "-"}",
-            "buttons=${buttons.joinToString(";") { "${ProbeWindow.clean(it.text)}@${ProbeWindow.rect(box(it))}" }.ifEmpty { "-" }}"
+            "buttons=${buttons.joinToString(";") { "${ProbeWindow.clean(it.text)}@${ProbeWindow.rect(box(it))}" }.ifEmpty { "-" }}",
+            "rows=${panel?.let(::rows).orEmpty().joinToString(";", transform = ProbeWindow::clean).ifEmpty { "-" }}"
         )
     }
 
@@ -40,7 +44,7 @@ object ProbeTextMenu {
         if (label.isNullOrEmpty()) return "error=text"
         val panel = panel() ?: return "error=missing"
         val target = if (label == MORE) more(panel) else buttons(panel).firstOrNull { it.text.toString() == label }
-        if (target == null) return "error=missing"
+        if (target == null) return if (scrollTo(panel, label)) "scrolled=1" else "error=missing"
         tap(target)
         return "ok=1|box=${ProbeWindow.rect(box(target))}"
     }
@@ -53,6 +57,21 @@ object ProbeTextMenu {
     private fun buttons(panel: View): List<TextView> =
         views(panel).filterIsInstance<TextView>().filter { it.text.isNotBlank() }.sortedWith(compareBy({ box(it).top }, { box(it).left }))
 
+    private fun rows(panel: View): List<CharSequence> {
+        val rows = list(panel)?.adapter ?: return emptyList()
+        return (0 until rows.count).mapNotNull { (rows.getItem(it) as? MenuItem)?.title }
+    }
+
+    private fun scrollTo(panel: View, label: String): Boolean {
+        val shown = list(panel)?.takeIf { it.isShown } ?: return false
+        val row = rows(panel).indexOfFirst { it.toString() == label }
+        if (row >= 0) shown.setSelection(row)
+        return row >= 0
+    }
+
+    private fun list(view: View): ListView? = view as? ListView ?:
+        (view as? ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { list(group.getChildAt(it)) } }
+
     private fun more(panel: View): View? = views(panel).firstOrNull { it is ImageButton }
 
     private fun views(view: View): List<View> = when {
@@ -64,14 +83,16 @@ object ProbeTextMenu {
     fun handleWindow(x: Float, y: Float): View? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         return WindowInspector.getGlobalWindowViews().filter { it.isShown }.lastOrNull { root ->
-            box(root).contains(x.roundToInt(), y.roundToInt()) && ProbeList.hits(root).any { hit -> hit.node.config.any { it.key.name == HANDLE } }
+            box(root).contains(x.roundToInt(), y.roundToInt()) && ProbeList.hits(root).any { hit -> isHandle(hit.node) || ProbeMagnifier.isWindow(hit.node) }
         }
     }
+
+    private fun isHandle(node: SemanticsNode): Boolean = node.config.any { it.key.name == HANDLE }
 
     private fun handles(): String {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "-"
         val found = WindowInspector.getGlobalWindowViews().filter { it.isShown }.flatMap(ProbeList::hits)
-            .filter { hit -> hit.node.config.any { it.key.name == HANDLE } }
+            .filter { isHandle(it.node) }
         return found.joinToString(";") { ProbeSemantics.box(it.node) }.ifEmpty { "-" }
     }
 

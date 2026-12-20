@@ -27,10 +27,7 @@ class MainScreenMenu internal constructor(
     }
 
     fun open() {
-        if (isRefused) return
-        screen.fields.focused?.let(screen.fields::done)
-        if (screen.operations.progressShown) return
-        screen.dialogs.open(MainScreenDialog.Menu)
+        if (!isRefused) screen.openAfterField(MainScreenDialog.Menu)
     }
 
     fun close() = screen.dialogs.close(MainDialog.MENU)

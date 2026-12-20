@@ -96,7 +96,7 @@ class ViewerEditorTest {
 
     @Test
     fun theHighlighterFollowsTheTextWhenItStartsOnAWord() {
-        document.words = { _, point -> ViewerTextSpan(point, point, FloatArray(0)) }
+        document.words = { _, point -> uprightWord(point, point, FloatArray(0)) }
         editing()
         editor.selectTool(ViewerEditTool.HIGHLIGHTER)
 
@@ -110,12 +110,39 @@ class ViewerEditorTest {
     }
 
     @Test
+    fun onATiltedLineTheHighlighterMarksABandAlongTheText() {
+        val tilted = TurnedText(30)
+        document.turned = tilted
+        document.words = { _, _ -> tilted.word() }
+        editing()
+        editor.selectTool(ViewerEditTool.HIGHLIGHTER)
+
+        draw(0, tilted.at(-20f).let { it.x to it.y }, tilted.at(60f, 2f).let { it.x to it.y })
+
+        val path = editor.addedMarks(0).single().path
+        assertArrayEquals(tilted.highlight(tilted.at(-20f), tilted.at(60f)).quads, path.points, 0.001f)
+        val inside = tilted.at(50f, -4f)
+        val beside = tilted.at(50f, -12f)
+        assertTrue(ViewerMarkHit.hits(ViewerMarkKind.TEXT_HIGHLIGHT, path, 0f, inside.x, inside.y, 0f))
+        assertFalse(ViewerMarkHit.hits(ViewerMarkKind.TEXT_HIGHLIGHT, path, 0f, beside.x, beside.y, 0f))
+    }
+
+    @Test
+    fun theCornersOfABoxRunTheSameWayAsThoseOfATiltedOne() {
+        val box = ViewerTextRectangles.corners(floatArrayOf(10f, 20f, 50f, 30f))
+        val tilted = checkNotNull(TurnedText(30).highlight(null, null).quads)
+        for (corners in listOf(box, tilted)) {
+            assertTrue((0 until 4).sumOf { (corners[it * 2] * corners[(it * 2 + 3) % 8] - corners[(it * 2 + 2) % 8] * corners[it * 2 + 1]).toDouble() } > 0)
+        }
+    }
+
+    @Test
     fun theHighlighterDrawsFreelyAwayFromTextAndATapOnTextLeavesNothing() {
         editing()
         editor.selectTool(ViewerEditTool.HIGHLIGHTER)
 
         draw(0, 10f to 15f, 40f to 30f)
-        document.words = { _, point -> ViewerTextSpan(point, point, FloatArray(0)) }
+        document.words = { _, point -> uprightWord(point, point, FloatArray(0)) }
         draw(0, 50f to 50f)
 
         val mark = editor.addedMarks(0).single()
@@ -125,7 +152,7 @@ class ViewerEditorTest {
 
     @Test
     fun anUnderlineFollowsTheTextJustBelowItsBaselineInItsOwnColor() {
-        document.words = { _, point -> ViewerTextSpan(point, point, FloatArray(0)) }
+        document.words = { _, point -> uprightWord(point, point, FloatArray(0)) }
         editing()
         editor.selectTool(ViewerEditTool.UNDERLINE)
 
@@ -155,7 +182,7 @@ class ViewerEditorTest {
         editor.extendStroke(ViewerTextPoint(40f, 16f))
         val away = editor.wet
         editor.endStroke()
-        document.words = { _, point -> ViewerTextSpan(point, point, FloatArray(0)) }
+        document.words = { _, point -> uprightWord(point, point, FloatArray(0)) }
         draw(0, 50f to 50f)
         val tapped = editor.addedMarks(0).isEmpty()
         draw(0, 10f to 15f, 40f to 16f)
@@ -188,7 +215,7 @@ class ViewerEditorTest {
     fun aTextLineStillWaitingForItsWordCanBeLetGoWhileTheLookupFinishes() {
         val gate = CompletableDeferred<Unit>()
         document.wordGate = gate
-        document.words = { _, point -> ViewerTextSpan(point, point, FloatArray(0)) }
+        document.words = { _, point -> uprightWord(point, point, FloatArray(0)) }
         editing()
         editor.selectTool(ViewerEditTool.UNDERLINE)
 
@@ -209,7 +236,7 @@ class ViewerEditorTest {
 
     @Test
     fun aTextLineStartedOnTextKeepsDrawingUntilItEnds() {
-        document.words = { _, point -> ViewerTextSpan(point, point, FloatArray(0)) }
+        document.words = { _, point -> uprightWord(point, point, FloatArray(0)) }
         editing()
         editor.selectTool(ViewerEditTool.UNDERLINE)
 
@@ -256,7 +283,7 @@ class ViewerEditorTest {
     fun aWavyUnderlineIsRememberedAndDrawnAsAZigzagWhileTheStrikethroughStaysStraight() {
         val stored = mutableListOf<ViewerEditSettings>()
         editor.onSettingsChanged = { stored += it }
-        document.words = { _, point -> ViewerTextSpan(point, point, FloatArray(0)) }
+        document.words = { _, point -> uprightWord(point, point, FloatArray(0)) }
         editing()
         editor.selectTool(ViewerEditTool.UNDERLINE)
 
@@ -1103,6 +1130,7 @@ class ViewerEditorTest {
         var words: (Int, ViewerTextPoint) -> ViewerTextSpan? = { _, _ -> null }
         var wordGate: CompletableDeferred<Unit>? = null
         var wordLookups = 0
+        var turned: TurnedText? = null
 
         override val pageCount = 10
 
@@ -1140,10 +1168,10 @@ class ViewerEditorTest {
             return words(page, point)
         }
 
-        override suspend fun caret(page: Int, point: ViewerTextPoint): ViewerTextPoint = point
+        override suspend fun caret(page: Int, point: ViewerTextPoint) = turned?.caret(point) ?: uprightCaret(point)
 
         override suspend fun highlight(page: Int, from: ViewerTextPoint?, to: ViewerTextPoint?) =
-            ViewerTextHighlight(floatArrayOf(from?.x ?: 0f, 10f, to?.x ?: 0f, 20f), null, null)
+            turned?.highlight(from, to) ?: uprightHighlight(floatArrayOf(from?.x ?: 0f, 10f, to?.x ?: 0f, 20f))
 
         override suspend fun baselines(page: Int, from: ViewerTextPoint?, to: ViewerTextPoint?) =
             floatArrayOf(from?.x ?: 0f, 30f, to?.x ?: 0f, 30f, 0f, -1f, 10f, 0f)

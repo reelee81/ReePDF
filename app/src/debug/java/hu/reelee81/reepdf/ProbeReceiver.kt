@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.view.Choreographer
+import kotlin.concurrent.thread
 
 class ProbeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -37,6 +38,27 @@ class ProbeReceiver : BroadcastReceiver() {
         }
         if (command == "textMenuLabels") {
             resultData = ProbeScreens.front?.let(ProbeTextMenu::labels) ?: "error=screen"
+            return
+        }
+        if (command == "magnifier" || command == "magnifierLook") {
+            val read = if (command == "magnifier") ProbeMagnifier::places else ProbeMagnifier::look
+            resultData = ProbeScreens.front?.let(read) ?: "error=screen"
+            return
+        }
+        if (command == "textTarget") {
+            resultData = ProbeTextTarget.run(context, intent.getStringExtra("a"))
+            return
+        }
+        if (command == "textApps") {
+            resultData = ProbeTextApps.list()
+            return
+        }
+        if (command == "textAppsTime") {
+            val reply = goAsync()
+            thread {
+                reply.resultData = ProbeTextApps.time(context)
+                reply.finish()
+            }
             return
         }
         if (command == "textMenuPress") {

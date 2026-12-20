@@ -2,12 +2,15 @@ package hu.reelee81.reepdf.viewer
 
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
 internal expect fun composedText(text: String): String
 
 class ViewerMarkText(val text: String, val weight: Int, val size: Float, val matrix: FloatArray) {
+    private var laidOut: LaidOut? = null
+
     init {
         require(weight in WEIGHTS) { "Invalid text weight $weight" }
         require(size > 0f && size.isFinite()) { "Invalid text size $size" }
@@ -15,8 +18,11 @@ class ViewerMarkText(val text: String, val weight: Int, val size: Float, val mat
         require(ViewerTypedLayout.codePoints(text) <= MAX_CHARS) { "The text is longer than $MAX_CHARS characters" }
     }
 
-    val lines: List<String>
-        get() = text.split('\n')
+    internal fun lines(font: ViewerTextFont): List<ViewerTypedLine> {
+        val known = laidOut?.takeIf { it.font === font } ?: LaidOut(font, ViewerTypedLayout.lines(font, text))
+        laidOut = known
+        return known.lines
+    }
 
     fun point(x: Float, y: Float): ViewerTextPoint =
         ViewerTextPoint(matrix[0] * x + matrix[2] * y + matrix[4], matrix[1] * x + matrix[3] * y + matrix[5])
@@ -30,7 +36,9 @@ class ViewerMarkText(val text: String, val weight: Int, val size: Float, val mat
     }
 
     internal fun copy(text: String = this.text, weight: Int = this.weight, size: Float = this.size, matrix: FloatArray = this.matrix) =
-        ViewerMarkText(text, weight, size, matrix)
+        ViewerMarkText(text, weight, size, matrix).also { if (it.text == this.text) it.laidOut = laidOut }
+
+    private class LaidOut(val font: ViewerTextFont, val lines: List<ViewerTypedLine>)
 
     companion object {
         val WEIGHTS = intArrayOf(100, 200, 300, 400, 500, 600, 700, 800, 900)
@@ -77,6 +85,9 @@ data class ViewerTypingDraft(
 
     val hasSelection: Boolean
         get() = anchor != cursor
+
+    val selectedText: String?
+        get() = mark.text?.text?.takeIf { hasSelection }?.substring(min(anchor, cursor), max(anchor, cursor))
 }
 
 class ViewerTypedLine(val start: Int, val text: String, val offsets: FloatArray) {
@@ -182,18 +193,18 @@ internal object ViewerTypedLayout {
         return result
     }
 
-    fun widths(font: ViewerTextFont, text: String): FloatArray = lines(font, text).map { it.width }.toFloatArray()
+    fun widths(font: ViewerTextFont, mark: ViewerMarkText): FloatArray = mark.lines(font).map { it.width }.toFloatArray()
 
     fun caretAt(font: ViewerTextFont, mark: ViewerMarkText, point: ViewerTextPoint): Int {
         val local = mark.local(point) ?: return mark.text.length
-        val lines = lines(font, mark.text)
+        val lines = mark.lines(font)
         val row = floor(-local.y / (ViewerMarkText.LINE_HEIGHT * mark.size)).toInt().coerceIn(0, lines.lastIndex)
         return lines[row].caretNear(local.x / mark.size)
     }
 
-    fun caret(font: ViewerTextFont, text: String, index: Int): Pair<Int, Float> {
-        val lines = lines(font, text)
-        val at = index.coerceIn(0, text.length)
+    fun caret(font: ViewerTextFont, mark: ViewerMarkText, index: Int): Pair<Int, Float> {
+        val lines = mark.lines(font)
+        val at = index.coerceIn(0, mark.text.length)
         for ((row, line) in lines.withIndex()) {
             if (at <= line.start + line.text.length) return row to line.offsets[at - line.start]
         }
@@ -202,10 +213,24 @@ internal object ViewerTypedLayout {
     }
 
     fun caretLine(font: ViewerTextFont, mark: ViewerMarkText, index: Int): Pair<ViewerTextPoint, ViewerTextPoint> {
-        val (row, x) = caret(font, mark.text, index)
+        val (row, x) = caret(font, mark, index)
         val line = ViewerMarkText.LINE_HEIGHT * mark.size
         return mark.point(x * mark.size, -row * line) to mark.point(x * mark.size, -(row + 1) * line)
     }
+
+    fun heldText(font: ViewerTextFont, page: Int, mark: ViewerMarkText, index: Int, finger: ViewerTextPoint?, lift: Float = 0f): ViewerHeldText {
+        val (row, x) = caret(font, mark, index)
+        val aim = finger?.let(mark::local)?.let { it.x / mark.size } ?: x
+        val at = aim.coerceIn(0f, mark.lines(font)[row].width)
+        val line = ViewerMarkText.LINE_HEIGHT * mark.size
+        val center = mark.point(at * mark.size, -(row + 0.5f) * line)
+        val away = distance(center, mark.point(aim * mark.size, -(row + 0.5f) * line))
+        val scale = hypot(mark.matrix[0], mark.matrix[1])
+        val along = ViewerTextPoint(mark.matrix[0] / scale, mark.matrix[1] / scale)
+        return ViewerHeldText(page, center, along, away, distance(mark.point(0f, 0f), mark.point(0f, line)), lift)
+    }
+
+    private fun distance(a: ViewerTextPoint, b: ViewerTextPoint): Float = hypot(a.x - b.x, a.y - b.y)
 
     fun selectionQuads(font: ViewerTextFont, mark: ViewerMarkText, from: Int, to: Int): FloatArray {
         val start = min(from, to).coerceIn(0, mark.text.length)
@@ -219,7 +244,7 @@ internal object ViewerTypedLayout {
             quads += point.y
         }
         val lineBreak = font.advance(' '.code) / 1000f
-        for ((row, typed) in lines(font, mark.text).withIndex()) {
+        for ((row, typed) in mark.lines(font).withIndex()) {
             val lineEnd = typed.start + typed.text.length
             if (start > lineEnd || end <= typed.start) continue
             val left = max(start, typed.start) - typed.start
@@ -240,7 +265,7 @@ internal object ViewerTypedLayout {
 
 internal object ViewerTypedPlacement {
     fun mark(page: Int, color: Int, text: ViewerMarkText, font: ViewerTextFont): ViewerMark =
-        ViewerMark(page, ViewerMarkKind.TYPED, color, 0f, boxes(text, ViewerTypedLayout.widths(font, text.text)), text)
+        ViewerMark(page, ViewerMarkKind.TYPED, color, 0f, boxes(text, ViewerTypedLayout.widths(font, text)), text)
 
     fun boxes(text: ViewerMarkText, widths: FloatArray): ViewerMarkPath {
         val verbs = ArrayList<Byte>()
@@ -263,10 +288,10 @@ internal object ViewerTypedPlacement {
         return ViewerMarkPath(verbs.toByteArray(), points.toFloatArray())
     }
 
-    fun frame(text: ViewerMarkText, font: ViewerTextFont): FloatArray = outline(text, ViewerTypedLayout.widths(font, text.text), 0f)
+    fun frame(text: ViewerMarkText, font: ViewerTextFont): FloatArray = outline(text, ViewerTypedLayout.widths(font, text), 0f)
 
     fun shown(text: ViewerMarkText, font: ViewerTextFont, pageWidth: Float, pageHeight: Float): FloatArray {
-        val widths = ViewerTypedLayout.widths(font, text.text)
+        val widths = ViewerTypedLayout.widths(font, text)
         val box = outline(text, widths, 0f)
         val wide = outline(text, widths, SHOWN_WIDTH)
         return floatArrayOf(

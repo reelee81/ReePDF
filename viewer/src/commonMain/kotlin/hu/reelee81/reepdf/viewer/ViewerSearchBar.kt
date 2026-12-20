@@ -17,7 +17,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.input.then
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
@@ -97,7 +96,7 @@ internal fun ViewerSearchBar(
         backgroundColor = viewerColors.textSelection
     )
 
-    val field = remember { TextFieldState(search.query) }
+    val field = search.input
     val page by rememberUpdatedState(currentPage)
     val finger = remember { ViewerFieldFinger() }
     val tab = rememberFieldTab(closeField)

@@ -49,6 +49,7 @@ enum class MainDialog {
 
 sealed interface MainBack {
     data object Ignore : MainBack
+    data object Deselect : MainBack
     data class Close(val dialog: MainDialog) : MainBack
     data object Exit : MainBack
 }
@@ -153,10 +154,15 @@ object MainOperations {
             is PdfOperationScreen.Step.Discarded -> MainEnding.DISCARDED
         }
 
-    fun back(openTopFirst: List<MainDialog>, progressShown: Boolean, working: Boolean, held: Boolean): MainBack {
-        if (progressShown || held) return MainBack.Ignore
-        val dialog = openTopFirst.firstOrNull() ?: return if (working) MainBack.Ignore else MainBack.Exit
-        return MainBack.Close(dialog)
+    fun back(openTopFirst: List<MainDialog>, progressShown: Boolean, working: Boolean, held: Boolean, selected: Boolean): MainBack {
+        val dialog = openTopFirst.firstOrNull()
+        return when {
+            selected -> MainBack.Deselect
+            progressShown || held -> MainBack.Ignore
+            dialog != null -> MainBack.Close(dialog)
+            working -> MainBack.Ignore
+            else -> MainBack.Exit
+        }
     }
 
     fun asksBeforeExit(pages: Int, reloading: Boolean): Boolean = pages > 0 || reloading

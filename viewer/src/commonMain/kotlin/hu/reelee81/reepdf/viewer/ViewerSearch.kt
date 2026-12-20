@@ -1,5 +1,6 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -35,6 +36,8 @@ class ViewerSearch(
 
     var isActive by mutableStateOf(false)
         private set
+    internal var input by mutableStateOf(TextFieldState())
+        private set
     var query by mutableStateOf("")
         private set
     var total by mutableIntStateOf(0)
@@ -64,6 +67,8 @@ class ViewerSearch(
     }
 
     fun start() {
+        if (isActive) return
+        input = TextFieldState()
         isActive = true
     }
 

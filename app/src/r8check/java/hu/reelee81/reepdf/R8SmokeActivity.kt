@@ -1155,13 +1155,13 @@ class R8SmokeActivity : Activity() {
     private suspend fun checkWordBaseline(document: PdfViewerDocument<PdfRasterTarget>, word: PdfTextSpan) {
         val lines = document.baselines(0, word.from, word.to)
         check(lines.count == 1 && lines.estimated == 0) { "the word's baseline: ${lines.count} lines, ${lines.estimated} estimated" }
-        checkBaselines(lines, word.rectangles) { "the word's baseline" }
+        checkBaselines(lines, word.highlight.rectangles) { "the word's baseline" }
         val run = lines.runs
         val onBaseline = abs(run[1] - TEXT_BASELINE_PT) <= BASELINE_TOLERANCE_PT && abs(run[3] - TEXT_BASELINE_PT) <= BASELINE_TOLERANCE_PT
         check(onBaseline) { "the word's baseline is at ${run[1]} to ${run[3]}, the text is drawn at $TEXT_BASELINE_PT" }
         val upright = abs(run[4]) <= BASELINE_TOLERANCE_PT && abs(run[5] + 1f) <= BASELINE_TOLERANCE_PT
         check(upright && abs(run[6] - TEXT_SIZE_PT) <= BASELINE_TOLERANCE_PT) { "the word's baseline points ${run[4]}, ${run[5]} at size ${run[6]}" }
-        val middle = (word.rectangles[1] + word.rectangles[3]) / 2
+        val middle = (word.highlight.rectangles[1] + word.highlight.rectangles[3]) / 2
         val wanted = TEXT_BASELINE_PT - TEXT_MIDDLE * TEXT_SIZE_PT
         check(abs(middle - wanted) <= BASELINE_TOLERANCE_PT) { "the word's box is centered at $middle, the letters at $wanted" }
     }
@@ -1230,17 +1230,19 @@ class R8SmokeActivity : Activity() {
     private suspend fun dragBetweenStaggeredLines(document: PdfViewerDocument<PdfRasterTarget>) {
         val upper = hitBox(document.search(0, DRAG_FROM), 0)
         val lower = hitBox(document.search(0, DRAG_TO), 0)
-        val start = checkNotNull(document.word(0, PdfTextPoint(upper[0] + 1f, (upper[1] + upper[3]) / 2), WORD_TOLERANCE_PT)).from
+        val word = checkNotNull(document.word(0, PdfTextPoint(upper[0] + 1f, (upper[1] + upper[3]) / 2), WORD_TOLERANCE_PT))
         val x = (upper[0] + upper[2]) / 2
+        val first = checkNotNull(word.highlight.start).index
         val expected = "$DRAG_FROM\n$DRAG_TO"
         var previous = 0
         var y = (upper[1] + upper[3]) / 2
         while (y <= (lower[1] + lower[3]) / 2) {
             val caret = checkNotNull(document.caret(0, PdfTextPoint(x, y))) { "no text position at $x, $y" }
-            val copied = document.copy(0, start, caret)
+            val copied = document.copy(0, word.from, caret.point)
             check(copied.isNotEmpty() && expected.startsWith(copied) && copied.length >= previous) {
                 "dragging to $x, $y selects '$copied'"
             }
+            check(caret.index - first == copied.count { it != '\n' }) { "dragging to $x, $y ends at letter ${caret.index}" }
             previous = copied.length
             y += DRAG_STEP_PT
         }
@@ -1262,6 +1264,8 @@ class R8SmokeActivity : Activity() {
                 }
                 val copied = document.copy(0, span.from, span.to)
                 check(copied == probe.selects) { "a touch on '${probe.token}' at ${probe.across}, $down selects '$copied'" }
+                val (first, last) = listOf(span.highlight.start, span.highlight.end).map { checkNotNull(it).index }
+                check(last - first == copied.length) { "the ends of '$copied' are letters $first and $last" }
             }
         }
     }

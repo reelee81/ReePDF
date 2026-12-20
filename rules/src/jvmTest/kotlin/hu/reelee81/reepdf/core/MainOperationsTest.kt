@@ -275,8 +275,25 @@ class MainOperationsTest {
         assertEquals("$step $kind changed=$changed cleared=$cleared", expected, MainOperations.ending(step, kind, changed, cleared))
     }
 
-    private fun assertBack(expected: MainBack, openTopFirst: List<MainDialog>, progressShown: Boolean, working: Boolean, held: Boolean) {
-        assertEquals("$openTopFirst", expected, MainOperations.back(openTopFirst, progressShown, working, held))
+    @Test
+    fun theBackButtonFirstTakesTheSelectionOfTheFieldAway() {
+        for (open in listOf(emptyList(), listOf(MainDialog.PASSWORD), listOf(MainDialog.IMPORT_WARNINGS))) {
+            assertBack(MainBack.Deselect, open, progressShown = false, working = false, held = false, selected = true)
+            assertBack(MainBack.Deselect, open, progressShown = false, working = true, held = false, selected = true)
+            assertBack(MainBack.Deselect, open, progressShown = false, working = false, held = true, selected = true)
+            assertBack(MainBack.Deselect, open, progressShown = true, working = false, held = false, selected = true)
+        }
+    }
+
+    private fun assertBack(
+        expected: MainBack,
+        openTopFirst: List<MainDialog>,
+        progressShown: Boolean,
+        working: Boolean,
+        held: Boolean,
+        selected: Boolean = false
+    ) {
+        assertEquals("$openTopFirst", expected, MainOperations.back(openTopFirst, progressShown, working, held, selected))
     }
 
     private fun assertExitAsks(expected: Boolean, pages: Int, reloading: Boolean) {

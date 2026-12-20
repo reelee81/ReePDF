@@ -64,21 +64,7 @@ class ViewerSurface(
         get() {
             val pages = layout ?: return pendingPage
             val view = viewport ?: return pendingPage
-            val top = view.contentTop
-            val bottom = top + view.contentHeight
-            var best = pages.labelPages(top, bottom).first
-            var bestArea = -1.0
-            for (page in pages.visiblePages(top, bottom)) {
-                val left = pages.left(page, view.contentLeft, view.contentWidth)
-                val width = min(left + pages.width(page), view.contentLeft + view.contentWidth) - max(left, view.contentLeft)
-                val height = min(pages.bottom(page), bottom) - max(pages.top(page), top)
-                val area = max(width, 0.0) * max(height, 0.0)
-                if (area > bestArea) {
-                    bestArea = area
-                    best = page
-                }
-            }
-            return best
+            return mostVisiblePage { true } ?: pages.labelPages(view.contentTop, view.contentTop + view.contentHeight).first
         }
 
     val spot: ViewerSpot?
@@ -89,6 +75,27 @@ class ViewerSurface(
             val page = pages.pageAt(top)
             return ViewerSpot(page, top - pages.top(page), view.contentLeft, view.zoom / ViewerViewport.fitWidthZoom(view.width, pages, gutter))
         }
+
+    fun mostVisiblePage(isWanted: (Int) -> Boolean): Int? {
+        val pages = layout ?: return null
+        val view = viewport ?: return null
+        val top = view.contentTop
+        val bottom = top + view.contentHeight
+        var best: Int? = null
+        var bestArea = -1.0
+        for (page in pages.visiblePages(top, bottom)) {
+            if (!isWanted(page)) continue
+            val left = pages.left(page, view.contentLeft, view.contentWidth)
+            val width = min(left + pages.width(page), view.contentLeft + view.contentWidth) - max(left, view.contentLeft)
+            val height = min(pages.bottom(page), bottom) - max(pages.top(page), top)
+            val area = max(width, 0.0) * max(height, 0.0)
+            if (area > bestArea) {
+                bestArea = area
+                best = page
+            }
+        }
+        return best
+    }
 
     fun pageImage(page: Int): ViewerImage? = pageImages[page]?.let { shown[it] }
 
@@ -103,6 +110,7 @@ class ViewerSurface(
     fun attach(source: ViewerPageSource, pageSizes: ViewerPageSizes) {
         document = source
         sizes = pageSizes
+        applyLayout()
     }
 
     fun onSize(width: Int, height: Int, pageSpacing: Double, pageGutter: Double = 0.0) {
@@ -295,7 +303,7 @@ class ViewerSurface(
         reveal(page, box, uncoveredHeight)
     }
 
-    fun applyLayout() {
+    private fun applyLayout() {
         val pageSizes = sizes ?: return
         if (viewWidth <= 0 || viewHeight <= 0 || spacing < 0.0) return
         val built = ViewerPageLayout(pageSizes.widths, pageSizes.heights, spacing)

@@ -1,8 +1,12 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.foundation.text.contextmenu.data.ProcessTextKey
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
 import androidx.compose.ui.geometry.Rect
 import kotlin.math.max
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -12,7 +16,7 @@ class TextMenuTest {
     private val area = Rect(0f, 100f, 1000f, 1800f)
 
     private fun content(selection: Rect, handles: Float = HANDLES, within: Rect = area): Rect? =
-        TextMenuPlacement.content(selection, within, handles, ROOM)
+        TextMenuPlacement.content(selection, within, ViewerHandleReach(above = 0f, below = handles), ROOM)
 
     private fun menuTop(selection: Rect, handles: Float = HANDLES, within: Rect = area): Float {
         val content = content(selection, handles, within)
@@ -46,6 +50,15 @@ class TextMenuTest {
     fun withoutRoomOnBothSidesItSitsAtTheTopOfThePages() {
         assertEquals(area.top, menuTop(Rect(0f, -500f, 1000f, 2500f)), 0f)
         assertEquals(area.top, menuTop(Rect(0f, area.top + ROOM - 1f, 1000f, area.bottom - HANDLES - ROOM + 1f)), 0f)
+    }
+
+    @Test
+    fun handlesAboveTheSelectionPushTheMenuHigherOrBelow() {
+        val upwards = ViewerHandleReach(above = HANDLES, below = 0f)
+        fun placed(top: Float) = TextMenuPlacement.content(Rect(300f, top, 600f, top + 40f), area, upwards, ROOM)
+        assertEquals(Rect(300f, 440f, 600f, 540f), placed(area.top + 400f))
+        assertEquals(Rect(300f, 260f, 600f, 360f), placed(area.top + ROOM + HANDLES))
+        assertEquals(Rect(300f, 0f, 600f, 359f), placed(area.top + ROOM + HANDLES - 1f))
     }
 
     @Test
@@ -94,6 +107,17 @@ class TextMenuTest {
         assertActions(listOf(TextMenuAction.PASTE, TextMenuAction.SELECT_ALL), TextMenuAction.ofTyped(4, 4, 10, hasClip = true))
         assertActions(listOf(TextMenuAction.PASTE), TextMenuAction.ofTyped(0, 0, 0, hasClip = true))
         assertActions(emptyList(), TextMenuAction.ofTyped(0, 0, 0, hasClip = false))
+    }
+
+    @Test
+    fun onlyTheItemsOfOtherAppsLeaveThePasswordField() {
+        val app = ProcessTextKey::class.java.getDeclaredConstructor(Int::class.javaPrimitiveType).newInstance(2)
+        fun item(key: Any) = TextContextMenuItem(key, "Item") {}
+
+        assertTrue(isTextApp(item(app)))
+        for (key in listOf(TextContextMenuKeys.PasteKey, TextContextMenuKeys.SelectAllKey, TextContextMenuKeys.AutofillKey)) {
+            assertFalse(isTextApp(item(key)))
+        }
     }
 
     private companion object {

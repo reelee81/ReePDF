@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withCompositionLocal
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +52,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -58,7 +60,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import hu.reelee81.reepdf.viewer.ViewerSelectionHandles.drawHandle
 import hu.reelee81.reepdf.viewer.ViewerSelectionHandles.drawHandles
 import hu.reelee81.reepdf.viewer.ViewerTypedFrame.drawCaret
 import hu.reelee81.reepdf.viewer.resources.Res
@@ -75,6 +76,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 @Composable
 internal fun ViewerPages(
@@ -82,9 +84,11 @@ internal fun ViewerPages(
     colors: ViewerColors,
     fontFamily: FontFamily,
     pageFonts: FontFamily.Resolver,
+    background: Color,
     actions: ViewerActions,
     onTap: () -> Unit,
     onCopy: () -> Unit,
+    onApp: (ViewerTextApp) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
@@ -98,6 +102,7 @@ internal fun ViewerPages(
             ViewerTouch(
                 handleRadius = ViewerSelectionHandles.RADIUS.toPx(),
                 handleSlop = ViewerSelectionHandles.TOUCH_SLOP.toPx(),
+                caretSide = ViewerSelectionHandles.WINDOW_SIDE.toPx(),
                 wordTolerance = WORD_TOLERANCE.toPx(),
                 edge = AUTO_SCROLL_EDGE.toPx(),
                 edgeStep = AUTO_SCROLL_STEP.toPx(),
@@ -131,6 +136,13 @@ internal fun ViewerPages(
             Rect(0f, frame.top, view?.width?.toFloat() ?: 0f, min(frame.top + (view?.height ?: 0), (frame.rootHeight - state.keyboardCover).toFloat()))
         }
     }
+    val glassArea = remember(state) {
+        { Rect(0f, -frame.top, state.viewport?.width?.toFloat() ?: 0f, frame.rootHeight - frame.top) }
+    }
+    val magnifier = rememberViewerMagnifier(state)
+    val windows = remember(state, motion, touch, scope) {
+        HandleWindowTouch(motion) { kind, position, place -> windowGrab(state, kind, position, touch, scope, place) }
+    }
     val caretColor = colors.textCursor
     val typing = state.editor.typing
     var caretShown by remember { mutableStateOf(true) }
@@ -140,6 +152,11 @@ internal fun ViewerPages(
         opened = { position -> motion.zoomToText(state, scope, position, touch.readableText) },
         placed = { position -> motion.zoomToMark(state, scope, position, touch.readableText) }
     )
+
+    val drawPage: DrawScope.(Int, Double, Double, Float, Rect) -> Unit = { page, x, y, zoom, area ->
+        drawTexts(state, colors, page, x, y, zoom)
+        if (state.editor.isActive) drawEditMarks(state, colors, glyphs, sizeLabel, page, x, y, zoom, area)
+    }
 
     LaunchedEffect(state.scrollCount) {
         if (state.scrollCount == 0) return@LaunchedEffect
@@ -159,13 +176,11 @@ internal fun ViewerPages(
         revealCaret(state)
     }
 
+    val window = LocalWindowInfo.current
+    LaunchedEffect(state, window) { state.editor.followWindow { window.isWindowFocused } }
+
     LaunchedEffect(typing != null, typing?.mark, typing?.cursor, typing?.hasSelection) {
-        caretShown = true
-        if (typing == null) return@LaunchedEffect
-        while (true) {
-            delay(CARET_BLINK_MS.milliseconds)
-            caretShown = !caretShown
-        }
+        blinkCaret(state.editor) { caretShown = it }
     }
 
     ViewerSurfaceView(
@@ -190,43 +205,57 @@ internal fun ViewerPages(
                     onTap = { tap() }
                 )
             },
+        blocked = { windows.held != null },
         grab = { position -> grabAt(state, fastScroll, scrollerAlpha, position, thumbWidth, thumbHeight, touch, hooks, scope) },
-        drawPage = { page, x, y, zoom ->
-            drawTexts(state, colors, page, x, y, zoom)
-            if (state.editor.isActive) drawEditMarks(state, colors, glyphs, sizeLabel, page, x, y, zoom)
-        },
-        drawOver = {
-            drawHandles(state, touch.handleRadius, colors.selectionHandle)
-            drawTypedHandles(state, touch.handleRadius, colors.selectionHandle)
-        }
+        drawPage = { page, x, y, zoom -> drawPage(page, x, y, zoom, Rect(Offset.Zero, size)) },
+        drawOver = { drawHandles(state, touch.handleRadius, colors.selectionHandle) }
     ) {
+        HandleWindows(state, windows, colors.selectionHandle)
         if (editing && typing != null) TypingCaret(state, caretColor) { caretShown }
         PageDescriptions(state)
         FastScroller(state, fastScroll, colors, fontFamily) { scrollerAlpha.value }
         if (state.selection.isActive) TextMenuClaim(state.selection, state.selection.madeCount, motion.touchCount)
         if (editing && typing?.touch == true) TextMenuClaim(state.editor, null, null)
         if (!motion.busy && state.showsTextMenu) {
-            if (state.selection.isActive && state.selection.dragged == null) ViewerPageMenu(state, menuArea, onCopy)
+            if (state.selection.isActive && state.selection.dragged == null) ViewerPageMenu(state, menuArea, onCopy, onApp)
             if (editing && typing?.touch == true) ViewerTypedMenu(state, actions, menuArea)
         }
         if (editing && typing != null) ViewerTypingField(state.editor, focusRequests, fontFamily)
+    }
+    if (magnifier != null) {
+        ViewerGlass(magnifier, glassArea, background) { area ->
+            drawSurface(state.surface, colors, { page, x, y, zoom -> drawPage(page, x, y, zoom, area) })
+            if (caretShown) drawTypingCaret(state, caretColor)
+        }
     }
 }
 
 @Composable
 private fun BoxScope.TypingCaret(state: ViewerState, color: Color, shown: () -> Boolean) {
-    Canvas(Modifier.matchParentSize().graphicsLayer()) {
-        val editor = state.editor
-        val typing = editor.typing ?: return@Canvas
-        val dragged = editor.draggedText
-        if (!editor.isActive || typing.hasSelection || (dragged != null && dragged !== typing.mark) || !shown()) return@Canvas
-        val text = typing.mark.text ?: return@Canvas
-        val fonts = editor.textFonts ?: return@Canvas
-        val zoom = state.viewport?.zoom ?: return@Canvas
-        val origin = state.screenRect(typing.mark.page, Rect.Zero) ?: return@Canvas
-        drawCaret(text, fonts.font(text.weight), typing.cursor, origin.left, origin.top, zoom, color, CARET_WIDTH.toPx())
-    }
+    Canvas(Modifier.matchParentSize().graphicsLayer()) { if (shown()) drawTypingCaret(state, color) }
 }
+
+private fun DrawScope.drawTypingCaret(state: ViewerState, color: Color) {
+    val editor = state.editor
+    val typing = editor.typing ?: return
+    if (!editor.showsCaret) return
+    val text = typing.mark.text ?: return
+    val fonts = editor.textFonts ?: return
+    val zoom = state.viewport?.zoom ?: return
+    val origin = state.screenRect(typing.mark.page, Rect.Zero) ?: return
+    drawCaret(text, fonts.font(text.weight), typing.cursor, origin.left, origin.top, zoom, color, CARET_WIDTH.toPx())
+}
+
+internal suspend fun blinkCaret(editor: ViewerEditor, show: (Boolean) -> Unit) =
+    snapshotFlow { editor.typing != null && editor.isWindowFocused }.collectLatest { blinks ->
+        show(true)
+        var shown = true
+        while (blinks) {
+            delay(CARET_BLINK_MS.milliseconds)
+            shown = !shown
+            show(shown)
+        }
+    }
 
 private fun revealCaret(state: ViewerState) {
     val open = state.editor.typing ?: return
@@ -242,6 +271,7 @@ internal class EditHooks(val askFocus: () -> Unit, val opened: (Offset) -> Unit,
 internal class ViewerTouch(
     val handleRadius: Float,
     val handleSlop: Float,
+    val caretSide: Float,
     val wordTolerance: Float,
     val edge: Float,
     val edgeStep: Float,
@@ -251,7 +281,13 @@ internal class ViewerTouch(
     val signatureReach: Float,
     val signatureMargin: Float,
     val readableText: Float
-)
+) {
+    fun nearestHandle(position: Offset, placeOf: (ViewerSelection.Handle) -> ViewerHandlePlace?): ViewerSelection.Handle? =
+        ViewerSelectionHandles.nearest(position, handleRadius, handleSlop, caretSide, placeOf)
+
+    fun lift(state: ViewerState, place: ViewerHandlePlace, line: Offset): Float =
+        state.viewport?.let { ViewerSelectionHandles.lift(place, line, handleRadius) / it.zoom } ?: 0f
+}
 
 internal fun ViewerMotion.doubleTap(state: ViewerState, scope: CoroutineScope, tap: Offset) {
     val start = state.viewport ?: return
@@ -339,18 +375,44 @@ private fun grabAt(
         }
     }
     if (state.editor.isActive) return editGrab(state, position, touch, hooks, clock)
-    val grab = ViewerSelectionHandles.grab(state, position, touch.handleRadius, touch.handleSlop)
-    if (grab != null && state.selection.beginDrag(grab.handle)) {
-        return { down ->
-            try {
-                dragHandle(state, down, grab, touch, clock)
-            } finally {
-                state.selection.endDrag()
-            }
-            ViewerDragEnd.DONE
-        }
+    return touch.nearestHandle(position, state::handlePlace)
+        ?.let { ViewerSelectionHandles.grab(state, it) }
+        ?.let { pageHandleDrag(state, it, touch, clock) }
+}
+
+internal fun windowGrab(
+    state: ViewerState,
+    kind: ViewerSelection.Handle,
+    position: Offset,
+    touch: ViewerTouch,
+    clock: CoroutineScope,
+    place: (PointerInputChange) -> Offset
+): ViewerDrag? {
+    if (!state.showsTextMenu) return null
+    val taken = touch.nearestHandle(position, state::shownPlace) ?: kind
+    return if (state.editor.isActive) {
+        typedHandleGrab(state, taken)?.let { typedHandleDrag(state, it, touch, clock, place) }
+    } else {
+        ViewerSelectionHandles.grab(state, taken)?.let { pageHandleDrag(state, it, touch, clock, place) }
     }
-    return null
+}
+
+private fun pageHandleDrag(
+    state: ViewerState,
+    grab: ViewerHandleGrab,
+    touch: ViewerTouch,
+    clock: CoroutineScope,
+    place: (PointerInputChange) -> Offset = { it.position }
+): ViewerDrag? {
+    if (!state.selection.beginDrag(grab.handle, touch.lift(state, grab.place, grab.line()))) return null
+    return { down ->
+        try {
+            dragHandle(state, down, grab, touch, clock, place)
+        } finally {
+            state.selection.endDrag()
+        }
+        ViewerDragEnd.DONE
+    }
 }
 
 private suspend fun AwaitPointerEventScope.dragThumb(
@@ -375,24 +437,28 @@ internal suspend fun AwaitPointerEventScope.dragHandle(
     down: PointerInputChange,
     grab: ViewerHandleGrab,
     touch: ViewerTouch,
-    clock: CoroutineScope
+    clock: CoroutineScope,
+    place: (PointerInputChange) -> Offset = { it.position }
 ) {
-    val offset = grab.anchor - down.position
+    val offset = grab.place.corner - place(down)
     edgeScrollDrag(
         down = down,
         clock = clock,
         secondFingerEnds = false,
         step = { finger, scale ->
-            Offset(
-                edgeStep(finger.x, size.width, touch.edge, touch.edgeStep * scale),
-                edgeStep(finger.y, size.height, touch.edge, touch.edgeStep * scale)
-            )
+            state.viewport?.let { view ->
+                Offset(
+                    edgeStep(finger.x, view.width, touch.edge, touch.edgeStep * scale),
+                    edgeStep(finger.y, view.height, touch.edge, touch.edgeStep * scale)
+                )
+            } ?: Offset.Zero
         },
         scroll = { step -> state.scrollBy(step.x.toDouble(), step.y.toDouble()) },
         moveTo = { finger, _ ->
-            val anchor = finger + offset
-            state.pagePoint(anchor.x, anchor.y - grab.lineHeight / 2)?.let { (page, point) -> state.selection.dragTo(page, point) }
-        }
+            val aim = grab.line(finger + offset)
+            state.pagePoint(aim.x, aim.y)?.let { (page, point) -> state.selection.dragTo(page, point) }
+        },
+        place = place
     )
 }
 
@@ -541,7 +607,8 @@ private fun DrawScope.drawEditMarks(
     page: Int,
     x: Double,
     y: Double,
-    zoom: Float
+    zoom: Float,
+    area: Rect
 ) {
     val editor = state.editor
     val pages = state.layout ?: return
@@ -557,12 +624,12 @@ private fun DrawScope.drawEditMarks(
     val left = x.toFloat()
     val top = y.toFloat()
     clipRect(left, top, left + (pages.width(page) * zoom).toFloat(), top + (pages.height(page) * zoom).toFloat()) {
-        for (mark in marks) drawMark(mark, left, top, zoom, glyphs, fonts)
-        if (wet != null) drawMark(wet, left, top, zoom, glyphs, fonts)
-        if (moved != null) drawMark(moved, left, top, zoom, glyphs, fonts)
+        for (mark in marks) drawMark(mark, left, top, zoom, glyphs, fonts, area)
+        if (wet != null) drawMark(wet, left, top, zoom, glyphs, fonts, area)
+        if (moved != null) drawMark(moved, left, top, zoom, glyphs, fonts, area)
         if (open != null) {
             if (typing != null && typing.hasSelection) drawTypedSelection(open, typing, fonts, left, top, zoom, colors.selection)
-            drawMark(open, left, top, zoom, glyphs, fonts)
+            drawMark(open, left, top, zoom, glyphs, fonts, area)
         }
     }
     val margin = SIGNATURE_FRAME_MARGIN.toPx()
@@ -582,7 +649,9 @@ private fun DrawScope.drawEditMarks(
 
 internal fun textGrab(state: ViewerState, position: Offset, touch: ViewerTouch, hooks: EditHooks, clock: CoroutineScope): ViewerDrag? {
     val editor = state.editor
-    typedHandleGrab(state, position, touch)?.let { grab -> return typedHandleDrag(state, grab, touch, clock) }
+    touch.nearestHandle(position, state::handlePlace)
+        ?.let { typedHandleGrab(state, it) }
+        ?.let { grab -> return typedHandleDrag(state, grab, touch, clock) }
     val (page, point) = state.pageHit(position.x, position.y) ?: return if (editor.typing == null) null else closingPress(state)
     if (page in state.failedPages) return null
     val pages = state.layout ?: return null
@@ -729,7 +798,7 @@ private suspend fun AwaitPointerEventScope.extendSelection(
             down = down,
             clock = clock,
             secondFingerEnds = true,
-            step = { finger, scale -> typedEdgeStep(state, finger, size.width, size.height, touch, scale) },
+            step = { finger, scale -> typedEdgeStep(state, finger, touch, scale) },
             scroll = { step -> state.scrollBy(step.x.toDouble(), step.y.toDouble()) },
             moveTo = { finger, moved ->
                 if (moved) state.pointOn(page, finger.x, finger.y)?.let { editor.dragSelection(page, it) }
@@ -741,70 +810,65 @@ private suspend fun AwaitPointerEventScope.extendSelection(
     return if (drag == EdgeDragEnd.PINCH) ViewerDragEnd.GESTURE else ViewerDragEnd.DONE
 }
 
-private fun typedEdgeStep(state: ViewerState, finger: Offset, width: Int, height: Int, touch: ViewerTouch, scale: Float): Offset {
+private fun typedEdgeStep(state: ViewerState, finger: Offset, touch: ViewerTouch, scale: Float): Offset {
     if (!state.editor.holdsSelection) return Offset.Zero
+    val view = state.viewport ?: return Offset.Zero
     val box = state.typedBox() ?: return Offset.Zero
     val handle = touch.handleRadius * 2
-    val bottom = min(height, state.uncoveredHeight)
+    val above = max(touch.signatureMargin, state.handleReach(touch.handleRadius).above)
+    val bottom = min(view.height, state.uncoveredHeight)
     val maxStep = touch.edgeStep * scale
     return Offset(
-        pageEdgeStep(finger.x, width, box.left - handle, box.right + handle, touch.edge, maxStep),
-        pageEdgeStep(finger.y, bottom, box.top - touch.signatureMargin, box.bottom + handle, touch.edge, maxStep)
+        pageEdgeStep(finger.x, view.width, box.left - handle, box.right + handle, touch.edge, maxStep),
+        pageEdgeStep(finger.y, bottom, box.top - above, box.bottom + handle, touch.edge, maxStep)
     )
 }
 
-private class TypedHandle(val anchor: Offset, val lift: Offset)
+private class TypedHandleGrab(val page: Int, val handle: ViewerSelection.Handle, val place: ViewerHandlePlace, val target: Offset)
 
-private class TypedHandles(val page: Int, val start: TypedHandle, val end: TypedHandle)
-
-private class TypedHandleGrab(val page: Int, val handle: ViewerSelection.Handle, val target: Offset)
-
-private fun typedHandles(state: ViewerState): TypedHandles? {
+private fun typedHandleGrab(state: ViewerState, kind: ViewerSelection.Handle): TypedHandleGrab? {
     val editor = state.editor
-    val open = editor.typing ?: return null
-    if (!editor.showsTypedHandles) return null
-    fun handle(index: Int): TypedHandle? {
-        val (top, bottom) = state.typedCaretLine(index) ?: return null
-        return TypedHandle(bottom, (top - bottom) / 2f)
-    }
-    val start = handle(min(open.anchor, open.cursor)) ?: return null
-    val end = handle(max(open.anchor, open.cursor)) ?: return null
-    return TypedHandles((editor.draggedText ?: open.mark).page, start, end)
+    val mark = editor.draggedText ?: editor.typing?.mark ?: return null
+    val (top, bottom) = editor.handleIndex(kind)?.let(state::typedCaretLine) ?: return null
+    return TypedHandleGrab(mark.page, kind, ViewerHandlePlace.under(top, bottom, kind), (top + bottom) / 2f)
 }
 
-private fun typedHandleGrab(state: ViewerState, position: Offset, touch: ViewerTouch): TypedHandleGrab? {
-    val handles = typedHandles(state) ?: return null
-    val kind = ViewerSelectionHandles.nearest(position, handles.start.anchor, handles.end.anchor, touch.handleRadius, touch.handleSlop) ?: return null
-    val handle = if (kind == ViewerSelection.Handle.START) handles.start else handles.end
-    return TypedHandleGrab(handles.page, kind, handle.anchor + handle.lift)
-}
-
-private fun typedHandleDrag(state: ViewerState, grab: TypedHandleGrab, touch: ViewerTouch, clock: CoroutineScope): ViewerDrag = { down ->
+private fun typedHandleDrag(
+    state: ViewerState,
+    grab: TypedHandleGrab,
+    touch: ViewerTouch,
+    clock: CoroutineScope,
+    place: (PointerInputChange) -> Offset = { it.position }
+): ViewerDrag = { down ->
     val editor = state.editor
-    editor.beginHandleDrag(grab.handle)
-    val offset = grab.target - down.position
-    try {
+    val isCaret = grab.handle == ViewerSelection.Handle.CARET
+    val offset = grab.target - place(down)
+    val lift = touch.lift(state, grab.place, grab.target)
+    var begun = !isCaret
+    if (begun) editor.beginHandleDrag(grab.handle, lift)
+    val drag = try {
         edgeScrollDrag(
             down = down,
             clock = clock,
             secondFingerEnds = false,
-            step = { finger, scale -> typedEdgeStep(state, finger, size.width, size.height, touch, scale) },
+            step = { finger, scale -> typedEdgeStep(state, finger, touch, scale) },
             scroll = { step -> state.scrollBy(step.x.toDouble(), step.y.toDouble()) },
-            moveTo = { finger, _ ->
+            moveTo = { finger, moved ->
+                if (moved && !begun) {
+                    begun = true
+                    editor.beginHandleDrag(grab.handle, lift)
+                }
                 val target = finger + offset
                 state.pointOn(grab.page, target.x, target.y)?.let { editor.dragSelection(grab.page, it) }
-            }
+            },
+            stillFingerPinches = isCaret,
+            place = place
         )
     } finally {
         editor.endSelecting()
     }
-    ViewerDragEnd.DONE
-}
-
-private fun DrawScope.drawTypedHandles(state: ViewerState, radius: Float, color: Color) {
-    val handles = typedHandles(state) ?: return
-    drawHandle(handles.start.anchor, ViewerSelection.Handle.START, radius, color)
-    drawHandle(handles.end.anchor, ViewerSelection.Handle.END, radius, color)
+    if (isCaret && drag == EdgeDragEnd.STILL) editor.tapCaretHandle()
+    if (drag == EdgeDragEnd.PINCH) ViewerDragEnd.GESTURE else ViewerDragEnd.DONE
 }
 
 private fun DrawScope.drawTypedSelection(
@@ -821,13 +885,20 @@ private fun DrawScope.drawTypedSelection(
     val quads = ViewerTypedLayout.selectionQuads(font, text, typing.anchor, typing.cursor)
     if (quads.isEmpty()) return
     val area = Path()
-    for (quad in 0 until quads.size / QUAD_SIZE) {
-        val at = quad * QUAD_SIZE
-        area.moveTo(left + quads[at] * zoom, top + quads[at + 1] * zoom)
-        for (corner in 1 until 4) area.lineTo(left + quads[at + corner * 2] * zoom, top + quads[at + corner * 2 + 1] * zoom)
-        area.close()
-    }
+    area.addQuads(quads, 0, quads.size / ViewerTextRectangles.QUAD_SIZE, left.toDouble(), top.toDouble(), zoom)
     drawPath(area, color, blendMode = BlendMode.Multiply)
+}
+
+internal fun Path.addQuads(quads: FloatArray, from: Int, until: Int, x: Double, y: Double, zoom: Float) {
+    for (quad in from until until) {
+        for (corner in 0 until 4) {
+            val at = quad * ViewerTextRectangles.QUAD_SIZE + corner * 2
+            val cornerX = (x + quads[at] * zoom).toFloat()
+            val cornerY = (y + quads[at + 1] * zoom).toFloat()
+            if (corner == 0) moveTo(cornerX, cornerY) else lineTo(cornerX, cornerY)
+        }
+        close()
+    }
 }
 
 private fun DrawScope.drawSignatureFrame(color: Color, shown: Rect) {
@@ -839,10 +910,10 @@ private fun DrawScope.drawSignatureFrame(color: Color, shown: Rect) {
     drawLine(color, corner, Offset(corner.x, corner.y - length), width, StrokeCap.Square)
 }
 
-private fun DrawScope.drawMark(mark: ViewerMark, left: Float, top: Float, zoom: Float, glyphs: ViewerTypedGlyphs, fonts: ViewerTextFonts?) {
+private fun DrawScope.drawMark(mark: ViewerMark, left: Float, top: Float, zoom: Float, glyphs: ViewerTypedGlyphs, fonts: ViewerTextFonts?, area: Rect) {
     val text = mark.text
     if (text != null) {
-        if (fonts != null) with(glyphs) { drawTyped(mark, fonts.font(text.weight), left, top, zoom) }
+        if (fonts != null) with(glyphs) { drawTyped(mark, fonts.font(text.weight), left, top, zoom, area) }
         return
     }
     val path = mark.path.toPath(left, top, zoom)
@@ -881,16 +952,17 @@ private fun DrawScope.drawTexts(state: ViewerState, colors: ViewerColors, page: 
         val chosen = if (current?.page == page) current.index else -1
         for (hit in 0 until hits.count) {
             val color = if (hit == chosen) colors.searchCurrentHit else colors.searchHit
-            drawTextRectangles(hits.rectangles, hits.starts[hit], hits.starts[hit + 1], x, y, zoom, color)
+            drawTextBoxes(hits.rectangles, hits.quads, hits.starts[hit], hits.starts[hit + 1], x, y, zoom, color)
         }
     }
-    state.selection.rectanglesOf(page)?.let { rectangles ->
-        drawTextRectangles(rectangles, 0, ViewerTextRectangles.count(rectangles), x, y, zoom, colors.selection)
+    state.selection.highlightOf(page)?.let { shown ->
+        drawTextBoxes(shown.rectangles, shown.quads, 0, ViewerTextRectangles.count(shown.rectangles), x, y, zoom, colors.selection)
     }
 }
 
-private fun DrawScope.drawTextRectangles(
+private fun DrawScope.drawTextBoxes(
     rectangles: FloatArray,
+    quads: FloatArray?,
     from: Int,
     until: Int,
     x: Double,
@@ -900,15 +972,19 @@ private fun DrawScope.drawTextRectangles(
 ) {
     if (from >= until) return
     val area = Path()
+    if (quads != null) area.addQuads(quads, from, until, x, y, zoom) else area.addRectangles(rectangles, from, until, x, y, zoom)
+    drawPath(area, color, blendMode = BlendMode.Multiply)
+}
+
+private fun Path.addRectangles(rectangles: FloatArray, from: Int, until: Int, x: Double, y: Double, zoom: Float) {
     for (index in from until until) {
         val offset = index * ViewerTextHits.RECT_SIZE
         val left = (x + rectangles[offset] * zoom).toFloat()
         val top = (y + rectangles[offset + 1] * zoom).toFloat()
         val right = (x + rectangles[offset + 2] * zoom).toFloat()
         val bottom = (y + rectangles[offset + 3] * zoom).toFloat()
-        area.addRect(Rect(left, top, right, bottom))
+        addRect(Rect(left, top, right, bottom))
     }
-    drawPath(area, color, blendMode = BlendMode.Multiply)
 }
 
 @Composable
@@ -1003,7 +1079,6 @@ private val SIGNATURE_SLOP = 8.dp
 private val SIGNATURE_HANDLE_SLOP = 24.dp
 private val SIGNATURE_FRAME_WIDTH = 1.5.dp
 private val SIGNATURE_FRAME_MARGIN = 4.dp
-private const val QUAD_SIZE = 8
 private val SIGNATURE_MARK_WIDTH = 4.dp
 private val SIGNATURE_MARK_LENGTH = 22.dp
 private val CARET_WIDTH = 2.dp

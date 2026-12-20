@@ -81,6 +81,10 @@ We publish the source code so that others can use it, modify it and learn from i
 - Continuous vertical pages, two-finger and double-tap zoom, fast scrollbar and page number
 - Search (upper and lower case do not matter, accents do), text selection across pages and copying,
   also in vertical (upright) writing; with touch exploration on, the screen reader reads the text of the page
+- The menu of a selection, on the page and in the typed text, also lists the other installed apps that accept text
+  (a translator, an assistant, read aloud …); the selected text goes to such an app only when you tap its name
+- While you drag a selection handle, on the page or in the typed text, a magnifier shows the text above your finger
+  (Android 9 or newer)
 - Edit pages right in the viewer: pen and highlighter, each with its own color palette and five line widths;
   on text the highlighter follows the text lines
 - Underline (straight or wavy) and strikethrough on text, in the pen's colors, each tool remembering its own color;

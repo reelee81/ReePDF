@@ -40,7 +40,7 @@ class PdfSearchCounterTest {
 
         override fun word(pageIndex: Int, point: PdfTextPoint, tolerance: Float): PdfTextSpan? = null
 
-        override fun caret(pageIndex: Int, point: PdfTextPoint): PdfTextPoint? = null
+        override fun caret(pageIndex: Int, point: PdfTextPoint): PdfTextPlace? = null
 
         override fun highlight(pageIndex: Int, from: PdfTextPoint?, to: PdfTextPoint?) = PdfTextHighlight.NONE
 

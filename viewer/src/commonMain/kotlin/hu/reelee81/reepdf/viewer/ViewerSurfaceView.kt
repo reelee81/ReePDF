@@ -79,6 +79,7 @@ internal fun ViewerSurfaceView(
     modifier: Modifier = Modifier,
     gutter: Dp = 0.dp,
     inputs: Modifier = Modifier,
+    blocked: () -> Boolean = { false },
     grab: (Offset) -> ViewerDrag? = { null },
     drawPage: ViewerPageDrawing = { _, _, _, _ -> },
     drawOver: DrawScope.() -> Unit = {},
@@ -90,6 +91,7 @@ internal fun ViewerSurfaceView(
     val scope = rememberCoroutineScope()
     val decay = rememberSplineBasedDecay<Offset>()
     val currentGrab by rememberUpdatedState(grab)
+    val currentBlocked by rememberUpdatedState(blocked)
     val fling = remember { ViewerFlingTrack() }
 
     Box(
@@ -101,6 +103,7 @@ internal fun ViewerSurfaceView(
             .pointerInput(surface) {
                 surfaceGestures(
                     surface = surface,
+                    blocked = { currentBlocked() },
                     grab = { position -> currentGrab(position) },
                     motion = motion,
                     fling = fling,
@@ -195,8 +198,9 @@ private suspend fun PointerInputScope.trackFling(fling: ViewerFlingTrack) {
     }
 }
 
-private suspend fun PointerInputScope.surfaceGestures(
+internal suspend fun PointerInputScope.surfaceGestures(
     surface: ViewerSurface,
+    blocked: () -> Boolean,
     grab: (Offset) -> ViewerDrag?,
     motion: ViewerMotion,
     fling: ViewerFlingTrack,
@@ -204,6 +208,14 @@ private suspend fun PointerInputScope.surfaceGestures(
 ) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
+        if (blocked()) {
+            down.consume()
+            do {
+                val event = awaitPointerEvent()
+                event.changes.forEach { it.consume() }
+            } while (event.changes.any { it.pressed })
+            return@awaitEachGesture
+        }
         motion.stop()
         try {
             var moving = false
@@ -259,11 +271,11 @@ private suspend fun PointerInputScope.surfaceGestures(
     }
 }
 
-private fun DrawScope.drawSurface(
+internal fun DrawScope.drawSurface(
     surface: ViewerSurface,
     colors: ViewerColors,
     drawPage: ViewerPageDrawing,
-    drawOver: DrawScope.() -> Unit
+    drawOver: DrawScope.() -> Unit = {}
 ) {
     val pages = surface.layout ?: return
     val view = surface.viewport ?: return
@@ -368,10 +380,12 @@ internal suspend fun AwaitPointerEventScope.edgeScrollDrag(
     step: (finger: Offset, scale: Float) -> Offset,
     scroll: (Offset) -> Unit,
     moveTo: (finger: Offset, moved: Boolean) -> Unit,
-    stillFingerScrolls: Boolean = false
+    stillFingerScrolls: Boolean = false,
+    stillFingerPinches: Boolean = false,
+    place: (PointerInputChange) -> Offset = { it.position }
 ): EdgeDragEnd {
-    val finger = EdgeFinger(down.position, viewConfiguration.touchSlop)
-    currentEvent.changes.firstOrNull { it.id == down.id }?.let { finger.moveTo(it.position) }
+    val finger = EdgeFinger(place(down), viewConfiguration.touchSlop)
+    currentEvent.changes.firstOrNull { it.id == down.id }?.let { finger.moveTo(place(it)) }
     val ticker = clock.launch {
         var last = -1L
         while (true) {
@@ -390,12 +404,13 @@ internal suspend fun AwaitPointerEventScope.edgeScrollDrag(
     try {
         while (currentEvent.changes.any { it.id == down.id && it.pressed }) {
             val event = awaitPointerEvent()
-            if (secondFingerEnds && event.changes.count { it.pressed } > 1) return EdgeDragEnd.PINCH
+            val pinches = secondFingerEnds || (stillFingerPinches && !finger.moved)
+            if (pinches && event.changes.count { it.pressed } > 1) return EdgeDragEnd.PINCH
             val change = event.changes.firstOrNull { it.id == down.id } ?: break
             if (change.isTakenAway) return EdgeDragEnd.CANCEL
             change.consume()
             if (!change.pressed) break
-            finger.moveTo(change.position)
+            finger.moveTo(place(change))
             moveTo(finger.position, finger.moved)
         }
     } finally {

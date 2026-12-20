@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageBitmapConfig
 import androidx.compose.ui.graphics.colorspace.ColorSpace
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
+import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,6 +58,27 @@ class ViewerStateTest {
         }
         assertTrue(redrawn)
         assertNotNull(state.pageImage(page))
+    }
+
+    @Test
+    fun everyNewHighlightRedrawsTheHandlesAndTheBoxes() {
+        opened()
+        document.highlights = { floatArrayOf(10f, 20f, 50f, 30f) }
+        state.selection.selectAll(0)
+        for (read in listOf({ state.handlePlace(ViewerSelection.Handle.END) }, { state.selection.highlightOf(0) })) {
+            val reads = HashSet<Any>()
+            assertNotNull(Snapshot.observe(readObserver = { reads += it }) { read() })
+            Snapshot.sendApplyNotifications()
+            var redrawn = false
+            val observer = Snapshot.registerApplyObserver { changed, _ -> if (changed.any { it in reads }) redrawn = true }
+            state.selection.beginDrag(ViewerSelection.Handle.END)
+            state.selection.dragTo(0, ViewerTextPoint(40f, 25f))
+            state.selection.endDrag()
+            state.selection.selectAll(0)
+            Snapshot.sendApplyNotifications()
+            observer.dispose()
+            assertTrue(redrawn)
+        }
     }
 
     private fun opened(): ViewerViewport {
@@ -404,6 +426,42 @@ class ViewerStateTest {
     }
 
     @Test
+    fun backTakesTheSelectionOfTheSearchFieldAwayBeforeThatOfThePageAndTheSearch() {
+        opened()
+        state.startSearch()
+        state.selection.selectAll(0)
+        val field = state.search.input
+        field.edit {
+            append("word")
+            selection = TextRange(4, 1)
+        }
+
+        assertTrue(state.handleBack())
+        assertEquals(TextRange(1), field.selection)
+        assertTrue(state.selection.isActive)
+        assertTrue(state.handleBack())
+        assertFalse(state.selection.isActive)
+        assertTrue(state.search.isActive)
+        assertTrue(state.handleBack())
+        assertFalse(state.search.isActive)
+        field.edit { selection = TextRange(0, 4) }
+        assertFalse(state.handleBack())
+    }
+
+    @Test
+    fun everySearchStartsWithAnEmptyField() {
+        opened()
+        state.startSearch()
+        val first = state.search.input
+        first.edit { append("word") }
+        state.startSearch()
+        assertSame(first, state.search.input)
+        state.search.stop()
+        state.startSearch()
+        assertEquals("", state.search.input.text.toString())
+    }
+
+    @Test
     fun openingTheSearchClearsTheSelection() {
         opened()
         state.selection.selectAll(0)
@@ -476,19 +534,71 @@ class ViewerStateTest {
     }
 
     @Test
+    fun theSelectionPageIsTheOneWithTheSelectedLettersNotAnEmptyOneThatFillsTheView() {
+        val zoom = opened().zoom
+        selectPages(0..1, emptyPage = 1)
+
+        state.scrollToY(0.7 * PAGE_HEIGHT * zoom)
+
+        assertEquals(1, state.currentPage)
+        assertEquals(0, state.selectionPage)
+        state.selection.selectAll(state.selectionPage)
+        assertEquals(0, checkNotNull(state.selection.startHandle()).page)
+        assertEquals(0, state.selectionPage)
+    }
+
+    @Test
+    fun besideAnEmptyPageTheNeighborShownMoreIsTheSelectionPage() {
+        val zoom = opened().zoom
+        selectPages(0..2, emptyPage = 1)
+        val pages = checkNotNull(state.layout)
+
+        for ((above, expected) in listOf(150.0 to 2, 450.0 to 0)) {
+            state.scrollToY(pages.top(1) * zoom - above)
+            assertEquals(1, state.currentPage)
+            assertEquals(expected, state.selectionPage)
+        }
+    }
+
+    @Test
+    fun whereNoSelectedLetterIsInViewTheNearestPageOfTheSelectionCounts() {
+        val zoom = opened().zoom
+        val pages = checkNotNull(state.layout)
+        state.scrollToY(pages.top(3) * zoom)
+        selectPages(3..5, emptyPage = 4)
+
+        for ((shown, expected) in listOf(0 to 3, 4 to 5, 8 to 5)) {
+            state.scrollToY(pages.top(shown) * zoom)
+            assertEquals(shown, state.currentPage)
+            assertEquals(expected, state.selectionPage)
+        }
+    }
+
+    private fun selectPages(pages: IntRange, emptyPage: Int) {
+        document.highlights = { page -> if (page == emptyPage) FloatArray(0) else floatArrayOf(10f, 20f, 50f, 30f) }
+        state.selection.selectAll(pages.first)
+        assertTrue(state.selection.beginDrag(ViewerSelection.Handle.END))
+        state.selection.dragTo(pages.last, ViewerTextPoint(50f, 25f))
+        state.selection.endDrag()
+        assertEquals(pages, state.selection.pages)
+    }
+
+    @Test
     fun aHandleIsGrabbedNearItsDropButNotFarAway() {
         val zoom = opened().zoom
         document.highlights = { page -> if (page == 0) floatArrayOf(100f, 20f, 300f, 30f) else FloatArray(0) }
         state.selection.selectAll(0)
 
-        val start = ViewerSelectionHandles.grab(state, Offset(100f * zoom - 12f, 30f * zoom + 12f), 12f, 12f)
-        val end = ViewerSelectionHandles.grab(state, Offset(300f * zoom + 30f, 30f * zoom + 12f), 12f, 12f)
-        val none = ViewerSelectionHandles.grab(state, Offset(200f * zoom, 30f * zoom + 60f), 12f, 12f)
+        fun grabbed(position: Offset) = ViewerSelectionHandles.nearest(position, radius = 12f, slop = 12f, caretSide = 40f, placeOf = state::handlePlace)
+            ?.let { ViewerSelectionHandles.grab(state, it) }
+
+        val start = grabbed(Offset(100f * zoom - 12f, 30f * zoom + 12f))
+        val end = grabbed(Offset(300f * zoom + 30f, 30f * zoom + 12f))
 
         assertEquals(ViewerSelection.Handle.START, checkNotNull(start).handle)
         assertEquals(10f * zoom, start.lineHeight, 1e-3f)
         assertEquals(ViewerSelection.Handle.END, checkNotNull(end).handle)
-        assertNull(none)
+        assertNull(grabbed(Offset(200f * zoom, 30f * zoom + 60f)))
     }
 
     private class FakeDocument(override val pageCount: Int) : ViewerDocument {
@@ -544,17 +654,12 @@ class ViewerStateTest {
 
         override suspend fun word(page: Int, point: ViewerTextPoint, tolerance: Float): ViewerTextSpan? = null
 
-        override suspend fun caret(page: Int, point: ViewerTextPoint): ViewerTextPoint? = null
+        override suspend fun caret(page: Int, point: ViewerTextPoint): ViewerTextCaret? = null
 
         override suspend fun highlight(page: Int, from: ViewerTextPoint?, to: ViewerTextPoint?): ViewerTextHighlight {
             val rectangles = highlights(page)
             if (rectangles.isEmpty()) return ViewerTextHighlight.NONE
-            val last = rectangles.size - ViewerTextHits.RECT_SIZE
-            return ViewerTextHighlight(
-                rectangles,
-                ViewerTextPoint(rectangles[0], (rectangles[1] + rectangles[3]) / 2),
-                ViewerTextPoint(rectangles[last + 2], (rectangles[last + 1] + rectangles[last + 3]) / 2)
-            )
+            return uprightHighlight(rectangles)
         }
 
         override suspend fun baselines(page: Int, from: ViewerTextPoint?, to: ViewerTextPoint?) = FloatArray(0)

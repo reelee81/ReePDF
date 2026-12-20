@@ -303,6 +303,9 @@ class MainScreenDialogs internal constructor(
         end(listOf(dialog), dialog.input.text.toString())
     }
 
+    internal val focusedPassword: TextFieldState?
+        get() = password()?.takeIf { it.focused }?.input
+
     fun togglePasswordVisible() {
         val dialog = password() ?: return
         dialog.visible = !dialog.visible

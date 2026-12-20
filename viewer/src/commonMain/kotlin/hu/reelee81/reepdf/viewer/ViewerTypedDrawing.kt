@@ -26,14 +26,14 @@ internal class ViewerTypedGlyphs(private val measurer: TextMeasurer, private val
     private val glyphs = ViewerRecentCache<Long, TextLayoutResult>(GLYPH_LIMIT)
     private val placement = Matrix()
 
-    fun DrawScope.drawTyped(mark: ViewerMark, font: ViewerTextFont, left: Float, top: Float, zoom: Float) {
+    fun DrawScope.drawTyped(mark: ViewerMark, font: ViewerTextFont, left: Float, top: Float, zoom: Float, area: Rect) {
         val text = mark.text ?: return
         val m = text.matrix
         val color = Color(OPAQUE or mark.color)
         val scale = text.size / REFERENCE * zoom
         val lineHeight = ViewerMarkText.LINE_HEIGHT * text.size
-        for ((row, line) in ViewerTypedLayout.lines(font, text.text).withIndex()) {
-            if (line.text.isEmpty() || !lineShown(text, row, line.width, left, top, zoom)) continue
+        for ((row, line) in text.lines(font).withIndex()) {
+            if (line.text.isEmpty() || !ViewerTypedFrame.lineShown(text, row, line.width, left, top, zoom, area)) continue
             val baseline = -(ViewerMarkText.ASCENT * text.size + row * lineHeight)
             var index = 0
             while (index < line.text.length) {
@@ -58,27 +58,6 @@ internal class ViewerTypedGlyphs(private val measurer: TextMeasurer, private val
                 index += if (pair) 2 else 1
             }
         }
-    }
-
-    private fun DrawScope.lineShown(text: ViewerMarkText, row: Int, width: Float, left: Float, top: Float, zoom: Float): Boolean {
-        val lineHeight = ViewerMarkText.LINE_HEIGHT * text.size
-        val upper = -row * lineHeight
-        val lower = upper - lineHeight
-        val right = width * text.size + text.size
-        var minX = Float.MAX_VALUE
-        var minY = Float.MAX_VALUE
-        var maxX = -Float.MAX_VALUE
-        var maxY = -Float.MAX_VALUE
-        for ((x, y) in listOf(-text.size to upper, right to upper, right to lower, -text.size to lower)) {
-            val point = text.point(x, y)
-            val screenX = left + point.x * zoom
-            val screenY = top + point.y * zoom
-            minX = min(minX, screenX)
-            minY = min(minY, screenY)
-            maxX = max(maxX, screenX)
-            maxY = max(maxY, screenY)
-        }
-        return maxX >= 0f && maxY >= 0f && minX <= size.width && minY <= size.height
     }
 
     private fun glyph(weight: Int, codePoint: Int): TextLayoutResult = glyphs.getOrPut((weight.toLong() shl 32) or codePoint.toLong()) {
@@ -106,6 +85,27 @@ internal class ViewerTypedGlyphs(private val measurer: TextMeasurer, private val
 }
 
 internal object ViewerTypedFrame {
+    fun lineShown(text: ViewerMarkText, row: Int, width: Float, left: Float, top: Float, zoom: Float, area: Rect): Boolean {
+        val lineHeight = ViewerMarkText.LINE_HEIGHT * text.size
+        val upper = -row * lineHeight
+        val lower = upper - lineHeight
+        val right = width * text.size + text.size
+        var minX = Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
+        for ((x, y) in listOf(-text.size to upper, right to upper, right to lower, -text.size to lower)) {
+            val point = text.point(x, y)
+            val screenX = left + point.x * zoom
+            val screenY = top + point.y * zoom
+            minX = min(minX, screenX)
+            minY = min(minY, screenY)
+            maxX = max(maxX, screenX)
+            maxY = max(maxY, screenY)
+        }
+        return maxX >= area.left && maxY >= area.top && minX <= area.right && minY <= area.bottom
+    }
+
     fun screenFrame(box: FloatArray, left: Float, top: Float, zoom: Float, margin: Float): Rect {
         return Rect(left + box[0] * zoom - margin, top + box[1] * zoom - margin, left + box[2] * zoom + margin, top + box[3] * zoom + margin)
     }

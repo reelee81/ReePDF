@@ -91,6 +91,7 @@ class ProbePanels(private val screen: MainActivity) {
             "lines=${layout?.lineCount ?: 0}",
             "textSpan=${textSpan(field, text, layout)}",
             "caret=${caret(field, layout, at)}",
+            "classifier=${ProbeSemantics.classifier(hit.node)}",
             ProbeList(screen).describe(hit).removePrefix("ok=1|")
         ).joinToString("|")
     }

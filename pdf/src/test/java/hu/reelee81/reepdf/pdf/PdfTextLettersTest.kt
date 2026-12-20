@@ -167,6 +167,7 @@ class PdfTextLettersTest {
 
         assertPoint(10f, 106f, letters.caret(11f, 106f)!!.point)
         assertPoint(16f, 106f, letters.caret(15f, 106f)!!.point)
+        assertEquals(listOf(1, 0), listOf(11f, 15f).map { letters.caret(it, 106f)!!.index })
     }
 
     @Test
@@ -200,6 +201,29 @@ class PdfTextLettersTest {
         assertEquals(0, letters.caret(12f, 106f)!!.index)
         assertEquals(1, letters.caret(14f, 106f)!!.index)
         assertEquals(3, letters.caret(200f, 106f)!!.index)
+    }
+
+    @Test
+    fun theCaretKnowsTheDirectionAndTheHeightOfItsLine() {
+        val letters = page {
+            line("abc")
+            startLine(0f, -1f, false)
+            add('d'.code, Quad(200f, 106f, 200f, 100f, 214f, 106f, 214f, 100f), SIZE, false, null)
+            endLine()
+            startLine(0.8f, 0.6f, false)
+            add('e'.code, Quad(306f, 102f, 314f, 108f, 300f, 110f, 308f, 116f), SIZE, false, null)
+            endLine()
+            column("あい", left = 400f)
+            startLine(1f, 0f, false)
+            add('f'.code, box(500f, 100f, 6f, 0.6f), SIZE, false, null)
+            endLine()
+        }
+
+        assertLine(1f, 0f, SIZE, letters.caret(12f, 106f))
+        assertLine(0f, -1f, 14f, letters.caret(207f, 103f))
+        assertLine(0.8f, 0.6f, 10f, letters.caret(307f, 109f))
+        assertLine(0f, 1f, 10f, letters.caret(405f, 25f))
+        assertLine(1f, 0f, 14.04f, letters.caret(503f, 100f))
     }
 
     @Test
@@ -251,8 +275,227 @@ class PdfTextLettersTest {
         assertFalse(letters.snapsTo(0, handles, Point(17f, 106f)))
         assertFalse(letters.snapsTo(2, handles, Point(17f, 106f)))
         val last = box(22f, 100f, 6f, 12f)
-        assertTrue(letters.snapsTo(3, Quad(last.ul_x, last.ul_y, 0f, 0f, last.ll_x, last.ll_y, end.x, end.y), end))
+        val closing = Quad(last.ul_x, last.ul_y, 0f, 0f, last.ll_x, last.ll_y, end.x, end.y)
+        assertTrue(letters.snapsTo(3, closing, end))
         assertFalse(letters.snapsTo(3, Quad(last.ul_x, last.ul_y, 0f, 0f, last.ll_x, last.ll_y, 39f, end.y), end))
+        assertEquals(1, letters.landing(handles, Point(17f, 106f)))
+        assertEquals(3, letters.landing(closing, end))
+    }
+
+    @Test
+    fun aPlaceIsLookedUpTheWayMuPdfDoesIt() {
+        val letters = page {
+            line("abc")
+            line("light", left = 50f)
+            line("ij", top = 130f)
+        }
+
+        assertLands(0, letters, 11f, 106f)
+        assertLands(1, letters, 14f, 106f)
+        assertLands(5, letters, 63f, 101f)
+        assertLands(8, letters, 90f, 111f)
+        assertLands(0, letters, 11f, 112f)
+        assertLands(10, letters, 70f, 136f)
+        assertLands(3, letters, 12f, 80f)
+        assertLands(8, letters, 12f, 120f)
+        assertLands(10, letters, 12f, 160f)
+        assertLands(0, page { }, 12f, 106f)
+    }
+
+    @Test
+    fun betweenTwoLinesOfTheSameRowTheNearerOneIsFound() {
+        val letters = page {
+            line("abc")
+            line("ij", top = 130f)
+            line("de", left = 50f)
+        }
+
+        assertLands(3, letters, 37f, 106f)
+        assertLands(5, letters, 41f, 106f)
+        assertLands(5, letters, 39f, 106f)
+        assertLands(5, letters, 37f, 112f)
+    }
+
+    @Test
+    fun besideALineItsOwnRowCountsBeforeTheNearerRows() {
+        val letters = page { for ((text, top) in listOf("ab" to 100f, "cd" to 160f, "ef" to 130f)) line(text, top = top) }
+
+        assertLands(2, letters, 60f, 106f)
+        assertLands(4, letters, 12f, 122f)
+    }
+
+    @Test
+    fun aPlaceIsLookedUpAlongTheTurnedAndTheBackwardsLineToo() {
+        val upright = page { column("あいう") }
+        val tilted = page {
+            startLine(0.8f, 0.6f, false)
+            for ((x, y) in listOf(0f to 0f, 8f to 6f)) {
+                add('e'.code, Quad(106f + x, 92f + y, 114f + x, 98f + y, 100f + x, 100f + y, 108f + x, 106f + y), 10f, false, null)
+            }
+            endLine()
+        }
+        val backwards = page {
+            startLine(1f, 0f, false)
+            for ((index, left) in listOf(22f, 16f, 10f).withIndex()) add(0x5D0 + index, box(left, 100f, 6f, 12f), SIZE, true, null)
+            endLine()
+        }
+
+        assertLands(1, upright, 105f, 31f)
+        assertLands(3, upright, 98f, 31f)
+        assertLands(0, upright, 112f, 31f)
+        assertLands(1, tilted, 111f, 102f)
+        assertLands(2, tilted, 119f, 108f)
+        assertLands(0, backwards, 27f, 106f)
+        assertLands(2, backwards, 17f, 106f)
+        assertLands(3, backwards, 5f, 106f)
+    }
+
+    @Test
+    fun ofTextPrintedTwiceTheCopyMuPdfTakesIsFound() {
+        val twice = page { for (text in listOf("ab", "ab")) line(text) }
+        assertLands(2, twice, 10f, 106f)
+        assertLands(4, twice, 22f, 106f)
+
+        val partly = page {
+            line("band")
+            line("nd", left = 22f)
+        }
+        assertLands(2, partly, 21.99f, 106f)
+        assertLands(4, partly, 22f, 106f)
+        assertLands(6, partly, 34f, 106f)
+        assertLands(1, partly, 15.5f, 106f)
+
+        val bold = page {
+            startLine(1f, 0f, false)
+            for (left in listOf(10f, 10f, 16f)) add('a'.code, box(left, 100f, 6f, 12f), SIZE, false, null)
+            endLine()
+        }
+        assertLands(0, bold, 10f, 106f)
+        assertLands(1, bold, 16f, 106f)
+    }
+
+    @Test
+    fun whereTheHandlesSayOtherwiseTheLetterOfMuPdfCounts() {
+        val letters = page { for (text in listOf("abc", "bc")) line(text) }
+        val second = box(16f, 100f, 6f, 12f)
+
+        assertEquals(4, letters.landing(handlesOf(second), Point(10f, 106f)))
+        assertEquals(3, letters.landing(handlesOf(box(300f, 100f, 6f, 12f)), Point(10f, 106f)))
+        assertEquals(3, letters.landing(null, Point(10f, 106f)))
+    }
+
+    @Test
+    fun theLettersOfALineShareABoxUntilAWiderGap() {
+        val letters = page { row(10f to 6f, 16f to 6f, 27.9f to 6f, 40f to 6f, 46f to 6f) }
+
+        assertBoxes(letters.quads(0, 5), 10f to 33.9f, 40f to 52f)
+        assertBoxes(letters.quads(1, 4), 16f to 33.9f, 40f to 46f)
+        assertBoxes(letters.quads(2, 2))
+        assertBoxes(letters.quads(5, 5))
+        assertBoxes(page { }.quads(0, 0))
+    }
+
+    @Test
+    fun aLetterStandingHigherOrTallerOpensItsOwnBox() {
+        for ((top, height, joined) in listOf(Triple(101.1f, 12f, true), Triple(101.3f, 12f, false), Triple(98.7f, 12f, false), Triple(98.7f, 13.3f, false))) {
+            for (left in listOf(16f, 4f)) {
+                val letters = page {
+                    startLine(1f, 0f, false)
+                    add('a'.code, box(10f, 100f, 6f, 12f), SIZE, false, null)
+                    add('b'.code, box(left, top, 6f, height), SIZE, false, null)
+                    endLine()
+                }
+
+                val quads = letters.quads(0, 2)
+
+                assertEquals("$left $top $height", if (joined) 1 else 2, quads.size)
+                val second = quads.last()
+                assertEquals(listOf(top, top + height), if (left > 10f) listOf(second.ur_y, second.lr_y) else listOf(second.ul_y, second.ll_y))
+            }
+        }
+    }
+
+    @Test
+    fun theGapIsMeasuredAlongTheLineByTheSizeOfTheNextLetter() {
+        for ((sizes, count) in listOf(listOf(12f, 8f) to 2, listOf(8f, 12f) to 1)) {
+            val letters = page {
+                startLine(1f, 0f, false)
+                for ((index, size) in sizes.withIndex()) add('a'.code, box(10f + index * 10.5f, 100f, 6f, 12f), size, false, null)
+                endLine()
+            }
+            assertEquals(count, letters.quads(0, 2).size)
+        }
+        val downwards = page {
+            startLine(0f, 1f, false)
+            for (top in listOf(10f, 19f)) add('a'.code, Quad(112f, top, 112f, top + 6f, 100f, top, 100f, top + 6f), SIZE, false, null)
+            endLine()
+        }
+        assertEquals(1, downwards.quads(0, 2).size)
+    }
+
+    @Test
+    fun lettersWrittenBackwardsShareABoxToo() {
+        val letters = page { row(28f to 6f, 22f to 6f, 10.1f to 6f, 34f to 6f) }
+
+        assertBoxes(letters.quads(0, 4), 10.1f to 40f)
+    }
+
+    @Test
+    fun aBoxGoesOnOverTheEndOfALineAndLeavesOutTheLettersWithoutWidth() {
+        val letters = page {
+            row(10f to 6f, 16f to 0.09f)
+            row(16f to 6f)
+            row(22f to 0.05f, 60f to 0.09f)
+        }
+
+        assertBoxes(letters.quads(0, 5), 10f to 22f)
+        assertBoxes(letters.quads(3, 5))
+        val turned = page { column("あい") }
+        assertEquals(1, turned.quads(0, 2).size)
+    }
+
+    @Test
+    fun theThinLettersOfSmallPrintAreHighlightedToo() {
+        val letters = page { row(10f to 0.9f, 10.9f to 3f, 13.9f to 0.8f, 14.7f to 3f, 17.7f to 0.2f) }
+
+        assertBoxes(letters.quads(0, 5), 10f to 17.9f)
+        assertBoxes(letters.quads(0, 1), 10f to 10.9f)
+        assertBoxes(letters.quads(4, 5), 17.7f to 17.9f)
+        assertRun(floatArrayOf(13.9f, 109.6f, 14.7f, 109.6f, 0f, -1f, 9.6f, 0f), letters.baselines(2, 3, 0f, 0f).runs, 0)
+        val shown = letters.highlight(PdfTextAnchor(letters.before(2), 2), PdfTextAnchor(letters.after(2), 3), 0f, 0f)
+        assertEquals(listOf(13.9f, 14.7f), listOf(shown.start, shown.end).map { checkNotNull(it).point.x })
+
+        val upright = page {
+            startLine(0f, 1f, false)
+            add('i'.code, Quad(112f, 20f, 112f, 20.9f, 100f, 20f, 100f, 20.9f), SIZE, false, null)
+            endLine()
+        }
+        assertEquals(1, upright.quads(0, 1).size)
+    }
+
+    @Test
+    fun aLetterThatEndsBesideTheBoxIsNotDrawnIntoIt() {
+        val letters = page { row(10f to 12f, 17f to 5.5f) }
+
+        assertBoxes(letters.quads(0, 2), 10f to 22f, 17f to 22.5f)
+    }
+
+    @Test
+    fun everyBoxOfAPageIsThereHoweverManyThereAre() {
+        val letters = page {
+            for (row in 0 until 30) {
+                startLine(1f, 0f, false)
+                for (column in 0 until 80) add('x'.code, box(10f + column * 5f, row * 14f, 12f, 12f), SIZE, false, Point(10f + column * 5f, row * 14f + 9f))
+                endLine()
+            }
+        }
+
+        val shown = letters.highlight(PdfTextAnchor(letters.before(0), 0), PdfTextAnchor(letters.after(2_399), 2_400), 0f, 0f)
+
+        assertEquals(2_400, letters.quads(0, 2_400).size)
+        assertEquals(2_400 * PdfTextHits.RECT_SIZE, shown.rectangles.size)
+        assertEquals(417f to 29 * 14f + 11.76f, shown.end!!.corner.let { it.x to it.y })
+        assertEquals(listOf(2_400, 0), letters.baselines(0, 2_400, 0f, 0f).run { listOf(count, estimated) })
     }
 
     private fun PdfTextLetters.Builder.label() {
@@ -317,7 +560,7 @@ class PdfTextLettersTest {
             endLine()
         }
 
-        val lines = letters.baselines(arrayOf(box(10f, 100f, 12f, 12f)), 5f, 50f)
+        val lines = letters.baselines(0, 2, 5f, 50f)
 
         assertEquals(0, lines.estimated)
         assertRun(floatArrayOf(5f, 59f, 17f, 59f, 0f, -1f, SIZE, 0f), lines.runs, 0)
@@ -338,14 +581,7 @@ class PdfTextLettersTest {
             endLine()
         }
 
-        val lines = letters.baselines(
-            arrayOf(
-                Quad(112f, 10f, 112f, 22f, 100f, 10f, 100f, 22f),
-                Quad(50f, 212f, 44f, 212f, 50f, 200f, 44f, 200f),
-                Quad(10f, 312f, 16f, 312f, 10f, 300f, 16f, 300f)
-            ),
-            0f, 0f
-        )
+        val lines = letters.baselines(0, 4, 0f, 0f)
 
         assertEquals(0, lines.estimated)
         assertRun(floatArrayOf(103f, 10f, 103f, 22f, 1f, 0f, SIZE, 0f), lines.runs, 0)
@@ -357,7 +593,7 @@ class PdfTextLettersTest {
     fun anUprightColumnRunsDownAlongItsMiddleAndPointsToItsRightSide() {
         val letters = page { column("あいう") }
 
-        val lines = letters.baselines(arrayOf(Quad(110f, 20f, 110f, 50f, 100f, 20f, 100f, 50f)), 0f, 0f)
+        val lines = letters.baselines(0, 3, 0f, 0f)
 
         assertEquals(0, lines.estimated)
         assertRun(floatArrayOf(105f, 20f, 105f, 50f, 1f, 0f, 10f, 1f), lines.runs, 0)
@@ -381,7 +617,7 @@ class PdfTextLettersTest {
     }
 
     @Test
-    fun runsInAnyOrderFindTheirOwnFirstLetter() {
+    fun searchBoxesInAnyOrderFindTheirOwnFirstLetter() {
         val letters = page {
             startLine(1f, 0f, false)
             add('a'.code, box(10f, 100f, 6f, 12f), SIZE, false, Point(10f, 109f))
@@ -391,27 +627,42 @@ class PdfTextLettersTest {
             endLine()
         }
 
-        val lines = letters.baselines(arrayOf(box(10f, 120f, 6f, 10f), box(10f, 100f, 6f, 12f)), 0f, 0f)
+        val rectangles = letters.centered(arrayOf(box(10f, 120f, 6f, 10f), box(10f, 100f, 6f, 12f)), 0f, 0f)
 
-        assertEquals(0, lines.estimated)
-        assertRun(floatArrayOf(10f, 128f, 16f, 128f, 0f, -1f, 9f, 0f), lines.runs, 0)
-        assertRun(floatArrayOf(10f, 109f, 16f, 109f, 0f, -1f, SIZE, 0f), lines.runs, 1)
+        assertRect(floatArrayOf(10f, 120.57f, 16f, 130.57f), rectangles, 0)
+        assertRect(floatArrayOf(10f, 99.76f, 16f, 111.76f), rectangles, 1)
     }
 
     @Test
-    fun aRunWithoutAKnownFirstLetterIsEstimatedFromItsBox() {
+    fun ofTwoLettersOnTheSamePlaceTheOneInTheBoxGivesItsSizeAndBaseline() {
+        val letters = page {
+            startLine(1f, 0f, false)
+            add('I'.code, box(10f, 100f, 0.05f, 12f), 4f, false, Point(10f, 104f))
+            add('I'.code, box(10f, 100f, 6f, 12f), SIZE, false, Point(10f, 109f))
+            endLine()
+        }
+
+        val lines = letters.baselines(0, 2, 0f, 0f)
+        val shown = letters.highlight(PdfTextAnchor(letters.before(0), 0), PdfTextAnchor(letters.after(1), 2), 0f, 0f)
+
+        assertRun(floatArrayOf(10f, 109f, 16f, 109f, 0f, -1f, SIZE, 0f), lines.runs, 0)
+        assertRect(floatArrayOf(10f, 99.76f, 16f, 111.76f), shown.rectangles, 0)
+        assertEquals(listOf(1, 1), listOf(lines.count, shown.boxes.size / PdfTextHits.RECT_SIZE))
+    }
+
+    @Test
+    fun aRunOfALetterWithoutABaselineIsEstimatedFromItsBox() {
         val letters = page {
             startLine(1f, 0f, false)
             add('a'.code, box(10f, 100f, 6f, 12f), SIZE, false, null)
             endLine()
         }
 
-        val lines = letters.baselines(arrayOf(box(10f, 100f, 6f, 12f), box(200f, 100f, 30f, 10f)), 0f, 0f)
+        val lines = letters.baselines(0, 1, 0f, 0f)
 
-        assertEquals(2, lines.estimated)
+        assertEquals(1, lines.estimated)
         assertRun(floatArrayOf(10f, 109.6f, 16f, 109.6f, 0f, -1f, 9.6f, 0f), lines.runs, 0)
-        assertRun(floatArrayOf(200f, 108f, 230f, 108f, 0f, -1f, 8f, 0f), lines.runs, 1)
-        assertEquals(1, page {}.baselines(arrayOf(box(0f, 0f, 5f, 5f)), 0f, 0f).estimated)
+        assertEquals(0, page {}.baselines(0, 0, 0f, 0f).count)
     }
 
     @Test
@@ -478,6 +729,23 @@ class PdfTextLettersTest {
         assertRect(floatArrayOf(300f, 300f, 306f, 312f), rectangles, 2)
     }
 
+    private fun PdfTextLetters.centered(quads: Array<Quad>, left: Float, top: Float): FloatArray = hits(arrayOf(quads), left, top).rectangles
+
+    private fun PdfTextLetters.Builder.row(vararg letters: Pair<Float, Float>) {
+        startLine(1f, 0f, false)
+        for ((left, width) in letters) add('x'.code, box(left, 100f, width, 12f), SIZE, false, null)
+        endLine()
+    }
+
+    private fun handlesOf(letter: Quad) = Quad(letter.ul_x, letter.ul_y, letter.ur_x, letter.ur_y, letter.ll_x, letter.ll_y, letter.ll_x, letter.ll_y)
+
+    private fun assertLands(expected: Int, letters: PdfTextLetters, x: Float, y: Float) = assertEquals("$x, $y", expected, letters.landing(null, Point(x, y)))
+
+    private fun assertBoxes(quads: Array<Quad>, vararg expected: Pair<Float, Float>) {
+        assertEquals(expected.toList(), quads.map { (it.ll_x * 10f).roundToInt() / 10f to (it.lr_x * 10f).roundToInt() / 10f })
+        for (quad in quads) assertEquals(listOf(quad.ll_x, quad.lr_x), listOf(quad.ul_x, quad.ur_x))
+    }
+
     private fun assertRect(expected: FloatArray, rectangles: FloatArray, index: Int) {
         val size = PdfTextHits.RECT_SIZE
         assertEquals(expected.toList(), rectangles.copyOfRange(index * size, index * size + size).map { (it * 1000f).roundToInt() / 1000f })
@@ -486,6 +754,11 @@ class PdfTextLettersTest {
     private fun assertRun(expected: FloatArray, runs: FloatArray, index: Int) {
         val size = PdfTextBaselines.RUN_SIZE
         assertEquals(expected.toList(), runs.copyOfRange(index * size, index * size + size).map { (it * 1000f).roundToInt() / 1000f })
+    }
+
+    private fun assertLine(alongX: Float, alongY: Float, height: Float, caret: PdfTextCaret?) {
+        assertPoint(alongX, alongY, caret!!.along)
+        assertEquals(height, caret.lineHeight, 0.001f)
     }
 
     private fun assertPoint(x: Float, y: Float, point: Point) {

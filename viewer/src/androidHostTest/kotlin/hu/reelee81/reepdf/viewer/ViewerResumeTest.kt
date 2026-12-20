@@ -66,6 +66,48 @@ class ViewerResumeTest {
     }
 
     @Test
+    fun theViewComesBackAtTheSameZoomAndPlaceWheneverItsSizeArrives() {
+        val before = movedViewer()
+        val shown = before.viewport!!
+
+        for (moment in SizeArrives.entries) {
+            val after = viewer()
+            val document = CompletableDeferred<ViewerDocument>()
+            val journal = CompletableDeferred<ViewerEditJournalRead>()
+            after.open(ViewerWait.Reason.OPENING, 0, resume(before.resumeState().spot), { journal.await() }) { document.await() }
+            if (moment == SizeArrives.BEFORE_THE_DOCUMENT) after.onSize(VIEW_WIDTH, VIEW_HEIGHT, SPACING)
+            document.complete(PlainDocument())
+            if (moment == SizeArrives.WHILE_THE_JOURNAL_IS_READ) after.onSize(VIEW_WIDTH, VIEW_HEIGHT, SPACING)
+            assertNull("$moment: no page shows before its edits are back", after.layout)
+            assertTrue("$moment: the viewer waits for the journal", after.isWaiting)
+            journal.complete(ViewerEditJournalRead.Found(restore()))
+            if (moment == SizeArrives.AFTER_THE_JOURNAL) after.onSize(VIEW_WIDTH, VIEW_HEIGHT, SPACING)
+
+            val back = after.viewport!!
+            assertEquals("$moment: zoom", shown.zoom, back.zoom, 0.0001f)
+            assertEquals("$moment: top", shown.contentTop, back.contentTop, 0.01)
+            assertEquals("$moment: left", shown.contentLeft, back.contentLeft, 0.01)
+            assertEquals("$moment: edits", 1, after.editor.addedMarks(0).size)
+            assertFalse("$moment: the wait is over", after.isWaiting)
+        }
+    }
+
+    @Test
+    fun leavingOrReopeningWhileTheJournalIsReadClosesTheDocument() {
+        val left = viewer()
+        val reopened = viewer()
+        val documents = List(3) { PlainDocument() }
+        val never = CompletableDeferred<ViewerEditJournalRead>()
+        left.open(ViewerWait.Reason.OPENING, 0, resume(), { never.await() }) { documents[0] }
+        reopened.open(ViewerWait.Reason.OPENING, 0, resume(), { never.await() }) { documents[1] }
+
+        left.close()
+        reopened.open(ViewerWait.Reason.OPENING, 0) { documents[2] }
+
+        assertEquals(listOf(1, 1, 0), documents.map { it.closed })
+    }
+
+    @Test
     fun onAWiderWindowTheViewKeepsItsZoomAgainstTheFullWidth() {
         val before = movedViewer()
         val after = viewer()
@@ -212,7 +254,12 @@ class ViewerResumeTest {
         assertFalse(other.isModified)
     }
 
+    private enum class SizeArrives { BEFORE_THE_DOCUMENT, WHILE_THE_JOURNAL_IS_READ, AFTER_THE_JOURNAL }
+
     private class PlainDocument : ViewerDocument, ViewerMarkSource {
+        var closed = 0
+            private set
+
         override val pageCount = 3
 
         override suspend fun pageMarks(page: Int, blank: Boolean) = ViewerPageMarks.NONE
@@ -229,7 +276,9 @@ class ViewerResumeTest {
 
         override fun trimMemory() = Unit
 
-        override fun close() = Unit
+        override fun close() {
+            closed++
+        }
 
         override suspend fun search(page: Int, query: String) = ViewerTextHits.NONE
 
@@ -239,7 +288,7 @@ class ViewerResumeTest {
 
         override suspend fun word(page: Int, point: ViewerTextPoint, tolerance: Float): ViewerTextSpan? = null
 
-        override suspend fun caret(page: Int, point: ViewerTextPoint): ViewerTextPoint? = null
+        override suspend fun caret(page: Int, point: ViewerTextPoint): ViewerTextCaret? = null
 
         override suspend fun highlight(page: Int, from: ViewerTextPoint?, to: ViewerTextPoint?) = ViewerTextHighlight.NONE
 

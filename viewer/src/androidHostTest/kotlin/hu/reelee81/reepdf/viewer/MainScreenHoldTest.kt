@@ -557,7 +557,7 @@ class MainScreenHoldTest {
 
     private fun assertBack(expected: MainBack) = assertEquals(
         expected,
-        MainOperations.back(state.dialogs.reachable.asReversed().map { it.kind }, operations.progressShown, state.works.isWorking, state.isHeld)
+        MainOperations.back(state.dialogs.reachable.asReversed().map { it.kind }, operations.progressShown, state.works.isWorking, state.isHeld, selected = false)
     )
 
     private fun openedChooser() {

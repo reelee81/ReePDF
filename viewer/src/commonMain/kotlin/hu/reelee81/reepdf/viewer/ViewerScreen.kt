@@ -12,11 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -45,7 +42,6 @@ import hu.reelee81.reepdf.viewer.resources.selection_too_large
 import hu.reelee81.reepdf.viewer.resources.signature_store_failed
 import hu.reelee81.reepdf.viewer.resources.viewer_search
 import hu.reelee81.reepdf.viewer.resources.yes_text
-import kotlinx.coroutines.launch
 
 @Composable
 fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFamily, pageFonts: FontFamily.Resolver, mainPanelWidth: Dp) {
@@ -58,8 +54,9 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
     val hideKeyboard = rememberKeyboardHide()
     val scope = rememberCoroutineScope()
     val tooLarge = stringResource(Res.string.selection_too_large)
-    var copying by remember { mutableStateOf(false) }
+    val chosen = remember(scope, state, actions) { ViewerSelectionActions(scope, state, actions) }
     val editBarScroll = remember(state.editor.isActive) { ScrollState(0) }
+    TextAppsWatch(state, actions)
     ViewerTooltipHost(viewerColors, fontFamily, SCREEN_SIDE) {
         Box(Modifier.fillMaxSize().background(colors.pdfViewerSbBgColor.default)) {
             Column(Modifier.fillMaxSize().then(if (waiting) Modifier.clearAndSetSemantics {} else Modifier)) {
@@ -90,7 +87,10 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                         colors = colors,
                         viewerColors = viewerColors,
                         fontFamily = fontFamily,
-                        onBack = actions::onBack
+                        onBack = {
+                            state.search.input.deselect()
+                            actions.onBack()
+                        }
                     )
                 } else {
                     val search = ViewerBarAction(ViewerIcons.search, stringResource(Res.string.viewer_search), onClick = state::startSearch)
@@ -114,30 +114,15 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                         colors = viewerColors,
                         fontFamily = fontFamily,
                         pageFonts = pageFonts,
+                        background = colors.pdfViewerSbBgColor.default,
                         actions = actions,
                         onTap = {
                             hideKeyboard()
                             focusManager.clearFocus()
                             state.selection.clear()
                         },
-                        onCopy = {
-                            if (!copying) {
-                                copying = true
-                                scope.launch {
-                                    try {
-                                        val text = state.selection.copyText()
-                                        if (text == null) {
-                                            actions.onMessage(tooLarge)
-                                        } else {
-                                            if (text.isNotEmpty()) actions.onCopy(text)
-                                            state.selection.clear()
-                                        }
-                                    } finally {
-                                        copying = false
-                                    }
-                                }
-                            }
-                        },
+                        onCopy = { chosen.copy(tooLarge) },
+                        onApp = { app -> chosen.open(app, tooLarge) },
                         modifier = Modifier.fillMaxSize()
                     )
                     if (state.editor.isActive) {

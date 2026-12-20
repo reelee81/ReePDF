@@ -27,7 +27,7 @@ internal class MainPanelArea(val column: () -> IntRect?, val free: () -> IntRect
 
 internal val LocalMainPanelArea = staticCompositionLocalOf<MainPanelArea?> { null }
 
-internal expect fun mainErrorBubbleProperties(): PopupProperties
+internal expect fun overlayPopupProperties(touchable: Boolean): PopupProperties
 
 @Composable
 internal fun MainErrorBubblePopup(message: String, field: () -> LayoutCoordinates?, style: MainPanelStyle) {
@@ -49,7 +49,7 @@ internal fun MainErrorBubblePopup(message: String, field: () -> LayoutCoordinate
             }
         }
     }
-    Popup(popupPositionProvider = position, properties = mainErrorBubbleProperties()) {
+    Popup(popupPositionProvider = position, properties = overlayPopupProperties(touchable = false)) {
         MainErrorBubble(text, { spot.value }, style, Modifier.testTag(ERROR_BUBBLE_TAG).semantics { this.text = AnnotatedString(message) })
     }
 }

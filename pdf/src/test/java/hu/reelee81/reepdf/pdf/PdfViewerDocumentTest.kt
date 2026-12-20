@@ -1,5 +1,6 @@
 package hu.reelee81.reepdf.pdf
 
+import hu.reelee81.reepdf.core.LineDirection
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
@@ -60,17 +61,19 @@ class PdfViewerDocumentTest {
 
         override fun word(pageIndex: Int, point: PdfTextPoint, tolerance: Float): PdfTextSpan {
             record("word $pageIndex ${point.x} ${point.y} $tolerance")
-            return PdfTextSpan(point, PdfTextPoint(point.x + 1f, point.y), floatArrayOf(0f, 0f, 1f, 1f))
+            return PdfTextSpan(point, PdfTextPoint(point.x + 1f, point.y), PdfTextHighlight.NONE)
         }
 
-        override fun caret(pageIndex: Int, point: PdfTextPoint): PdfTextPoint {
+        override fun caret(pageIndex: Int, point: PdfTextPoint): PdfTextPlace {
             record("caret $pageIndex ${point.x} ${point.y}")
-            return PdfTextPoint(point.x + 2f, point.y)
+            return PdfTextPlace(PdfTextPoint(point.x + 2f, point.y), point, PdfTextPoint(0f, 1f), 12f, 9)
         }
 
         override fun highlight(pageIndex: Int, from: PdfTextPoint?, to: PdfTextPoint?): PdfTextHighlight {
             record("highlight $pageIndex ${from?.x} ${to?.x}")
-            return PdfTextHighlight(floatArrayOf(5f, 6f, 7f, 8f), floatArrayOf(5f, 5f, 7f, 9f))
+            val start = PdfTextEnd(PdfTextPoint(5f, 7f), PdfTextPoint(5f, 8f), LineDirection.RIGHT, 2f, isAhead = false, PdfTextPoint(1f, 7f), 4)
+            val end = PdfTextEnd(PdfTextPoint(7f, 7f), PdfTextPoint(7f, 8f), LineDirection.RIGHT, 2f, isAhead = true, PdfTextPoint(9f, 7f), 8)
+            return PdfTextHighlight(floatArrayOf(5f, 6f, 7f, 8f), floatArrayOf(5f, 5f, 7f, 9f), start, end)
         }
 
         override fun baselines(pageIndex: Int, from: PdfTextPoint?, to: PdfTextPoint?): PdfTextBaselines {
@@ -797,10 +800,12 @@ class PdfViewerDocumentTest {
         assertEquals(2, counted)
         assertEquals(3f, word!!.from.x, 0f)
         assertEquals(4f, word.to.x, 0f)
-        assertEquals(8f, caret!!.x, 0f)
-        assertEquals(7f, caret.y, 0f)
+        assertEquals(listOf(8f, 7f, 6f, 7f, 0f, 1f, 12f), caret!!.run { listOf(point.x, point.y, middle.x, middle.y, along.x, along.y, lineHeight) })
+        assertEquals(9, caret.index)
         assertArrayEquals(floatArrayOf(5f, 6f, 7f, 8f), rectangles.rectangles, 0f)
-        assertEquals(listOf(5f, 7f, 7f, 7f), listOf(rectangles.start!!.x, rectangles.start!!.y, rectangles.end!!.x, rectangles.end!!.y))
+        val ends = listOf(rectangles.start, rectangles.end).map { checkNotNull(it) }
+        assertEquals(listOf(5f, 7f, 7f, 7f), ends.flatMap { listOf(it.point.x, it.point.y) })
+        assertEquals(listOf(1f to 4, 9f to 8), ends.map { it.anchor.x to it.index })
         assertNull(PdfTextHighlight.NONE.start)
         assertArrayEquals(floatArrayOf(1f, 2f, 3f, 4f, 0f, -1f, 12f, 0f), lines.runs, 0f)
         assertEquals(1, lines.estimated)

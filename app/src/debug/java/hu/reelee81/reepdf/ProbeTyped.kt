@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
+import hu.reelee81.reepdf.core.LineDirection
 import hu.reelee81.reepdf.viewer.ViewerMarkKind
 import hu.reelee81.reepdf.viewer.ViewerState
 import java.util.Locale
@@ -45,6 +46,9 @@ class ProbeTyped(private val screen: PdfViewer, private val state: ViewerState) 
             "handles=${flag(handles != null)}",
             "start=${handles?.let { point(min(it.anchor, it.cursor)) } ?: "-"}",
             "end=${handles?.let { point(max(it.anchor, it.cursor)) } ?: "-"}",
+            "drop=${flag(editor.showsCaretHandle)}",
+            "turn=${ProbeViewer.turn(open?.mark?.text?.matrix?.let { LineDirection.of(it[0], it[1]) })}",
+            "knobs=${ProbeViewer(screen).drawnHandles()}",
             "fieldFocus=${field()?.let { flag(it.config.getOrNull(SemanticsProperties.Focused) == true) } ?: "-"}",
             "keyboard=${state.keyboardCover}",
             "visibleBottom=${visibleBottom() ?: "-"}",

@@ -1,5 +1,7 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.ui.text.TextRange
 import hu.reelee81.reepdf.core.EditorTransfer
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainDialog
@@ -16,6 +18,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.junit.After
@@ -222,8 +225,7 @@ class MainScreenMenuTest {
 
     @Test
     fun withPagesOrDuringAReloadTheExitAsks() {
-        state.list.loaded(MainListCells(2, null, null, 595f, 842f))
-        state.list.applied(PageArrays(IntArray(2), IntArray(2) { 5 }, emptyMap()), 5, state.fields.layout())
+        withPages()
         state.requestExit()
         assertShown(MainDialog.EXIT_APP)
         state.back()
@@ -231,6 +233,76 @@ class MainScreenMenuTest {
         state.back()
         assertShown(MainDialog.EXIT_APP)
         assertFalse("exitApp" in calls)
+    }
+
+    @Test
+    fun theBackButtonTakesTheSelectionOfAFieldAwayBeforeItAsks() {
+        withPages()
+        for (field in MainField.entries) {
+            val text = state.fields.state(field)
+            state.fields.enter(field, "12")
+            state.fields.onFocus(field, true)
+            for ((selected, caret) in listOf(TextRange(0, 2) to 2, TextRange(2, 1) to 1)) {
+                select(text, selected)
+                state.back()
+                assertCaret(caret, text)
+                assertEquals(field, state.fields.focused)
+                assertShown()
+            }
+            state.back()
+            assertNull(state.fields.focused)
+            assertShown(MainDialog.EXIT_APP)
+            state.back()
+            assertShown()
+        }
+        assertTrue(work.started.isEmpty())
+        assertFalse("exitApp" in calls)
+    }
+
+    @Test
+    fun withoutPagesTheBackButtonExitsOnceNothingIsSelected() {
+        state.fields.enter(MainField.X, "12")
+        state.fields.onFocus(MainField.X, true)
+        select(state.fields.state(MainField.X), TextRange(0, 2))
+        state.back()
+        assertFalse("exitApp" in calls)
+        state.back()
+        assertTrue("exitApp" in calls)
+    }
+
+    @Test
+    fun theExitQuestionNeverOpensOverAField() {
+        withPages()
+        for (ask in listOf(state::back, state::requestExit)) {
+            state.fields.onFocus(MainField.NAME, true)
+            ask()
+            assertNull(state.fields.focused)
+            assertShown(MainDialog.EXIT_APP)
+            dialogs.close(MainDialog.EXIT_APP)
+        }
+        state.fields.onFocus(MainField.ROWS, true)
+        state.fields.enter(MainField.ROWS, "3")
+        state.back()
+        assertEquals(listOf(PdfOperationKind.LAYOUT), work.started.map { it.kind })
+        assertShown()
+    }
+
+    @Test
+    fun theBackButtonTakesTheSelectionOfThePasswordAwayBeforeItClosesTheWindow() {
+        state.fields.enter(MainField.NAME, "12")
+        select(state.fields.state(MainField.NAME), TextRange(0, 2))
+        scope.launch { dialogs.askInputPassword("label.pdf", wrong = false) }
+        scheduler.runCurrent()
+        val password = dialogs.shown.single() as MainScreenDialog.Password
+        password.enter("secret")
+        password.focused = true
+        select(password.input, TextRange(0, 6))
+        state.back()
+        assertCaret(6, password.input)
+        assertShown(MainDialog.PASSWORD)
+        state.back()
+        assertShown()
+        assertEquals(TextRange(0, 2), state.fields.state(MainField.NAME).selection)
     }
 
     @Test
@@ -246,6 +318,15 @@ class MainScreenMenuTest {
         assertShown()
         assertFalse("exitApp" in calls)
     }
+
+    private fun withPages() {
+        state.list.loaded(MainListCells(2, null, null, 595f, 842f))
+        state.list.applied(PageArrays(IntArray(2), IntArray(2) { 5 }, emptyMap()), 5, state.fields.layout())
+    }
+
+    private fun select(field: TextFieldState, range: TextRange) = field.edit { selection = range }
+
+    private fun assertCaret(expected: Int, field: TextFieldState) = assertEquals(TextRange(expected), field.selection)
 
     private fun assertShown(vararg expected: MainDialog) = assertEquals(expected.toList(), dialogs.shown.map { it.kind })
 

@@ -1,15 +1,23 @@
 package hu.reelee81.reepdf.viewer
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Configuration
 import android.os.Looper
 import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.textclassifier.TextClassificationManager
+import android.view.textclassifier.TextClassifier
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.text.contextmenu.data.ProcessTextKey
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuComponent
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession
+import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
 import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
@@ -34,6 +42,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -42,22 +51,37 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 @Composable
-internal actual fun TextMenu(actions: List<TextMenuAction>, onAction: (TextMenuAction) -> Unit, owner: Any, content: () -> Rect?) {
+internal actual fun TextMenu(
+    actions: List<TextMenuAction>,
+    onAction: (TextMenuAction) -> Unit,
+    apps: List<ViewerTextApp>,
+    onApp: (ViewerTextApp) -> Unit,
+    owner: Any,
+    content: () -> Rect?
+) {
     val view = LocalView.current
     val turn = LocalTextMenuTurn.current
     val menu = rememberFloatingTextMenu(view, turn, owner)
     val offered by rememberUpdatedState(actions)
     val chosen by rememberUpdatedState(onAction)
+    val offeredApps by rememberUpdatedState(apps)
+    val chosenApp by rememberUpdatedState(onApp)
     val placed by rememberUpdatedState(content)
     val shown by remember { derivedStateOf { offered.isNotEmpty() && placed() != null } }
     LaunchedEffect(turn, owner) { turn.claimWhenShown(owner) { shown } }
     LaunchedEffect(menu, shown) {
         if (!shown) return@LaunchedEffect
         menu.show(
-            items = { offered.map { action -> FloatingTextMenu.Item(action.id, view.resources.getString(action.label)) { chosen(action) } } },
+            items = {
+                offered.map { action -> FloatingTextMenu.Item(action.id, view.resources.getString(action.label)) { chosen(action) } } +
+                    offeredApps.mapIndexed { index, app -> FloatingTextMenu.Item(index + 1, app.label) { chosenApp(app) } }
+            },
             content = { placed() }
         )
     }
@@ -73,6 +97,25 @@ internal actual fun TextMenuClaim(owner: Any, made: Any?, touched: Any?) {
     LaunchedEffect(turn, owner, touched) { turn.touch(owner) }
 }
 
+internal actual fun Modifier.withoutTextApps(): Modifier = filterTextContextMenuComponents { !isTextApp(it) }
+
+internal fun isTextApp(component: TextContextMenuComponent): Boolean = component.key is ProcessTextKey
+
+@Composable
+internal actual fun WithoutTextClassifier(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val silent = remember(context) { SilentClassifierContext(context) }
+    CompositionLocalProvider(LocalContext provides silent, content = content)
+}
+
+private class SilentClassifierContext(base: Context) : ContextWrapper(base) {
+    private val silent = base.createConfigurationContext(Configuration()).getSystemService(TextClassificationManager::class.java)
+        ?.also { manager -> TextClassifier.NO_OP.let(manager::setTextClassifier) }
+
+    override fun getSystemService(name: String): Any? =
+        silent.takeIf { name == TEXT_CLASSIFICATION_SERVICE } ?: super.getSystemService(name)
+}
+
 @Composable
 internal fun FieldTextMenus(keyboardCover: (() -> Int)? = null, content: @Composable () -> Unit) {
     val turn = remember { TextMenuTurn() }
@@ -86,7 +129,7 @@ internal fun FieldTextMenus(keyboardCover: (() -> Int)? = null, content: @Compos
         val room = with(density) { TextMenuPlacement.ROOM.toPx() }
         FieldTextMenu(menu, { coordinates?.takeIf { it.isAttached } }) { selection, size ->
             val area = cover?.let { Rect(0f, 0f, size.width.toFloat(), (size.height - it()).toFloat()) }
-            area?.let { TextMenuPlacement.content(selection, it, handles, room) } ?: selection.copy(bottom = selection.bottom + handles)
+            area?.let { TextMenuPlacement.content(selection, it, ViewerHandleReach(above = 0f, below = handles), room) } ?: selection.copy(bottom = selection.bottom + handles)
         }
     }
     CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides provider, LocalTextMenuTurn provides turn) {
@@ -278,7 +321,14 @@ private class FloatingTextMenu(
             val started = view.startActionMode(callback, ActionMode.TYPE_FLOATING) ?: return false
             mode = started
             try {
-                ended.await()
+                coroutineScope {
+                    val left = launch {
+                        snapshotFlow(isWindowFocused).dropWhile { !it }.first { !it }
+                        renew()
+                    }
+                    ended.await()
+                    left.cancel()
+                }
             } finally {
                 reads.clear()
                 if (!ended.isCompleted) started.finish()
