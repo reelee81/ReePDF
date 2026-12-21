@@ -2,8 +2,13 @@ package hu.reelee81.reepdf.viewer
 
 import kotlin.math.hypot
 
-class ViewerFramedMark internal constructor(val mark: ViewerMark, internal val saved: Set<ViewerEditSession.SavedRef>) {
+class ViewerFramedMark internal constructor(
+    val mark: ViewerMark,
+    internal val saved: Set<ViewerEditSession.SavedRef>,
+    internal val added: ViewerMark = mark
+) {
     val box: FloatArray = boxOf(mark)
+    val body: FloatArray = if (mark.kind.stretches) ViewerSignaturePlacement.box(mark.path, mark.width) else box
 
     companion object {
         fun boxOf(mark: ViewerMark): FloatArray =
@@ -11,11 +16,27 @@ class ViewerFramedMark internal constructor(val mark: ViewerMark, internal val s
     }
 }
 
+internal enum class ViewerFrameGrip {
+    MOVE,
+    CORNER,
+    WIDTH,
+    HEIGHT;
+
+    val horizontal: Boolean
+        get() = this != HEIGHT
+
+    val vertical: Boolean
+        get() = this != WIDTH
+}
+
 internal object ViewerSignaturePlacement {
     const val MIN_SIDE = 14.173229f
+    private const val HALF = 0.5f
+    private const val MOVING_SHARE = 0.75f
 
-    fun box(path: ViewerMarkPath, width: Float): FloatArray {
-        val points = path.points
+    fun box(path: ViewerMarkPath, width: Float): FloatArray = box(path.points, width)
+
+    fun box(points: FloatArray, width: Float): FloatArray {
         val box = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
         for (index in points.indices step 2) {
             box[0] = minOf(box[0], points[index])
@@ -29,10 +50,40 @@ internal object ViewerSignaturePlacement {
 
     fun framed(box: FloatArray, margin: Float): FloatArray = floatArrayOf(box[0] - margin, box[1] - margin, box[2] + margin, box[3] + margin)
 
+    fun holds(outer: FloatArray, inner: FloatArray): Boolean =
+        inner[0] >= outer[0] && inner[1] >= outer[1] && inner[2] <= outer[2] && inner[3] <= outer[3]
+
+    fun covers(areas: List<FloatArray>, box: FloatArray): Boolean {
+        fun edges(axis: Int): List<Float> =
+            (areas.flatMap { listOf(it[axis], it[axis + 2]) } + box[axis] + box[axis + 2]).filter { it >= box[axis] && it <= box[axis + 2] }.distinct().sorted()
+        val (xs, ys) = edges(0) to edges(1)
+        return xs.zipWithNext().all { (left, right) ->
+            ys.zipWithNext().all { (top, bottom) -> areas.any { holds(it, floatArrayOf(left, top, right, bottom)) } }
+        }
+    }
+
     fun inside(box: FloatArray, point: ViewerTextPoint, tolerance: Float): Boolean =
         point.x >= box[0] - tolerance && point.x <= box[2] + tolerance && point.y >= box[1] - tolerance && point.y <= box[3] + tolerance
 
     fun onHandle(box: FloatArray, point: ViewerTextPoint, reach: Float): Boolean = hypot(point.x - box[2], point.y - box[3]) <= reach
+
+    fun gripAt(frame: FloatArray, point: ViewerTextPoint, reach: Float, tolerance: Float, stretches: Boolean): ViewerFrameGrip? {
+        val moves = ViewerFrameGrip.MOVE.takeIf { inside(frame, point, tolerance) }
+        if (!stretches) return if (onHandle(frame, point, reach)) ViewerFrameGrip.CORNER else moves
+        val x = (point.x - frame[0]) / (frame[2] - frame[0])
+        val y = (point.y - frame[1]) / (frame[3] - frame[1])
+        if (moves != null && x <= MOVING_SHARE && y <= MOVING_SHARE) return moves
+        val right = x > HALF
+        val below = y > HALF
+        val grip = when {
+            right && below -> ViewerFrameGrip.CORNER
+            right -> ViewerFrameGrip.WIDTH
+            below -> ViewerFrameGrip.HEIGHT
+            else -> return moves
+        }
+        val distance = hypot(point.x - frame[if (right) 2 else 0], point.y - frame[if (below) 3 else 1])
+        return if (distance <= reach) grip else moves
+    }
 
     fun place(signature: ViewerSignature, color: Int, page: Int, point: ViewerTextPoint, pageWidth: Float, pageHeight: Float): ViewerMark {
         val bounds = signature.bounds()
@@ -48,12 +99,15 @@ internal object ViewerSignaturePlacement {
         return ViewerMark(page, ViewerMarkKind.SIGNATURE, color, signature.width * fit, path)
     }
 
-    fun moved(mark: ViewerMark, box: FloatArray, dx: Float, dy: Float, pageWidth: Float, pageHeight: Float): ViewerMark {
-        val x = within(dx, -box[0], pageWidth - box[2])
-        val y = within(dy, -box[1], pageHeight - box[3])
+    fun moved(mark: ViewerMark, box: FloatArray, dx: Float, dy: Float, pageWidth: Float, pageHeight: Float): ViewerMark =
+        shifted(mark, within(dx, -box[0], pageWidth - box[2]), within(dy, -box[1], pageHeight - box[3]))
+
+    private fun shifted(mark: ViewerMark, dx: Float, dy: Float): ViewerMark {
         val points = mark.path.points
-        val moved = FloatArray(points.size) { if (it % 2 == 0) points[it] + x else points[it] + y }
-        return ViewerMark(mark.page, mark.kind, mark.color, mark.width, ViewerMarkPath(mark.path.verbs, moved))
+        val shifted = FloatArray(points.size) { if (it % 2 == 0) points[it] + dx else points[it] + dy }
+        return ViewerMark(
+            mark.page, mark.kind, mark.color, mark.width, ViewerMarkPath(mark.path.verbs, shifted), mark.text?.let { ViewerTypedPlacement.shifted(it, dx, dy) }
+        )
     }
 
     fun resized(mark: ViewerMark, box: FloatArray, point: ViewerTextPoint, pageWidth: Float, pageHeight: Float): ViewerMark {

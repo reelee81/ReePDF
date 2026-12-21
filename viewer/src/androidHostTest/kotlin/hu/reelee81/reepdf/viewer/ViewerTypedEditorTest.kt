@@ -20,8 +20,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -121,6 +123,429 @@ class ViewerTypedEditorTest {
         assertTrue(editor.state.canUndo)
         editor.undo()
         assertTrue(typed().isEmpty())
+    }
+
+    @Test
+    fun aChangedTextGoesBackToItsPlaceUnderTheOtherMarksWhenItsBoxCloses() {
+        fun kinds() = editor.shownMarks(0).map { it.kind }
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Total", 5)
+        editor.selectTool(ViewerEditTool.FORM_MARK)
+        assertTrue(editor.tapFormMark(0, ViewerTextPoint(60f, 100f), 300f, 400f, 2f))
+        editor.selectTool(ViewerEditTool.TEXT)
+        assertEquals(listOf(ViewerMarkKind.TYPED, ViewerMarkKind.BOX_X), kinds())
+
+        tap(55f, 100f)
+        editor.typeText("Total sum", 9)
+        assertEquals(listOf(ViewerMarkKind.BOX_X), kinds())
+        editor.commitTyping()
+
+        assertEquals(listOf(ViewerMarkKind.TYPED, ViewerMarkKind.BOX_X), kinds())
+        assertEquals("Total sum", typed().single().typed.text)
+        tap(55f, 100f)
+        editor.chooseColor(2)
+        editor.commitTyping()
+        assertEquals(listOf(ViewerMarkKind.TYPED, ViewerMarkKind.BOX_X), kinds())
+        assertEquals(0xDD0000, typed().single().color)
+        repeat(2) { editor.undo() }
+        assertEquals(listOf(ViewerMarkKind.TYPED, ViewerMarkKind.BOX_X), kinds())
+        assertEquals("Total", typed().single().typed.text)
+    }
+
+    @Test
+    fun aSavedTextCutByItsLabelStaysCutInAnotherLookAndIsWholeOnceItsWordsOrItsPlaceChange() {
+        val text = ViewerMarkText.upright("Total sum", 400, 12f, 50f, 93f)
+        val label = floatArrayOf(0f, 0f, 70f, 400f)
+        val path = ViewerTypedPlacement.mark(0, 0, text, fonts.font(400)).path
+        document.marks[0] = ViewerPageMarks(listOf(ViewerSavedMark("t", 7, ViewerMarkKind.TYPED, 0, 0f, path, label, text)), intArrayOf(7))
+        fun assertCut(color: Int, weight: Int) {
+            val shown = editor.shownMarks(0).single()
+            assertEquals("t", shown.raised?.id)
+            assertArrayEquals(label, shown.raised?.clip, 0f)
+            assertEquals(listOf(color, weight), listOf(shown.color, shown.typed.weight))
+        }
+        editing()
+        tap(55f, 100f)
+        editor.chooseColor(2)
+        assertTrue(editor.shownMarks(0).isEmpty())
+        editor.commitTyping()
+        assertCut(0xDD0000, 400)
+        tap(55f, 100f)
+        editor.chooseWidth(6)
+        editor.commitTyping()
+        assertCut(0xDD0000, 700)
+
+        tap(55f, 100f)
+        editor.typeText("Total", 5)
+        editor.commitTyping()
+        assertNull(editor.shownMarks(0).single().raised)
+        editor.undo()
+        assertCut(0xDD0000, 700)
+
+        tap(55f, 100f)
+        assertTrue(editor.grabText(0, ViewerTextPoint(55f, 100f), 1f, 1f, 0f))
+        editor.dragText(ViewerTextPoint(60f, 100f))
+        editor.endTextDrag()
+        editor.commitTyping()
+        assertNull(editor.shownMarks(0).single().raised)
+    }
+
+    @Test
+    fun aSavedTextStandingAtTwoPlacesChangesAtBothAndOpensWhereItIsTapped() {
+        fun piece(stream: Int, size: Float, left: Float, top: Float, label: FloatArray) = ViewerMarkText.upright("Total sum", 400, size, left, top).let { text ->
+            ViewerSavedMark("t", stream, ViewerMarkKind.TYPED, 0, 0f, ViewerTypedPlacement.mark(0, 0, text, fonts.font(400)).path, label, text)
+        }
+        val (left, right) = floatArrayOf(0f, 0f, 70f, 400f) to floatArrayOf(150f, 0f, 300f, 400f)
+        document.marks[0] = ViewerPageMarks(listOf(piece(7, 12f, 50f, 93f, left), piece(8, 18f, 140f, 293f, right)), intArrayOf(7, 8))
+        editing()
+        tap(160f, 300f)
+        editor.chooseColor(2)
+        editor.chooseWidth(8)
+        editor.commitTyping()
+
+        val shown = editor.shownMarks(0)
+        assertEquals(listOf("t" to 900, "t" to 900), shown.map { it.raised?.id to it.typed.weight })
+        for ((mark, label) in shown.zip(listOf(left, right))) {
+            assertArrayEquals(label, mark.raised?.clip, 0f)
+            assertArrayEquals(ViewerTypedPlacement.mark(0, 0, mark.typed, fonts.font(900)).path.points, mark.path.points, 0.001f)
+        }
+
+        tap(60f, 100f)
+        val open = checkNotNull(editor.typing).mark
+        assertEquals(listOf(12f, 50f, 93f), listOf(open.typed.size, open.typed.matrix[4], open.typed.matrix[5]))
+        assertNull(open.raised)
+        typeAndTakeBack("Total sum")
+        editor.commitTyping()
+        assertEquals(2, editor.undoSteps)
+        assertEquals(2, editor.shownMarks(0).size)
+        tap(60f, 100f)
+        editor.typeText("Total", 5)
+        editor.commitTyping()
+        assertEquals(listOf(50f), editor.shownMarks(0).map { it.typed.matrix[4] })
+        assertEquals(1, editor.addedMarks(0).size)
+    }
+
+    private fun saveText(words: String, size: Float, left: Float, label: FloatArray?, weight: Int = 400) {
+        val text = ViewerMarkText.upright(words, weight, size, left, 93f)
+        val path = ViewerTypedPlacement.mark(0, 0, text, fonts.font(weight)).path
+        document.marks[0] = ViewerPageMarks(listOf(ViewerSavedMark("t", 7, ViewerMarkKind.TYPED, 0, 0f, path, label, text)), intArrayOf(7))
+    }
+
+    private fun assertWritten(id: String?, weight: Int, size: Float, left: Float) {
+        val mark = editor.shownMarks(0).single()
+        assertEquals(id, mark.raised?.id)
+        assertEquals(weight, mark.typed.weight)
+        assertArrayEquals(floatArrayOf(size, left, 93f), floatArrayOf(mark.typed.size, mark.typed.matrix[4], mark.typed.matrix[5]), 0.001f)
+    }
+
+    @Test
+    fun aTextItsLabelCutsKeepsItsPlaceAndItsSizeInEveryWeightEvenWhereItReachesBeyondThePage() {
+        val label = floatArrayOf(10f, 10f, 290f, 390f)
+        for ((words, size, left) in listOf(Triple("Total sum of the label", 12f, -40f), Triple("Total sum of the whole label and more", 40f, -200f))) {
+            saveText(words, size, left, label)
+            editing()
+            tap(20f, 100f)
+            editor.chooseWidth(weight(700))
+            assertEquals(left, open().mark.typed.matrix[4], 0f)
+            editor.commitTyping()
+            assertWritten("t", 700, size, left)
+
+            tap(20f, 100f)
+            editor.beginWidthChoice()
+            for (index in ViewerMarkText.WEIGHTS.indices) {
+                editor.chooseWidth(index)
+                assertEquals(left, open().mark.typed.matrix[4], 0f)
+            }
+            editor.chooseWidth(weight(300))
+            editor.endWidthChoice()
+            editor.chooseColor(2)
+            editor.chooseWidth(weight(900))
+            editor.commitTyping()
+            assertWritten("t", 900, size, left)
+            assertEquals(4, editor.undoSteps)
+            editor.undo()
+            assertWritten("t", 300, size, left)
+        }
+    }
+
+    @Test
+    fun aTextThatShowsWholeIsStillPulledBackFromThePageEdgeWhenItGetsHeavier() {
+        fun width(weight: Int) = ViewerTypedLayout.lines(fonts.font(weight), "Total sum")[0].width * 12f
+        val letters = ViewerSignaturePlacement.box(ViewerTypedPlacement.letters(ViewerMarkText.upright("Total sum", 400, 12f, 0f, 93f), fonts.font(400)), 0f)[2]
+        for (beyond in listOf(0f, 0.3f)) {
+            saveText("Total sum", 12f, 300f + beyond - letters, floatArrayOf(0f, 0f, 300f, 400f))
+            editing()
+            tap(280f, 100f)
+
+            editor.chooseWidth(weight(900))
+            editor.commitTyping()
+
+            assertWritten(null, 900, 12f, 300f - width(900))
+        }
+    }
+
+    @Test
+    fun aTextOfWhichALighterWeightWouldShowNothingStaysCutWhereItIs() {
+        val width = ViewerTypedLayout.lines(fonts.font(900), "Total sum")[0].width * 40f
+        saveText("Total sum", 40f, 104f - width, floatArrayOf(100f, 0f, 400f, 400f), weight = 900)
+        editing()
+        tap(101f, 100f)
+
+        editor.beginWidthChoice()
+        editor.chooseWidth(weight(100))
+        assertEquals(104f - width, open().mark.typed.matrix[4], 0.001f)
+        editor.chooseWidth(weight(800))
+        assertEquals(104f - width, open().mark.typed.matrix[4], 0.001f)
+        editor.chooseWidth(weight(100))
+        editor.endWidthChoice()
+        editor.commitTyping()
+
+        assertWritten("t", 100, 40f, 104f - width)
+        assertEquals(1, editor.undoSteps)
+        editor.undo()
+        assertTrue(editor.shownMarks(0).isEmpty())
+    }
+
+    @Test
+    fun aTextAcrossTwoNeighborLabelsShowsWholeSoAHeavierWeightPullsItBackFromThePageEdge() {
+        val words = "Total sum of the label printed on this sheet"
+        fun width(weight: Int) = ViewerTypedLayout.lines(fonts.font(weight), words)[0].width * 12f
+        val left = 299f - width(400)
+        val text = ViewerMarkText.upright(words, 400, 12f, left, 93f)
+        val path = ViewerTypedPlacement.mark(0, 0, text, fonts.font(400)).path
+        for ((first, second) in listOf(floatArrayOf(0f, 0f, 150f, 400f) to floatArrayOf(150f, 0f, 300f, 400f), floatArrayOf(0f, 0f, 140f, 400f) to floatArrayOf(160f, 0f, 300f, 400f))) {
+            val pieces = listOf(ViewerSavedMark("t", 7, ViewerMarkKind.TYPED, 0, 0f, path, first, text), ViewerSavedMark("t", 8, ViewerMarkKind.TYPED, 0, 0f, path, second, text))
+            document.marks[0] = ViewerPageMarks(pieces, intArrayOf(7, 8))
+            editing()
+            tap(left + 60f, 100f)
+            assertFalse(open().isNew)
+
+            editor.chooseWidth(weight(900))
+            editor.commitTyping()
+
+            if (first[2] == second[0]) {
+                assertWritten(null, 900, 12f, 300f - width(900))
+            } else {
+                assertEquals(listOf("t", "t"), editor.shownMarks(0).map { it.raised?.id })
+                assertEquals(listOf(left), editor.shownMarks(0).map { it.typed.matrix[4] }.distinct())
+            }
+        }
+    }
+
+    @Test
+    fun aGapBetweenTwoLabelsOnlyBetweenTheWordsOrLinesOfATextCutsNothingSoAHeavierWeightPullsItBackFromThePageEdge() {
+        for (words in listOf("Total sum of the label", "Total sum\nof the label printed")) {
+            fun width(weight: Int) = ViewerTypedLayout.lines(fonts.font(weight), words).maxOf { it.width } * 12f
+            val left = 299f - width(400)
+            val text = ViewerMarkText.upright(words, 400, 12f, left, 93f)
+            val letters = ViewerMarkHit.flatten(ViewerTypedPlacement.letters(text, fonts.font(400))).map { ViewerSignaturePlacement.box(it, 0f) }
+            val (upper, lower) = letters.partition { it[3] < 93f + ViewerMarkText.LINE_HEIGHT * 12f }
+            val (first, second) = if (lower.isEmpty()) {
+                floatArrayOf(0f, 0f, letters[4][2] + 0.6f, 400f) to floatArrayOf(letters[5][0] - 0.6f, 0f, 300f, 400f)
+            } else {
+                floatArrayOf(0f, 0f, 300f, upper.maxOf { it[3] } + 0.6f) to floatArrayOf(0f, lower.minOf { it[1] } - 0.6f, 300f, 400f)
+            }
+            val path = ViewerTypedPlacement.mark(0, 0, text, fonts.font(400)).path
+            val pieces = listOf(ViewerSavedMark("t", 7, ViewerMarkKind.TYPED, 0, 0f, path, first, text), ViewerSavedMark("t", 8, ViewerMarkKind.TYPED, 0, 0f, path, second, text))
+            document.marks[0] = ViewerPageMarks(pieces, intArrayOf(7, 8))
+            editing()
+            tap(left + 5f, 100f)
+            assertFalse(open().isNew)
+
+            editor.chooseWidth(weight(900))
+            editor.commitTyping()
+
+            assertWritten(null, 900, 12f, 300f - width(900))
+        }
+    }
+
+    @Test
+    fun aTextOfWhichOnlyTheEmptyPartOfItsLineReachesIntoItsLabelIsNeitherOpenedNorErasedThere() {
+        for ((top, shows) in listOf(105.5f to false, 103.5f to true)) {
+            saveText("Total sum", 12f, 50f, floatArrayOf(0f, top, 300f, 400f))
+            editing()
+
+            tap(70f, top + 0.5f)
+            assertEquals("label from $top", !shows, open().isNew)
+            editor.commitTyping()
+            editor.selectTool(ViewerEditTool.ERASER)
+            editor.beginErase(0, ViewerTextPoint(70f, top + 0.5f), 0.5f)
+            editor.endErase()
+
+            assertEquals("label from $top", if (shows) 1 else 0, editor.undoSteps)
+        }
+    }
+
+    @Test
+    fun aLighterWeightThatLeavesOnlyTheEmptyEdgeOfItsLineInItsLabelKeepsTheTextCutWhereItIs() {
+        saveText("milk", 40f, 100f, floatArrayOf(0f, 0f, 102.5f, 400f), weight = 900)
+        editing()
+        tap(101f, 110f)
+        assertFalse(open().isNew)
+
+        editor.chooseWidth(weight(100))
+
+        assertEquals(100f, open().mark.typed.matrix[4], 0.001f)
+        editor.commitTyping()
+        assertWritten("t", 100, 40f, 100f)
+    }
+
+    @Test
+    fun aTextOfWhichOnlyAHairOfItsLettersShowedStaysWhereItIsWhenAHeavierWeightShowsNoLess() {
+        val start = checkNotNull(fonts.font(800).inkBox('m'.code))[0] * 40f
+        saveText("milk", 40f, 100f, floatArrayOf(0f, 0f, 100.2f + start, 400f), weight = 800)
+        editing()
+        tap(101f, 110f)
+        assertFalse(open().isNew)
+
+        editor.chooseWidth(weight(900))
+        editor.commitTyping()
+
+        assertWritten("t", 900, 40f, 100f)
+    }
+
+    @Test
+    fun aTextStandingAtTwoPlacesIsCutWhereItIsTappedEvenWhereTheLabelOfItsOtherPlaceLies() {
+        val words = "Total sum of the label"
+        val text = ViewerMarkText.upright(words, 400, 12f, 300f - ViewerTypedLayout.lines(fonts.font(400), words)[0].width * 12f, 93f)
+        val path = ViewerTypedPlacement.mark(0, 0, text, fonts.font(400)).path
+        val elsewhere = ViewerMarkText.upright(words, 400, 12f, 150f, 293f)
+        val pieces = listOf(
+            ViewerSavedMark("t", 7, ViewerMarkKind.TYPED, 0, 0f, path, floatArrayOf(0f, 0f, 280f, 400f), text),
+            ViewerSavedMark("t", 8, ViewerMarkKind.TYPED, 0, 0f, ViewerTypedPlacement.mark(0, 0, elsewhere, fonts.font(400)).path, floatArrayOf(280f, 0f, 300f, 400f), elsewhere)
+        )
+        document.marks[0] = ViewerPageMarks(pieces, intArrayOf(7, 8))
+        editing()
+        tap(text.matrix[4] + 20f, 100f)
+        assertFalse(open().isNew)
+
+        editor.chooseWidth(weight(900))
+
+        assertEquals(text.matrix[4], open().mark.typed.matrix[4], 0f)
+    }
+
+    @Test
+    fun aRecoloredTextIsNeitherOpenedNorErasedWhereOnlyTheEmptyPartOfItsLineShows() {
+        val text = ViewerMarkText.upright("Total sum", 400, 40f, 50f, 93f)
+        val path = ViewerTypedPlacement.mark(0, 0, text, fonts.font(400)).path
+        val pieces = listOf(
+            ViewerSavedMark("t", 7, ViewerMarkKind.TYPED, 0, 0f, path, floatArrayOf(0f, 0f, 300f, 131f), text),
+            ViewerSavedMark("t", 8, ViewerMarkKind.TYPED, 0, 0f, path, floatArrayOf(0f, 131f, 300f, 400f), text)
+        )
+        document.marks[0] = ViewerPageMarks(pieces, intArrayOf(7, 8))
+        editing()
+        tap(70f, 110f)
+        editor.chooseColor(2)
+        editor.commitTyping()
+        assertEquals(listOf("t", "t"), editor.shownMarks(0).map { it.raised?.id })
+
+        tap(70f, 137f)
+        assertTrue(open().isNew)
+        editor.commitTyping()
+        editor.selectTool(ViewerEditTool.ERASER)
+        editor.beginErase(0, ViewerTextPoint(70f, 137f), 0.5f)
+        editor.endErase()
+
+        assertEquals(1, editor.undoSteps)
+        assertEquals(listOf("t", "t"), editor.shownMarks(0).map { it.raised?.id })
+    }
+
+    private fun typeAndTakeBack(words: String) {
+        editor.typeText(words + "x", words.length + 1)
+        assertTrue(editor.canUndo)
+        assertFalse(editor.canRedo)
+        editor.typeText(words, words.length)
+    }
+
+    @Test
+    fun aLetterTypedIntoASavedTextAndTakenBackLeavesNoStepAndNothingToSave() {
+        for (label in listOf(null, floatArrayOf(10f, 10f, 70f, 390f))) {
+            saveText("Total sum", 12f, 50f, label)
+            editing()
+            tap(55f, 100f)
+
+            typeAndTakeBack("Total sum")
+
+            assertFalse(editor.canUndo)
+            assertEquals(0, editor.undoSteps)
+            editor.commitTyping()
+            assertEquals(0, editor.undoSteps)
+            assertFalse(editor.state.hasChanges)
+            assertTrue(editor.shownMarks(0).isEmpty())
+            assertTrue(document.edits[7]?.isOriginal != false)
+        }
+    }
+
+    @Test
+    fun aLetterTypedIntoATextOfThisVisitAndTakenBackIsNoStepOfItsOwn() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Label", 5)
+        editor.commitTyping()
+        val placed = typed().single()
+
+        tap(52f, 100f)
+        typeAndTakeBack("Label")
+        editor.commitTyping()
+        assertSame(placed, typed().single())
+        assertEquals(1, editor.undoSteps)
+
+        tap(52f, 100f)
+        typeAndTakeBack("Label")
+        editor.chooseColor(2)
+        assertEquals(2, editor.undoSteps)
+        typeAndTakeBack("Label")
+        assertEquals(2, editor.undoSteps)
+        editor.undo()
+        assertSame(placed, typed().single())
+
+        tap(52f, 100f)
+        typeAndTakeBack("Label")
+        assertTrue(editor.canRedo)
+        editor.commitTyping()
+        editor.redo()
+        assertEquals(0xDD0000, typed().single().color)
+    }
+
+    @Test
+    fun aTextTypedBackInAnotherColorIsAStepAndAHiddenHyphenOfAnOldFileIsNoChangeOfItsOwn() {
+        saveText("Total sum", 12f, 50f, null)
+        editing()
+        tap(55f, 100f)
+        editor.typeText("", 0)
+        editor.chooseColor(2)
+        editor.typeText("Total sum", 9)
+        editor.commitTyping()
+        assertEquals(1, editor.undoSteps)
+        assertEquals(0xDD0000, editor.shownMarks(0).single().color)
+
+        saveText("Total" + 0xAD.toChar() + "sum", 12f, 50f, null)
+        editing()
+        tap(55f, 100f)
+        typeAndTakeBack("Total-sum")
+        editor.commitTyping()
+        assertEquals(0, editor.undoSteps)
+    }
+
+    @Test
+    fun aTextTypedBackInAnotherSizeOrWithOtherLettersIsAStep() {
+        editing()
+        tap(50f, 100f)
+        editor.typeText("Label", 5)
+        editor.commitTyping()
+
+        tap(52f, 100f)
+        editor.typeText("Lapel", 5)
+        editor.commitTyping()
+        assertEquals(2, editor.undoSteps)
+
+        tap(52f, 100f)
+        editor.typeText("Lapel ".repeat(30), 5)
+        editor.typeText("Lapel", 5)
+        assertTrue(open().mark.typed.size < ViewerMarkText.DEFAULT_SIZE)
+        editor.commitTyping()
+        assertEquals(3, editor.undoSteps)
     }
 
     @Test
@@ -1508,6 +1933,60 @@ class ViewerTypedEditorTest {
             steps++
         }
         assertEquals(3, steps)
+    }
+
+    private fun ViewerEditor.push(corner: Boolean, reach: Float): ViewerMark {
+        val text = requireNotNull(typing).mark.typed
+        val frame = ViewerTypedPlacement.shown(text, fonts.font(400), 595f, 842f)
+        val start = if (corner) ViewerTextPoint(frame[2], frame[3]) else ViewerTextPoint((frame[0] + frame[2]) / 2, (frame[1] + frame[3]) / 2)
+        assertTrue(grabText(0, start, 0.5f, 0.5f, 0f))
+        assertEquals(corner, grabsCorner)
+        dragText(ViewerTextPoint(start.x + reach, start.y + reach))
+        endTextDrag()
+        return requireNotNull(typing).mark
+    }
+
+    private fun opened(at: ViewerTextPoint, words: String? = null): ViewerEditor = editor(null).also { on ->
+        editing(on)
+        on.tapText(0, at, 595f, 842f, 2f)
+        words?.let { on.typeText(it, it.length) }
+    }
+
+    private fun assertOnlyTheFirstPushCounts(case: String, opened: () -> ViewerEditor) {
+        for ((corner, reach) in listOf(true to 2000f, true to -2000f, false to 2000f, false to -2000f)) {
+            val on = opened()
+            val pushed = on.push(corner, reach)
+            val steps = on.undoSteps
+            repeat(2) { assertSame("$case, corner $corner, reach $reach", pushed, on.push(corner, reach)) }
+            assertEquals(steps, on.undoSteps)
+        }
+    }
+
+    @Test
+    fun onlyTheFirstPushAgainstAPageEdgeOrASizeLimitIsAStepWhereverTheTextStood() {
+        for (words in listOf("Total sum", "i")) for (place in 0..12) {
+            assertOnlyTheFirstPushCounts("$words at $place") { opened(ViewerTextPoint(50f + place * 1.07f, 50f + place * 1.83f), words) }
+        }
+    }
+
+    @Test
+    fun onlyTheFirstPushAgainstAPageEdgeIsAStepForASavedTextOfATurnedLabelToo() {
+        val font = fonts.font(400)
+        for ((along, down) in listOf(0f to 1f, -1f to 0f, 0f to -1f)) for (place in 0..5) {
+            val text = ViewerMarkText("Total sum", 400, 12f, floatArrayOf(along, down, down, -along, 200f + place * 17.07f, 300f + place * 31.83f))
+            val path = ViewerTypedPlacement.mark(0, 0, text, font).path
+            document.marks[0] = ViewerPageMarks(listOf(ViewerSavedMark("t", 7, ViewerMarkKind.TYPED, 0, 0f, path, null, text)), intArrayOf(7))
+            val (left, top, right, bottom) = ViewerTypedPlacement.frame(text, font)
+            assertOnlyTheFirstPushCounts("turned $along, $down at $place") { opened(ViewerTextPoint((left + right) / 2, (top + bottom) / 2)) }
+        }
+    }
+
+    @Test
+    fun aDragOfOneScreenPixelAtTheLargestZoomStillMovesAndResizesEveryBoxTheEmptyOneToo() {
+        for (words in listOf("", "i", "Total sum", "long ".repeat(12))) for (corner in listOf(true, false)) {
+            val on = opened(ViewerTextPoint(50f, 50f), words)
+            assertNotSame("$words, corner $corner", requireNotNull(on.typing).mark, on.push(corner, 1 / ViewerViewport.MAX_ZOOM))
+        }
     }
 
     @Test

@@ -280,9 +280,10 @@ class ViewerEditJournalTest {
         val next = resumed()
 
         assertEquals(
-            listOf(ViewerMarkKind.BOX_CHECK, ViewerMarkKind.BOX_DASH, ViewerMarkKind.BOX_DOT, ViewerMarkKind.BOX_X),
+            listOf(ViewerMarkKind.BOX_X, ViewerMarkKind.BOX_CHECK, ViewerMarkKind.BOX_DASH, ViewerMarkKind.BOX_DOT, ViewerMarkKind.BOX_SQUARE),
             next.addedMarks(0).map { it.kind }
         )
+        assertEquals(0xDD0000, next.addedMarks(0).first().color)
         assertEquals(shown(editor), shown(next))
         next.undo()
         editor.undo()

@@ -10,6 +10,7 @@ internal expect fun composedText(text: String): String
 
 class ViewerMarkText(val text: String, val weight: Int, val size: Float, val matrix: FloatArray) {
     private var laidOut: LaidOut? = null
+    private var inked: Inked? = null
 
     init {
         require(weight in WEIGHTS) { "Invalid text weight $weight" }
@@ -24,6 +25,12 @@ class ViewerMarkText(val text: String, val weight: Int, val size: Float, val mat
         return known.lines
     }
 
+    internal fun letters(font: ViewerTextFont): ViewerMarkPath {
+        val known = inked?.takeIf { it.font === font } ?: Inked(font, ViewerTypedPlacement.letters(this, font))
+        inked = known
+        return known.path
+    }
+
     fun point(x: Float, y: Float): ViewerTextPoint =
         ViewerTextPoint(matrix[0] * x + matrix[2] * y + matrix[4], matrix[1] * x + matrix[3] * y + matrix[5])
 
@@ -35,10 +42,24 @@ class ViewerMarkText(val text: String, val weight: Int, val size: Float, val mat
         return ViewerTextPoint((matrix[3] * x - matrix[2] * y) / det, (matrix[0] * y - matrix[1] * x) / det)
     }
 
+    internal fun carried(path: ViewerMarkPath, to: ViewerMarkText): ViewerMarkPath {
+        val scale = to.size / size
+        val points = FloatArray(path.points.size)
+        for (index in points.indices step 2) {
+            val (x, y) = local(ViewerTextPoint(path.points[index], path.points[index + 1])) ?: return path
+            val (left, top) = to.point(x * scale, y * scale)
+            points[index] = left
+            points[index + 1] = top
+        }
+        return ViewerMarkPath(path.verbs, points)
+    }
+
     internal fun copy(text: String = this.text, weight: Int = this.weight, size: Float = this.size, matrix: FloatArray = this.matrix) =
         ViewerMarkText(text, weight, size, matrix).also { if (it.text == this.text) it.laidOut = laidOut }
 
     private class LaidOut(val font: ViewerTextFont, val lines: List<ViewerTypedLine>)
+
+    private class Inked(val font: ViewerTextFont, val path: ViewerMarkPath)
 
     companion object {
         val WEIGHTS = intArrayOf(100, 200, 300, 400, 500, 600, 700, 800, 900)
@@ -288,6 +309,34 @@ internal object ViewerTypedPlacement {
         return ViewerMarkPath(verbs.toByteArray(), points.toFloatArray())
     }
 
+    fun letters(text: ViewerMarkText, font: ViewerTextFont): ViewerMarkPath {
+        val verbs = ArrayList<Byte>()
+        val points = ArrayList<Float>()
+        val lineHeight = ViewerMarkText.LINE_HEIGHT * text.size
+        for ((row, line) in text.lines(font).withIndex()) {
+            val baseline = -(ViewerMarkText.ASCENT * text.size + row * lineHeight)
+            var index = 0
+            while (index < line.text.length) {
+                val pair = line.text[index].isHighSurrogate() && index + 1 < line.text.length && line.text[index + 1].isLowSurrogate()
+                val codePoint = if (pair) 0x10000 + ((line.text[index].code - 0xD800) shl 10) + (line.text[index + 1].code - 0xDC00) else line.text[index].code
+                val ink = font.inkBox(codePoint)
+                if (ink != null) {
+                    val left = line.offsets[index] * text.size
+                    val corners = floatArrayOf(ink[0], ink[1], ink[2], ink[1], ink[2], ink[3], ink[0], ink[3])
+                    for (corner in 0 until 4) {
+                        val p = text.point(left + corners[corner * 2] * text.size, baseline + corners[corner * 2 + 1] * text.size)
+                        verbs += if (corner == 0) ViewerMarkPath.MOVE else ViewerMarkPath.LINE
+                        points += p.x
+                        points += p.y
+                    }
+                    verbs += ViewerMarkPath.CLOSE
+                }
+                index += if (pair) 2 else 1
+            }
+        }
+        return ViewerMarkPath(verbs.toByteArray(), points.toFloatArray())
+    }
+
     fun frame(text: ViewerMarkText, font: ViewerTextFont): FloatArray = outline(text, ViewerTypedLayout.widths(font, text), 0f)
 
     fun shown(text: ViewerMarkText, font: ViewerTextFont, pageWidth: Float, pageHeight: Float): FloatArray {
@@ -354,7 +403,6 @@ internal object ViewerTypedPlacement {
 
     fun resized(mark: ViewerMark, font: ViewerTextFont, corner: ViewerTextPoint, pageWidth: Float, pageHeight: Float): ViewerMark {
         val text = mark.text ?: return mark
-        val box = frame(text, font)
         val view = shown(text, font, pageWidth, pageHeight)
         val left = view[0]
         val top = view[1]
@@ -362,8 +410,7 @@ internal object ViewerTypedPlacement {
         val height = view[3] - top
         if (height <= 0f) return mark
         val wanted = ((corner.x - left) * width + (corner.y - top) * height) / (width * width + height * height)
-        val right = box[2] - left
-        val bottom = box[3] - top
+        val (_, _, right, bottom) = frame(shifted(text, -left, -top), font)
         val largest = min(
             min(if (right > 0f) (pageWidth - left) / right else Float.MAX_VALUE, if (bottom > 0f) (pageHeight - top) / bottom else Float.MAX_VALUE),
             ViewerMarkText.MAX_SIZE / text.size
@@ -375,6 +422,11 @@ internal object ViewerTypedPlacement {
     fun edited(mark: ViewerMark, font: ViewerTextFont, text: String, pageWidth: Float, pageHeight: Float): ViewerMark {
         val current = mark.text ?: return mark
         return mark(mark.page, mark.color, fitted(current.copy(text = text), font, pageWidth, pageHeight), font)
+    }
+
+    fun reweighted(mark: ViewerMark, font: ViewerTextFont, weight: Int): ViewerMark {
+        val current = mark.text ?: return mark
+        return mark(mark.page, mark.color, current.copy(weight = weight), font)
     }
 
     fun reweighted(mark: ViewerMark, font: ViewerTextFont, weight: Int, pageWidth: Float, pageHeight: Float): ViewerMark {
@@ -389,7 +441,12 @@ internal object ViewerTypedPlacement {
         return text.copy(size = text.size * factor, matrix = floatArrayOf(m[0], m[1], m[2], m[3], x + (m[4] - x) * factor, y + (m[5] - y) * factor))
     }
 
-    private fun shifted(text: ViewerMarkText, dx: Float, dy: Float): ViewerMarkText {
+    fun standsWhere(first: ViewerMarkText, second: ViewerMarkText, fonts: ViewerTextFonts): Boolean {
+        val (before, after) = listOf(first, second).map { frame(it, fonts.font(it.weight)) }
+        return before.indices.all { abs(after[it] - before[it]) <= ViewerMarkPath.SAME_PLACE }
+    }
+
+    fun shifted(text: ViewerMarkText, dx: Float, dy: Float): ViewerMarkText {
         val m = text.matrix
         return text.copy(matrix = floatArrayOf(m[0], m[1], m[2], m[3], m[4] + dx, m[5] + dy))
     }

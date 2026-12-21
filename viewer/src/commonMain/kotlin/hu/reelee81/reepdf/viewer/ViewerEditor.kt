@@ -1,7 +1,10 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -11,6 +14,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -22,7 +26,9 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
     private var document: ViewerDocument? = null
     private var source: ViewerMarkSource? = null
     private val session = ViewerEditSession()
-    private val loaded = HashMap<Int, ViewerPageMarks>()
+    private val loaded = mutableStateMapOf<Int, ViewerSavedPage>()
+    private val raised = mutableStateMapOf<Int, Set<ViewerEditSession.SavedRef>>()
+    private val shown = HashMap<Int, State<ViewerMarkOrder.Shown>>()
     private val loading = HashMap<Int, Job>()
     private val applied = HashMap<Int, ViewerStreamEdit>()
     private val mutex = Mutex()
@@ -30,7 +36,7 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
     private var appliedBlankAll = false
     private var stroke: Stroke? = null
     private var eraser: Eraser? = null
-    private var pendingSaved = emptySet<ViewerEditSession.SavedRef>()
+    private var pendingSaved by mutableStateOf(emptySet<ViewerEditSession.SavedRef>())
 
     val signatures = ViewerSignatures(scope)
     private var framedDrag: FramedDrag? = null
@@ -120,6 +126,7 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
         question = resume.question
         resume.deleting?.let(signatures::restoreDeleting)
         if (restored != null) rewriteJournal()
+        raise()
     }
 
     fun onVisible(range: IntRange) {
@@ -195,13 +202,78 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
     private val typingStep: Boolean
         get() {
             val open = typing ?: return false
-            return if (open.mark.text?.text.isNullOrBlank()) !open.isNew else open.isNew || open.changed
+            return if (open.mark.text?.text.isNullOrBlank()) !open.isNew else isTyped(open)
         }
+
+    private fun isTyped(open: ViewerTypingDraft): Boolean {
+        if (open.isNew || !open.changed) return open.isNew
+        val fonts = textFonts ?: return true
+        val now = open.mark.text ?: return true
+        val page = loaded[open.mark.page]
+        val saved = page?.entries.orEmpty().filter { it.ref in open.saved }.flatMap { it.copies }
+        val openedFrom = saved + open.editing.flatMap { page?.piecesOf(it, state.places[it]) ?: listOf(it) }
+        return openedFrom.none { mark ->
+            val was = mark.text?.let { it.copy(text = ViewerTypedLayout.accepted(fonts.font(it.weight), it.text)) }
+            was != null && mark.color == open.mark.color && was.weight == now.weight && was.text == now.text &&
+                ViewerTypedPlacement.standsWhere(was, now, fonts)
+        }
+    }
 
     fun addedMarks(page: Int): List<ViewerMark> {
         val pending = pendingMarks
         val edited = typing?.editing.orEmpty()
         return state.added[page]?.filter { it !in pending && it !in edited }.orEmpty()
+    }
+
+    internal fun shownMarks(page: Int): List<ViewerMark> = shownOn(page).marks
+
+    private fun shownOn(page: Int): ViewerMarkOrder.Shown {
+        if (page !in state.added && movedFramed?.page != page && page !in raised) return ViewerMarkOrder.NOTHING
+        return shown.getOrPut(page) { derivedStateOf { drawnOn(page) } }.value
+    }
+
+    private fun drawnOn(page: Int): ViewerMarkOrder.Shown {
+        val marks = state.added[page].orEmpty()
+        val moved = movedFramed?.takeIf { it.page == page }
+        val base = if (moved != null) framedDrag?.framed ?: restyleBase else null
+        val open = typing
+        val place = base?.let { placeOf(it) }.orEmpty()
+        return ViewerMarkOrder.shown(
+            saved = loaded[page],
+            added = when {
+                moved == null || base == null -> marks
+                base.saved.isEmpty() -> marks.map { if (it === base.added) moved else it }
+                else -> listOf(moved) + marks
+            },
+            places = if (moved != null && place.isNotEmpty()) state.places + (moved to place) else state.places,
+            kept = raised[page].orEmpty(),
+            hidden = pendingMarks + open?.editing.orEmpty(),
+            isVisible = { state.isVisible(it) && it !in pendingSaved && it !in open?.saved.orEmpty() },
+            whole = if (moved != null && framedDrag != null) setOf(moved) else emptySet()
+        )
+    }
+
+    private fun placeOf(base: ViewerFramedMark): Set<ViewerEditSession.SavedRef> = state.places[base.added] ?: base.saved
+
+    private fun placeOf(draft: ViewerTypingDraft): Set<ViewerEditSession.SavedRef> =
+        draft.editing.firstNotNullOfOrNull { state.places[it] } ?: draft.saved
+
+    private fun raise() {
+        var changed = false
+        for (page in (state.places.keys.map { it.page } + listOfNotNull(movedFramed?.page)).toSet()) {
+            if (page !in loaded) load(page..page)
+            val kept = raised[page].orEmpty()
+            val now = shownOn(page).raised - kept
+            if (now.isEmpty()) continue
+            raised[page] = kept + now
+            changed = true
+        }
+        if (changed) sync()
+    }
+
+    internal suspend fun awaitMarks() {
+        for (page in state.added.keys) load(page..page)
+        loading.values.toList().joinAll()
     }
 
     fun togglePause() {
@@ -288,8 +360,7 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
         if (settings.swatchTool != ViewerEditTool.FORM_MARK) return
         val current = framed?.takeIf { it.mark.kind.formMark && !it.mark.kind.fills } ?: return
         restyleBase = current
-        movedFramed = current.mark
-        hide(current)
+        startPreview(current)
     }
 
     fun chooseWidth(index: Int) {
@@ -299,6 +370,7 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
             val base = restyleBase
             if (base != null) {
                 movedFramed = ViewerFormMarks.restyled(base.mark, symbolOf(base.mark), base.mark.color, width)
+                raise()
             } else {
                 restyleFramed { ViewerFormMarks.restyled(it, symbolOf(it), it.color, width) }
             }
@@ -334,7 +406,12 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
     }
 
     private fun reweighted(draft: ViewerTypingDraft, weight: Int, fonts: ViewerTextFonts): ViewerTypingDraft {
-        val mark = ViewerTypedPlacement.reweighted(draft.mark, fonts.font(weight), weight, draft.pageWidth, draft.pageHeight)
+        val font = fonts.font(weight)
+        val mark = if (loaded[draft.mark.page]?.isCut(draft.mark, placeOf(draft)) == true) {
+            ViewerTypedPlacement.reweighted(draft.mark, font, weight)
+        } else {
+            ViewerTypedPlacement.reweighted(draft.mark, font, weight, draft.pageWidth, draft.pageHeight)
+        }
         return draft.copy(mark = mark, cursor = draft.cursor.coerceAtMost(mark.text?.text?.length ?: 0), changed = true)
     }
 
@@ -464,37 +541,42 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
         val current = framed ?: return false
         if (!isActive || paused || current.mark.page != page) return false
         val frame = ViewerSignaturePlacement.framed(current.box, margin)
-        val resize = ViewerSignaturePlacement.onHandle(frame, point, handleReach)
-        if (!resize && !ViewerSignaturePlacement.inside(frame, point, tolerance)) return false
+        val grip = ViewerSignaturePlacement.gripAt(frame, point, handleReach, tolerance, current.mark.kind.stretches) ?: return false
         cancelGesture()
-        framedDrag = FramedDrag(current, point, resize)
-        movedFramed = current.mark
-        hide(current)
+        framedDrag = FramedDrag(current, point, grip)
+        startPreview(current)
         return true
     }
 
-    private fun hide(current: ViewerFramedMark) {
-        if (current.saved.isEmpty()) {
-            pendingMarks = setOf(current.mark)
-        } else {
-            pendingSaved = current.saved
+    internal val framedGrip: ViewerFrameGrip?
+        get() = framedDrag?.grip
+
+    private fun startPreview(base: ViewerFramedMark) {
+        movedFramed = base.mark
+        if (base.saved.isNotEmpty()) {
+            pendingSaved = base.saved
             sync()
         }
+        raise()
     }
 
     fun dragFramed(point: ViewerTextPoint, pageWidth: Float, pageHeight: Float) {
         val drag = framedDrag ?: return
         val base = drag.framed
-        movedFramed = if (drag.resize) {
-            val corner = ViewerTextPoint(base.box[2] + point.x - drag.start.x, base.box[3] + point.y - drag.start.y)
-            if (base.mark.kind.formMark) {
-                ViewerFormMarks.resized(base.mark, base.box, corner, pageWidth, pageHeight)
+        val body = base.body
+        val corner = ViewerTextPoint(body[2] + point.x - drag.start.x, body[3] + point.y - drag.start.y)
+        movedFramed = when (drag.grip) {
+            ViewerFrameGrip.MOVE ->
+                ViewerSignaturePlacement.moved(base.mark, body, point.x - drag.start.x, point.y - drag.start.y, pageWidth, pageHeight)
+            ViewerFrameGrip.CORNER -> if (base.mark.kind.formMark) {
+                ViewerFormMarks.resized(base.mark, body, corner, pageWidth, pageHeight)
             } else {
-                ViewerSignaturePlacement.resized(base.mark, base.box, corner, pageWidth, pageHeight)
+                ViewerSignaturePlacement.resized(base.mark, body, corner, pageWidth, pageHeight)
             }
-        } else {
-            ViewerSignaturePlacement.moved(base.mark, base.box, point.x - drag.start.x, point.y - drag.start.y, pageWidth, pageHeight)
+            ViewerFrameGrip.WIDTH, ViewerFrameGrip.HEIGHT ->
+                ViewerFormMarks.stretched(base.mark, body, drag.grip, corner, pageWidth, pageHeight)
         }
+        raise()
     }
 
     fun endFramedDrag() {
@@ -505,7 +587,6 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
 
     private fun finishPreview(base: ViewerFramedMark, moved: ViewerMark?) {
         movedFramed = null
-        pendingMarks = emptySet()
         val hidSaved = pendingSaved.isNotEmpty()
         pendingSaved = emptySet()
         if (moved != null) replaceFramed(base, moved)
@@ -519,13 +600,9 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
 
     private fun replaceFramed(base: ViewerFramedMark, changed: ViewerMark): Boolean {
         val old = base.mark
-        val before = old.path.points
-        val after = changed.path.points
-        val same = changed.kind == old.kind && changed.color == old.color && abs(changed.width - old.width) <= UNSAVABLE_SHIFT &&
-            changed.path.verbs.contentEquals(old.path.verbs) && after.size == before.size &&
-            after.indices.all { abs(after[it] - before[it]) <= UNSAVABLE_SHIFT }
-        if (same) return false
-        val unsaved = if (base.saved.isEmpty()) setOf(old) else emptySet()
+        val same = changed.kind == old.kind && changed.color == old.color && abs(changed.width - old.width) <= ViewerMarkPath.UNSAVABLE_SHIFT
+        if (same && changed.path.standsWhere(old.path, ViewerMarkPath.SAME_PLACE)) return false
+        val unsaved = if (base.saved.isEmpty()) setOf(base.added) else emptySet()
         perform(ViewerEditSession.Action.Replace(unsaved, base.saved, changed))
         framed = ViewerFramedMark(changed, emptySet())
         if (changed.kind.formMark) rememberForm(changed)
@@ -538,21 +615,42 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
     }
 
     private fun framedAt(page: Int, point: ViewerTextPoint, tolerance: Float, accepts: (ViewerMarkKind) -> Boolean): ViewerFramedMark? {
-        addedMarks(page).lastOrNull { accepts(it.kind) && ViewerSignaturePlacement.inside(ViewerFramedMark.boxOf(it), point, tolerance) }
-            ?.let { return ViewerFramedMark(it, emptySet()) }
-        val marks = loaded[page] ?: return null
-        val hit = marks.marks.lastOrNull { saved ->
-            accepts(saved.kind) &&
-                state.isVisible(ViewerEditSession.SavedRef(page, saved.stream, saved.id)) &&
-                ViewerMarkHit.within(saved.clip, point.x, point.y, tolerance) &&
-                ViewerSignaturePlacement.inside(ViewerFramedMark.boxOf(ViewerMark(page, saved.kind, saved.color, saved.width, saved.path)), point, tolerance)
-        } ?: return null
-        val refs = marks.marks.filter { it.id == hit.id }
-            .map { ViewerEditSession.SavedRef(page, it.stream, it.id) }
-            .filter(state::isVisible)
-            .toSet()
-        return ViewerFramedMark(ViewerMark(page, hit.kind, hit.color, hit.width, hit.path), refs)
+        fun hits(mark: ViewerMark) = accepts(mark.kind) && ViewerSignaturePlacement.inside(ViewerFramedMark.boxOf(mark), point, tolerance)
+        return when (val top = topmost(page, point, tolerance, ::hits) { accepts(it.kind) && hits(ViewerMark(page, it.kind, it.color, it.width, it.path)) }) {
+            null -> null
+            is Topmost.Added -> ViewerFramedMark(top.piece, emptySet(), top.mark)
+            is Topmost.Saved -> ViewerFramedMark(top.piece.let { ViewerMark(page, it.kind, it.color, it.width, it.path) }, refsOf(page, top.piece.id))
+        }
     }
+
+    private fun topmost(
+        page: Int,
+        point: ViewerTextPoint,
+        tolerance: Float,
+        hitsAdded: (ViewerMark) -> Boolean,
+        hitsSaved: (ViewerSavedMark) -> Boolean
+    ): Topmost? {
+        var found: Topmost? = null
+        ViewerMarkOrder.fromTheBottom(
+            loaded[page], addedMarks(page), state.places,
+            onSaved = { entry ->
+                if (state.isVisible(entry.ref)) {
+                    entry.pieces.lastOrNull { hitsSaved(it) && ViewerMarkOrder.reaches(it.kind, lettersOf(it.text) ?: it.path, it.width, it.clip, point, tolerance) }
+                        ?.let { found = Topmost.Saved(it) }
+                }
+            },
+            onAdded = { mark, pieces ->
+                pieces.lastOrNull { hitsAdded(it) && ViewerMarkOrder.reaches(it.kind, lettersOf(it.text) ?: it.path, it.width, it.raised?.clip, point, tolerance) }
+                    ?.let { found = Topmost.Added(mark, it.uncut()) }
+            }
+        )
+        return found
+    }
+
+    private fun lettersOf(text: ViewerMarkText?): ViewerMarkPath? = ViewerMarkOrder.lettersOf(text, textFonts)
+
+    private fun refsOf(page: Int, id: String): Set<ViewerEditSession.SavedRef> =
+        loaded[page]?.marks.orEmpty().filter { it.id == id }.map { ViewerEditSession.SavedRef(page, it.stream, it.id) }.filter(state::isVisible).toSet()
 
     fun tapText(page: Int, point: ViewerTextPoint, pageWidth: Float, pageHeight: Float, tolerance: Float) {
         if (!isActive || paused || settings.tool != ViewerEditTool.TEXT) return
@@ -791,9 +889,10 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
         textDrag = null
         draggedText = null
         if (moved == null || moved === drag.draft.mark || typing !== drag.draft) return
-        val before = drag.draft.mark.text
-        val after = moved.text
-        if (before != null && after != null && before.size == after.size && before.matrix.contentEquals(after.matrix)) return
+        val fonts = textFonts ?: return
+        val before = drag.draft.mark.text ?: return
+        val after = moved.text ?: return
+        if (ViewerTypedPlacement.standsWhere(before, after, fonts)) return
         showStepped(drag.draft, drag.draft.copy(mark = moved))
     }
 
@@ -805,7 +904,7 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
         val step = when {
             text.isBlank() -> if (open.isNew) null else ViewerEditSession.Action.Erase(open.editing, open.saved)
             open.isNew -> ViewerEditSession.Action.Add(open.mark)
-            open.changed -> ViewerEditSession.Action.Replace(open.editing, open.saved, open.mark)
+            isTyped(open) -> ViewerEditSession.Action.Replace(open.editing, open.saved, open.mark)
             else -> null
         }
         showTyping(null, step)
@@ -831,6 +930,7 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
             compactJournal()
         }
         if (hidden != draft?.saved.orEmpty()) sync()
+        if (step != null) raise()
     }
 
     private fun showStepped(before: ViewerTypingDraft, after: ViewerTypingDraft) {
@@ -839,7 +939,7 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
             return
         }
         var base = before
-        if (before.isNew || before.changed) {
+        if (isTyped(before)) {
             val typed = if (before.isNew) {
                 ViewerEditSession.Action.Add(before.mark)
             } else {
@@ -860,29 +960,19 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
         pageWidth: Float,
         pageHeight: Float
     ): ViewerTypingDraft? {
-        fun frameOf(text: ViewerMarkText) = ViewerTypedPlacement.frame(text, fonts.font(text.weight))
-        addedMarks(page).lastOrNull { mark ->
-            val text = mark.text
-            mark.kind == ViewerMarkKind.TYPED && text != null && ViewerSignaturePlacement.inside(frameOf(text), point, tolerance)
-        }?.let { mark ->
-            val text = requireNotNull(mark.text)
-            return ViewerTypingDraft(mark, ViewerTypedLayout.caretAt(fonts.font(text.weight), text, point), pageWidth, pageHeight, editing = setOf(mark))
+        fun hits(text: ViewerMarkText?) =
+            text != null && ViewerSignaturePlacement.inside(ViewerTypedPlacement.frame(text, fonts.font(text.weight)), point, tolerance)
+        fun draft(mark: ViewerMark, text: ViewerMarkText, editing: Set<ViewerMark>, saved: Set<ViewerEditSession.SavedRef>) =
+            ViewerTypingDraft(mark, ViewerTypedLayout.caretAt(fonts.font(text.weight), text, point), pageWidth, pageHeight, editing, saved)
+        return when (val top = topmost(page, point, tolerance, { hits(it.text) }) { it.kind == ViewerMarkKind.TYPED && hits(it.text) }) {
+            null -> null
+            is Topmost.Added -> draft(top.piece, requireNotNull(top.piece.text), editing = setOf(top.mark), saved = emptySet())
+            is Topmost.Saved -> {
+                val text = requireNotNull(top.piece.text).let { it.copy(text = ViewerTypedLayout.accepted(fonts.font(it.weight), it.text)) }
+                val mark = ViewerMark(page, ViewerMarkKind.TYPED, top.piece.color, 0f, top.piece.path, text)
+                draft(mark, text, editing = emptySet(), saved = refsOf(page, top.piece.id))
+            }
         }
-        val marks = loaded[page] ?: return null
-        val hit = marks.marks.lastOrNull { saved ->
-            val text = saved.text
-            saved.kind == ViewerMarkKind.TYPED && text != null &&
-                state.isVisible(ViewerEditSession.SavedRef(page, saved.stream, saved.id)) &&
-                ViewerMarkHit.within(saved.clip, point.x, point.y, tolerance) &&
-                ViewerSignaturePlacement.inside(frameOf(text), point, tolerance)
-        } ?: return null
-        val text = requireNotNull(hit.text).let { it.copy(text = ViewerTypedLayout.accepted(fonts.font(it.weight), it.text)) }
-        val refs = marks.marks.filter { it.id == hit.id }
-            .map { ViewerEditSession.SavedRef(page, it.stream, it.id) }
-            .filter(state::isVisible)
-            .toSet()
-        val mark = ViewerMark(page, ViewerMarkKind.TYPED, hit.color, 0f, hit.path, text)
-        return ViewerTypingDraft(mark, ViewerTypedLayout.caretAt(fonts.font(text.weight), text, point), pageWidth, pageHeight, saved = refs)
     }
 
     fun beginStroke(page: Int, point: ViewerTextPoint, minDistance: Float, textTolerance: Float) {
@@ -1025,7 +1115,23 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
         sync()
     }
 
-    fun plan(): ViewerEditPlan = state.plan()
+    fun plan(): ViewerEditPlan {
+        val plan = state.plan()
+        val raisedPages = state.places.keys.map { it.page }.toSet()
+        val added = LinkedHashMap<Int, List<ViewerMark>>()
+        val erased = LinkedHashMap(plan.erased)
+        for (page in plan.added.keys + raisedPages) {
+            val pieces = if (page in raisedPages) {
+                val written = ViewerMarkOrder.written(loaded[page], state.added[page].orEmpty(), state.places, state::isVisible)
+                for ((_, stream, id) in written.raised) erased[stream] = erased[stream].orEmpty() + id
+                written.marks
+            } else {
+                plan.added.getValue(page).flatMap { loaded[page]?.piecesOf(it, null) ?: listOf(it) }
+            }
+            if (pieces.isNotEmpty()) added[page] = pieces
+        }
+        return ViewerEditPlan(added, erased, plan.blankPages, plan.blankAll, plan.erasedPages)
+    }
 
     fun discard() {
         cancelGesture()
@@ -1037,6 +1143,7 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
         panel = null
         question = null
         state = session.clear()
+        raised.clear()
         isActive = false
         forgetJournal()
         journal?.discard()
@@ -1053,11 +1160,13 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
         panel = null
         question = null
         state = session.clear()
+        raised.clear()
         isActive = false
     }
 
     private fun perform(action: ViewerEditSession.Action) {
         val refs = performed(action)
+        raise()
         val target = journal ?: return
         target.append(ViewerEditRecord.Performed(action, refs))
         compactJournal()
@@ -1078,6 +1187,7 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
 
     private fun moved(next: ViewerEditSession.State) {
         state = next
+        raise()
         val target = journal ?: return
         journalDead += ViewerEditJournalFormat.MOVE_WEIGHT
         target.append(ViewerEditRecord.Moved(session.position))
@@ -1221,16 +1331,18 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
     }
 
     private fun eraseAt(page: Int, point: ViewerTextPoint, tolerance: Float) {
-        val hitMarks = addedMarks(page).filter { ViewerMarkHit.hits(it.kind, it.path, it.width, point.x, point.y, tolerance) }
+        val hitMarks = addedMarks(page).filter { mark ->
+            (loaded[page]?.piecesOf(mark, state.places[mark]) ?: listOf(mark)).any {
+                ViewerMarkOrder.touches(it.kind, it.path, it.width, it.raised?.clip, point, tolerance, lettersOf(it.text))
+            }
+        }
         if (hitMarks.isNotEmpty()) pendingMarks = pendingMarks + hitMarks
         val marks = loaded[page] ?: return
         val found = LinkedHashSet<ViewerEditSession.SavedRef>()
         for (saved in marks.marks) {
             val ref = ViewerEditSession.SavedRef(page, saved.stream, saved.id)
             if (ref in pendingSaved || ref in found || !state.isVisible(ref)) continue
-            if (ViewerMarkHit.within(saved.clip, point.x, point.y, tolerance) &&
-                ViewerMarkHit.hits(saved.kind, saved.path, saved.width, point.x, point.y, tolerance)
-            ) {
+            if (ViewerMarkOrder.touches(saved.kind, saved.path, saved.width, saved.clip, point, tolerance, lettersOf(saved.text))) {
                 marks.marks.filter { it.id == saved.id }.forEach { found += ViewerEditSession.SavedRef(page, it.stream, it.id) }
             }
         }
@@ -1243,7 +1355,7 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
         val base = state.streamEdit(page, stream)
         if (base.blank) return base
         val hidden = typing?.saved.orEmpty()
-        val extra = (pendingSaved + hidden).filter { it.stream == stream }.map { it.id }
+        val extra = (pendingSaved + hidden + shownOn(page).raised).filter { it.stream == stream }.map { it.id }
         return if (extra.isEmpty()) base else ViewerStreamEdit(false, base.erased + extra)
     }
 
@@ -1299,7 +1411,7 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
                             ViewerPageMarks.NONE
                         }
                         if (source !== src) return@withLock
-                        loaded[page] = marks
+                        loaded[page] = ViewerSavedPage(page, marks) { textFonts }
                         if (blank) {
                             marks.streams.forEach { applied[it] = ViewerStreamEdit.BLANK }
                             if (marks.streams.isNotEmpty()) onPagesChanged(setOf(page))
@@ -1308,6 +1420,7 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
                 } finally {
                     if (source === src) loading.remove(page)
                 }
+                raise()
                 sync()
             }
             loading[page] = job
@@ -1319,6 +1432,8 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
         loading.values.forEach { it.cancel() }
         loading.clear()
         loaded.clear()
+        raised.clear()
+        shown.clear()
         applied.clear()
         appliedBlankAll = false
         stroke?.job?.cancel()
@@ -1385,7 +1500,13 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
 
     private class Eraser(var page: Int, var last: ViewerTextPoint, val tolerance: Float)
 
-    private class FramedDrag(val framed: ViewerFramedMark, val start: ViewerTextPoint, val resize: Boolean)
+    private sealed interface Topmost {
+        class Added(val mark: ViewerMark, val piece: ViewerMark) : Topmost
+
+        class Saved(val piece: ViewerSavedMark) : Topmost
+    }
+
+    private class FramedDrag(val framed: ViewerFramedMark, val start: ViewerTextPoint, val grip: ViewerFrameGrip)
 
     private class TextDrag(val draft: ViewerTypingDraft, val start: ViewerTextPoint, val resize: Boolean)
 
@@ -1396,7 +1517,6 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
     private companion object {
         const val COMPACT_BYTES = 64L * 1024
         const val NOT_IN_PALETTE = -1
-        const val UNSAVABLE_SHIFT = 0.0005f
     }
 }
 

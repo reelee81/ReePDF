@@ -3,6 +3,7 @@ package hu.reelee81.reepdf.viewer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -100,6 +101,58 @@ class ViewerStrokeTest {
         assertFalse(ViewerMarkHit.hits(ViewerMarkKind.UNDERLINE, underline, 0f, 30f, 55f, 2f))
         assertTrue(ViewerMarkHit.hits(ViewerMarkKind.STRIKETHROUGH, strikethrough, 0f, 30f, 47.5f, 0f))
         assertFalse(ViewerMarkHit.hits(ViewerMarkKind.STRIKETHROUGH, strikethrough, 0f, 30f, 51f, 0f))
+    }
+
+    private fun assertSeen(expected: List<Float>?, kind: ViewerMarkKind, path: ViewerMarkPath, width: Float, vararg clip: Float) {
+        val seen = ViewerMarkHit.seen(kind, path, width, clip)
+        if (expected == null) assertNull(seen?.toList()?.toString(), seen) else assertArrayEquals(expected.toFloatArray(), seen, 0.05f)
+    }
+
+    private fun lines(vararg points: Float) =
+        ViewerMarkPath(ByteArray(points.size / 2) { if (it == 0) ViewerMarkPath.MOVE else ViewerMarkPath.LINE }, points)
+
+    @Test
+    fun theSeenPartOfALineIsItsInkInsideTheCutWithItsRoundEnds() {
+        val line = lines(0f, 50f, 100f, 50f)
+
+        assertSeen(listOf(-2f, 48f, 102f, 52f), ViewerMarkKind.PEN, line, 4f, -10f, 0f, 200f, 100f)
+        assertSeen(listOf(20f, 48f, 60f, 52f), ViewerMarkKind.PEN, line, 4f, 20f, 0f, 60f, 100f)
+        assertSeen(listOf(95f, 48f, 101.732f, 49f), ViewerMarkKind.PEN, line, 4f, 95f, 0f, 200f, 49f)
+        assertSeen(listOf(101f, 48.268f, 102f, 51.732f), ViewerMarkKind.PEN, line, 4f, 101f, 0f, 200f, 100f)
+        assertSeen(null, ViewerMarkKind.PEN, line, 4f, 102.5f, 0f, 200f, 100f)
+        assertSeen(null, ViewerMarkKind.PEN, line, 4f, 20f, 52.5f, 60f, 100f)
+        assertSeen(listOf(11f, 8.268f, 12f, 11.732f), ViewerMarkKind.PEN, lines(10f, 10f, 10f, 10f), 4f, 11f, 0f, 20f, 20f)
+    }
+
+    @Test
+    fun aSlantedLineThatPassesTheCornerOfTheCutIsSeenOnlyWhereItsInkReachesIn() {
+        val slanted = lines(0f, 30f, 30f, 0f)
+
+        assertSeen(null, ViewerMarkKind.PEN, slanted, 10f, 20f, 20f, 100f, 100f)
+        assertSeen(listOf(17f, 17f, 20.071f, 20.071f), ViewerMarkKind.PEN, slanted, 10f, 17f, 17f, 100f, 100f)
+        assertSeen(listOf(17f, 17f, 20.071f, 20.071f), ViewerMarkKind.PEN, lines(30f, 0f, 0f, 30f, -20f, 30f), 10f, 17f, 17f, 100f, 100f)
+        val dotAndLine = ViewerMarkPath(
+            byteArrayOf(ViewerMarkPath.MOVE, ViewerMarkPath.LINE, ViewerMarkPath.MOVE, ViewerMarkPath.LINE), floatArrayOf(16.5f, 16.5f, 16.5f, 16.5f, 50f, 50f, 60f, 50f)
+        )
+        assertSeen(listOf(46f, 46f, 64f, 54f), ViewerMarkKind.PEN, dotAndLine, 8f, 20f, 20f, 100f, 100f)
+    }
+
+    @Test
+    fun theSeenPartOfAFilledShapeIsItsOwnAreaNotItsBox() {
+        val dot = ViewerFormMarks.place(ViewerFormSymbol.DOT, 0, 1f, 40f, 0, ViewerTextPoint(50f, 50f), 100f, 100f).path
+        val words = ViewerMarkPath.quads(ViewerTextRectangles.corners(floatArrayOf(10f, 10f, 50f, 20f, 10f, 30f, 30f, 40f)))
+        val bent = ViewerMarkPath(
+            byteArrayOf(ViewerMarkPath.MOVE) + ByteArray(7) { ViewerMarkPath.LINE } + ViewerMarkPath.CLOSE,
+            floatArrayOf(0f, 0f, 100f, 0f, 100f, 50f, 90f, 50f, 90f, 10f, 10f, 10f, 10f, 50f, 0f, 50f)
+        )
+
+        assertSeen(null, ViewerMarkKind.BOX_DOT, dot, 0f, 0f, 0f, 42f, 42f)
+        assertSeen(listOf(42f, 42f, 44f, 44f), ViewerMarkKind.BOX_DOT, dot, 0f, 0f, 0f, 44f, 44f)
+        assertSeen(listOf(45f, 45f, 55f, 55f), ViewerMarkKind.BOX_DOT, dot, 0f, 45f, 45f, 55f, 55f)
+        assertSeen(listOf(40f, 15f, 50f, 20f), ViewerMarkKind.TEXT_HIGHLIGHT, words, 0f, 40f, 15f, 90f, 90f)
+        assertSeen(null, ViewerMarkKind.TEXT_HIGHLIGHT, words, 0f, 35f, 25f, 90f, 90f)
+        assertSeen(listOf(5f, 20f, 10f, 40f), ViewerMarkKind.UNDERLINE, bent, 0f, 5f, 20f, 60f, 40f)
+        assertSeen(null, ViewerMarkKind.UNDERLINE, bent, 0f, 20f, 20f, 80f, 60f)
     }
 
     @Test

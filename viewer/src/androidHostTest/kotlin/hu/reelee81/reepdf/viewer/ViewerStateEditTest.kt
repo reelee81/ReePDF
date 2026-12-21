@@ -421,12 +421,39 @@ class ViewerStateEditTest {
         assertEquals(-10f, beyond!!.x, 0.01f)
     }
 
+    @Test
+    fun savingWaitsForTheMarksOfAPageWhoseRestoredEditTookASavedPlace() {
+        val edge = floatArrayOf(10f, 10f, 40f, 10f)
+        val line = ViewerMarkPath(byteArrayOf(ViewerMarkPath.MOVE, ViewerMarkPath.LINE), edge)
+        val gate = CompletableDeferred<ViewerPageMarks>()
+        document.marks = gate
+        val changed = ViewerMark(0, ViewerMarkKind.PEN, 1, 2f, line)
+        val step = ViewerEditSession.Action.Replace(emptySet(), setOf(ViewerEditSession.SavedRef(0, 7, "low")), changed)
+        val resume = ViewerResume(null, editing = true, paused = false, panel = null, rowOpen = false, question = null, deleting = null, saving = false)
+        state.open(ViewerWait.Reason.OPENING, 0, resume, { ViewerEditJournalRead.Found(ViewerEditRestore(listOf(step), 1, null, true)) }) { document }
+        state.onSize(VIEW_WIDTH, VIEW_HEIGHT, SPACING)
+        var plan: ViewerEditPlan? = null
+        state.editSaver = { chosen ->
+            plan = chosen
+            ViewerEditSaveResult.Saved { MarkDocument() }
+        }
+
+        state.saveEdits()
+        assertNull(plan)
+        assertEquals(ViewerWait.Reason.SAVING_EDITS, state.waitReason)
+        gate.complete(ViewerPageMarks(listOf("low", "high").map { ViewerSavedMark(it, 7, ViewerMarkKind.PEN, 0, 2f, line) }, intArrayOf(7)))
+
+        assertEquals(listOf(null, "high"), plan?.added?.get(0)?.map { it.raised?.id })
+        assertEquals(mapOf(7 to setOf("low", "high")), plan?.erased)
+    }
+
     private class MarkDocument : ViewerDocument, ViewerMarkSource {
         var closed = false
+        var marks = CompletableDeferred(ViewerPageMarks.NONE)
 
         override val pageCount = 3
 
-        override suspend fun pageMarks(page: Int, blank: Boolean) = ViewerPageMarks.NONE
+        override suspend fun pageMarks(page: Int, blank: Boolean) = if (page == 0) marks.await() else ViewerPageMarks.NONE
 
         override suspend fun editStreams(edits: Map<Int, ViewerStreamEdit>) = Unit
 

@@ -32,7 +32,20 @@ import kotlin.math.max
 import kotlin.math.min
 
 object PdfEditProjection {
-    class Cell(val sourceIndex: Int, val matrix: DoubleArray, val box: NupBox? = null, val slot: NupBox? = null)
+    class Cell(
+        val sourceIndex: Int,
+        val matrix: DoubleArray,
+        val box: NupBox? = null,
+        val slot: NupBox? = null,
+        val page: NupBox? = null,
+        val crop: NupBox? = null
+    ) {
+        internal fun kept(area: NupArea): NupArea {
+            val crop = crop ?: return area
+            val page = page ?: return area
+            return NupCellArea.kept(area, matrix, crop, page)
+        }
+    }
 
     class NotProjectableException(message: String) : Exception(message)
 
@@ -49,6 +62,7 @@ object PdfEditProjection {
     private val LENGTH = PdfName("Length")
     private val CELLS = PdfName("Cells")
     private val AREAS = PdfName("Areas")
+    private val CROPS = PdfName("Crops")
     internal val EDITED = PdfName("Edited")
     private val RESOURCE_KEYS = listOf(
         PdfName.ExtGState,
@@ -63,6 +77,7 @@ object PdfEditProjection {
     private const val NAME_PREFIX = "NUE"
     private const val MAX_DEPTH = 8
     private const val SCAN_BATCH_FACTOR = 10
+    private const val ROUNDING = 0.002
 
     fun newGeneration(): String = UUID.randomUUID().toString()
 
@@ -82,15 +97,20 @@ object PdfEditProjection {
             put(GENERATION, PdfString(generation))
         }
         if (cells.isNotEmpty() && cells.all { it.box != null && it.slot != null }) {
-            val areas = PdfArray()
-            for (cell in cells) {
-                for ((x, y, width, height) in listOfNotNull(cell.box, cell.slot)) {
-                    for (value in floatArrayOf(x, y, width, height)) areas.add(precise(value.toDouble()))
-                }
-            }
-            record.put(AREAS, areas)
+            record.put(AREAS, boxes(cells) { listOfNotNull(it.box, it.slot) })
+            if (cells.all { it.page != null && it.crop != null }) record.put(CROPS, boxes(cells) { listOfNotNull(it.page, it.crop) })
         }
         writablePrivateData(page.pdfObject).put(BASE, record)
+    }
+
+    private fun boxes(cells: List<Cell>, of: (Cell) -> List<NupBox>): PdfArray {
+        val array = PdfArray()
+        for (cell in cells) {
+            for ((x, y, width, height) in of(cell)) {
+                for (value in floatArrayOf(x, y, width, height)) array.add(precise(value.toDouble()))
+            }
+        }
+        return array
     }
 
     private fun precise(value: Double): PdfNumber {
@@ -102,18 +122,27 @@ object PdfEditProjection {
     internal fun cells(base: PdfDictionary): List<Cell> {
         val values = base.getAsArray(CELLS) ?: return emptyList()
         val count = values.size() / 7
-        val areas = base.getAsArray(AREAS)
-            ?.takeIf { it.size() == count * 8 }
-            ?.let { array -> DoubleArray(array.size()) { array.getAsNumber(it)?.doubleValue() ?: Double.NaN } }
-            ?.takeIf { numbers -> numbers.all { it.isFinite() } }
+        val areas = numbers(base, AREAS, count * 8)
+        val crops = numbers(base, CROPS, count * 8)
         return List(count) { index ->
             val offset = index * 7
             val matrix = DoubleArray(6) { values.getAsNumber(offset + 1 + it).doubleValue() }
-            val box = areas?.let { box(it, index * 8) }
-            val slot = areas?.let { box(it, index * 8 + 4) }
-            Cell(values.getAsNumber(offset).intValue(), matrix, box, slot)
+            Cell(
+                values.getAsNumber(offset).intValue(),
+                matrix,
+                areas?.let { box(it, index * 8) },
+                areas?.let { box(it, index * 8 + 4) },
+                crops?.let { box(it, index * 8) },
+                crops?.let { box(it, index * 8 + 4) }
+            )
         }
     }
+
+    private fun numbers(base: PdfDictionary, key: PdfName, size: Int): DoubleArray? =
+        base.getAsArray(key)
+            ?.takeIf { it.size() == size }
+            ?.let { array -> DoubleArray(array.size()) { array.getAsNumber(it)?.doubleValue() ?: Double.NaN } }
+            ?.takeIf { numbers -> numbers.all { it.isFinite() } }
 
     private fun box(values: DoubleArray, offset: Int) =
         NupBox(values[offset].toFloat(), values[offset + 1].toFloat(), values[offset + 2].toFloat(), values[offset + 3].toFloat())
@@ -174,9 +203,18 @@ object PdfEditProjection {
         )
     }
 
-    private class Piece(val stream: Int, val start: Int, val end: Int)
+    private class Piece(
+        val stream: Int,
+        val start: Int,
+        val end: Int,
+        val id: String? = null,
+        val clip: DoubleArray? = null,
+        val isHere: Boolean = true
+    )
 
     private class Edit(val nupIndex: Int, val matrix: DoubleArray, val area: NupArea?, val pieces: List<Piece>?)
+
+    private class Addition(val place: Int, val pieces: List<Piece>?, val replaced: PdfMarkContent.Stored? = null)
 
     private class StreamMarks(val index: Int, val size: Int, val marks: List<PdfMarkContent.Stored>, val other: Boolean)
 
@@ -193,6 +231,7 @@ object PdfEditProjection {
         val bySource = HashMap<Int, MutableList<Edit>>()
         val removals = HashSet<Int>()
         val replacements = HashMap<Int, ByteArray>()
+        val appendedIds = HashMap<Int, Set<String>>()
         val nupPages = PdfIo.document(PdfReader(editedNup).setMemorySavingMode(true)).use { it.numberOfPages }
         val batch = batchSize.coerceAtLeast(1)
         val scanBatch = batch * SCAN_BATCH_FACTOR
@@ -233,19 +272,30 @@ object PdfEditProjection {
                         val marks = PdfMarkContent.read(bytes)
                         StreamMarks(index, bytes.size, marks, PdfMarkContent.hasOtherContent(bytes, marks))
                     }
+                    val ids = content.flatMapTo(HashSet()) { stream -> stream.marks.map { it.mark.id } }
                     for (cell in cells) {
+                        if (cell.sourceIndex in removals || cell.sourceIndex in replacements) appendedIds[cell.sourceIndex] = ids
                         val box = cell.box ?: continue
                         val slot = cell.slot ?: continue
                         val area = NupCellArea.of(box, cell.matrix, slot) ?: continue
+                        val kept = cell.kept(area)
+                        val claimed = kept.within(slot) ?: area
                         val pieces = ArrayList<Piece>()
                         for (stream in content) {
                             if (stream.other) {
-                                pieces += Piece(stream.index, 0, stream.size)
+                                val shown = area.takeIf { it != kept }?.let { doubleArrayOf(it.left, it.bottom, it.right, it.top) }
+                                pieces += Piece(stream.index, 0, stream.size, clip = shown)
                             } else {
-                                for (stored in stream.marks) if (touches(stored.mark, area)) pieces += Piece(stream.index, stored.start, stored.end)
+                                for (stored in stream.marks) {
+                                    val isHere = belongs(stored, area, claimed)
+                                    if (isHere || stored.clip != null) {
+                                        val own = stored.clip?.takeUnless { isHere && shows(it, area) }
+                                        pieces += Piece(stream.index, stored.start, stored.end, stored.mark.id, own, isHere)
+                                    }
+                                }
                             }
                         }
-                        if (pieces.isNotEmpty()) bySource.getOrPut(cell.sourceIndex) { ArrayList() } += Edit(number, cell.matrix, area, pieces)
+                        if (pieces.any { it.isHere }) bySource.getOrPut(cell.sourceIndex) { ArrayList() } += Edit(number, cell.matrix, kept, pieces)
                     }
                 }
             }
@@ -270,7 +320,9 @@ object PdfEditProjection {
             val firstNumber = destination.numberOfPages - (last - first)
             for (page in first..last) {
                 val target = destination.getPage(firstNumber + page - first)
-                if (page in removals) removeLayer(target) else replacements[page]?.let { replaceLayer(target, it) }
+                val edited = if (page in removals) ByteArray(0) else replacements[page] ?: continue
+                val content = withRaised(target, edited, appendedIds[page].orEmpty())
+                if (content.isEmpty()) removeLayer(target) else replaceLayer(target, content)
             }
             val affected = (first..last).filter { bySource.containsKey(it) }
             if (affected.isNotEmpty()) {
@@ -288,7 +340,21 @@ object PdfEditProjection {
         return Projection(changed.size, written)
     }
 
-    private fun touches(mark: PdfMark, area: NupArea): Boolean {
+    private fun withRaised(page: PdfPage, edited: ByteArray, appended: Set<String>): ByteArray {
+        val layer = sourceLayer(page)?.bytes ?: return edited
+        val marks = PdfMarkContent.read(layer)
+        if (marks.none { it.mark.id in appended } || PdfMarkContent.hasOtherContent(layer, marks)) return edited
+        val kept = PdfMarkContent.read(edited).mapTo(HashSet(appended)) { it.mark.id }
+        return PdfMarkContent.without(layer, marks.map { it.mark.id }.filterTo(HashSet()) { it !in kept })
+    }
+
+    private fun shows(clip: DoubleArray, area: NupArea): Boolean =
+        abs(clip[0] - area.left) <= ROUNDING && abs(clip[1] - area.bottom) <= ROUNDING &&
+            abs(clip[2] - area.right) <= ROUNDING && abs(clip[3] - area.top) <= ROUNDING
+
+    private fun belongs(stored: PdfMarkContent.Stored, area: NupArea, claimed: NupArea): Boolean {
+        stored.clip?.let { return area.intersects(it[0] + ROUNDING, it[1] + ROUNDING, it[2] - ROUNDING, it[3] - ROUNDING) }
+        val mark = stored.mark
         val points = mark.path.points
         if (points.isEmpty()) return false
         var left = Double.POSITIVE_INFINITY
@@ -304,7 +370,7 @@ object PdfEditProjection {
             index += 2
         }
         val reach = if (mark.kind.fills) 0.0 else mark.width / 2.0
-        return area.intersects(left - reach, bottom - reach, right + reach, top + reach)
+        return claimed.intersects(left - reach, bottom - reach, right + reach, top + reach)
     }
 
     private fun appendedFrom(page: PdfPage): Int? {
@@ -433,6 +499,36 @@ object PdfEditProjection {
         restoreContent(page)
     }
 
+    private fun additions(pieces: List<Piece>, marks: List<PdfMarkContent.Stored>, looksNew: (Piece, PdfMarkContent.Stored) -> Boolean): List<Addition> {
+        val places = HashMap<String, Int>()
+        marks.forEachIndexed { index, stored -> places.getOrPut(stored.mark.id) { index } }
+        val additions = ArrayList<Addition>()
+        var fresh = ArrayList<Piece>()
+        var next = 0
+        for (piece in pieces) {
+            val place = piece.id?.let(places::get)
+            if (place == null) {
+                if (piece.isHere) fresh += piece
+                continue
+            }
+            if (place < next) continue
+            if (fresh.isNotEmpty()) additions += Addition(place, fresh)
+            fresh = ArrayList()
+            next = place
+            if (piece.isHere && looksNew(piece, marks[place])) additions += Addition(next++, listOf(piece), marks[place])
+        }
+        if (fresh.isNotEmpty()) additions += Addition(marks.size, fresh)
+        return additions
+    }
+
+    private fun looksLike(first: PdfMark, second: PdfMark): Boolean {
+        if (first.kind != second.kind || first.color != second.color || abs(first.width - second.width) > ROUNDING) return false
+        val (text, other) = first.text to second.text
+        if (text != null && other != null) return text.text == other.text && text.weight == other.weight
+        val (points, others) = first.path.points to second.path.points
+        return first.path.verbs.contentEquals(second.path.verbs) && points.indices.all { abs(points[it] - others[it]) <= ROUNDING }
+    }
+
     private fun appendEdit(target: PdfPage, nupPage: PdfPage, edit: Edit) {
         val inverse = inverse(edit.matrix) ?: return
         val base = pageBase(nupPage) ?: return
@@ -441,6 +537,14 @@ object PdfEditProjection {
         val destination = target.document
 
         val existing = sourceLayer(target)
+        val layer = existing?.bytes ?: ByteArray(0)
+        val marks = PdfMarkContent.read(layer).takeUnless { PdfMarkContent.hasOtherContent(layer, it) }.orEmpty()
+        val sheetMarks = HashMap<Int, List<PdfMarkContent.Stored>>()
+        val additions = if (edit.pieces != null) additions(edit.pieces, marks) { piece, original ->
+            val written = sheetMarks.getOrPut(piece.stream) { PdfMarkContent.read(nupPage.getContentStream(piece.stream).bytes) }.first { it.start == piece.start }
+            !looksLike(original.mark.transformed(edit.matrix), written.mark)
+        } else listOf(Addition(marks.size, null))
+        if (additions.isEmpty()) return
         val form = existing ?: PdfFormXObject(target.mediaBox).pdfObject.also {
             it.put(PdfName.Resources, PdfDictionary())
             writablePrivateData(it).put(LAYER, PdfBoolean.TRUE)
@@ -448,46 +552,69 @@ object PdfEditProjection {
         val formResources = form.getAsDictionary(PdfName.Resources)
             ?: PdfDictionary().also { form.put(PdfName.Resources, it) }
 
-        val chunk = ByteArrayOutputStream()
-        chunk.write("q\n".toByteArray(Charsets.ISO_8859_1))
-        PdfOutputStream(chunk).use { out ->
-            for (value in inverse) out.writeDouble(value, true).writeSpace()
-            out.writeString("cm\n")
-            edit.area?.let { area ->
-                for (value in doubleArrayOf(area.left, area.bottom, area.right - area.left, area.top - area.bottom)) {
-                    out.writeDouble(value, true).writeSpace()
+        fun chunkOf(pieces: List<Piece>?, replaced: PdfMarkContent.Stored?): ByteArray {
+            val chunk = ByteArrayOutputStream()
+            if (replaced != null) {
+                chunk.write((PdfMarkContent.frame(replaced.clip, inverse) ?: return ByteArray(0)).toByteArray(Charsets.ISO_8859_1))
+            } else {
+                chunk.write("q\n".toByteArray(Charsets.ISO_8859_1))
+                PdfOutputStream(chunk).use { out ->
+                    for (value in inverse) out.writeDouble(value, true).writeSpace()
+                    out.writeString("cm\n")
+                    edit.area?.let { area ->
+                        for (value in doubleArrayOf(area.left, area.bottom, area.right - area.left, area.top - area.bottom)) {
+                            out.writeDouble(value, true).writeSpace()
+                        }
+                        out.writeString("re W n\n")
+                    }
                 }
-                out.writeString("re W n\n")
             }
+            if (pieces == null) {
+                for (index in firstNew until nupPage.contentStreamCount) {
+                    val bytes = nupPage.getContentStream(index).bytes
+                    chunk.write(renameResources(bytes, sourceResources, formResources, destination))
+                    chunk.write('\n'.code)
+                }
+            } else {
+                for ((stream, selected) in pieces.groupBy { it.stream }) {
+                    val bytes = nupPage.getContentStream(stream).bytes
+                    val joined = ByteArrayOutputStream()
+                    for (piece in selected) {
+                        val clip = piece.clip.takeIf { replaced == null }
+                        clip?.let { joined.write(PdfMarkContent.clipped(it).toByteArray(Charsets.ISO_8859_1)) }
+                        joined.write(bytes, piece.start, piece.end - piece.start)
+                        joined.write('\n'.code)
+                        if (clip != null) joined.write(PdfMarkContent.CLIP_END.toByteArray(Charsets.ISO_8859_1))
+                    }
+                    chunk.write(renameResources(joined.toByteArray(), sourceResources, formResources, destination))
+                    chunk.write('\n'.code)
+                }
+            }
+            chunk.write("Q\n".toByteArray(Charsets.ISO_8859_1))
+            return chunk.toByteArray()
         }
-        val pieces = edit.pieces
-        if (pieces == null) {
-            for (index in firstNew until nupPage.contentStreamCount) {
-                val bytes = nupPage.getContentStream(index).bytes
-                chunk.write(renameResources(bytes, sourceResources, formResources, destination))
-                chunk.write('\n'.code)
-            }
+
+        val changed = ByteArrayOutputStream()
+        if (additions.first().place == marks.size) {
+            changed.write(layer)
+            changed.write(chunkOf(additions.first().pieces, null))
         } else {
-            for ((stream, selected) in pieces.groupBy { it.stream }) {
-                val bytes = nupPage.getContentStream(stream).bytes
-                val joined = ByteArrayOutputStream()
-                for (piece in selected) {
-                    joined.write(bytes, piece.start, piece.end - piece.start)
-                    joined.write('\n'.code)
-                }
-                chunk.write(renameResources(joined.toByteArray(), sourceResources, formResources, destination))
-                chunk.write('\n'.code)
+            var from = 0
+            for (addition in additions) {
+                changed.write(PdfMarkContent.framed(layer, marks.subList(from, addition.place)))
+                changed.write(chunkOf(addition.pieces, addition.replaced))
+                from = if (addition.replaced != null) addition.place + 1 else addition.place
             }
+            changed.write(PdfMarkContent.framed(layer, marks.subList(from, marks.size)))
         }
-        chunk.write("Q\n".toByteArray(Charsets.ISO_8859_1))
 
         if (existing != null) {
-            val previous = existing.bytes
             existing.remove(PdfName.Filter)
             existing.remove(PdfName.DecodeParms)
-            existing.setData(previous + chunk.toByteArray())
+            existing.setData(changed.toByteArray())
+            if (additions.any { it.replaced != null }) PdfMarkSave.pruneFonts(existing, PdfMarkContent.fontNames(changed.toByteArray()), ownOnly = false)
         } else {
-            form.setData(chunk.toByteArray())
+            form.setData(changed.toByteArray())
             form.makeIndirect(destination)
             unsharePrivateData(target.pdfObject)
             privateData(target.pdfObject)?.apply {

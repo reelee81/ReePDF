@@ -1,17 +1,20 @@
 package hu.reelee81.reepdf.pdf
 
+import hu.reelee81.reepdf.core.NupArea
 import hu.reelee81.reepdf.core.NupBox
 import hu.reelee81.reepdf.core.NupCellArea
 import kotlin.math.max
 import kotlin.math.min
 
-class PdfPageMarks(val toPage: DoubleArray, val marks: List<PdfPageMark>, val streams: IntArray) {
+class PdfPageMarks(val toPage: DoubleArray, val marks: List<PdfPageMark>, val streams: IntArray, val labels: List<PdfPageLabel> = emptyList()) {
     companion object {
         val NONE = PdfPageMarks(PdfMatrix.IDENTITY, emptyList(), IntArray(0))
     }
 }
 
 class PdfPageMark(val mark: PdfMark, val stream: Int, val clip: FloatArray? = null)
+
+class PdfPageLabel(val shown: FloatArray, val own: FloatArray)
 
 class PdfStreamEdit(val blank: Boolean, val erased: Set<String>) {
     val isOriginal: Boolean
@@ -39,11 +42,7 @@ internal class PdfPageEditData(
 
     fun read(): PdfPageMarks {
         val marks = ArrayList<PdfPageMark>()
-        for (stream in appended) {
-            for (stored in PdfMarkContent.read(stream.content)) {
-                marks += PdfPageMark(stored.mark.transformed(toPage), stream.number, stored.clip?.let { pageClip(it) })
-            }
-        }
+        val parts = ArrayList<List<PdfPageMark>>()
         for (layer in layers) {
             val stored = PdfMarkContent.read(layer.content)
             if (stored.isEmpty()) continue
@@ -57,53 +56,83 @@ internal class PdfPageEditData(
                 } else {
                     null
                 }
-                for (item in stored) {
-                    val piece = item.clip?.let { bounds(it, cell.matrix) }
+                parts += stored.map { item ->
+                    val piece = item.clip?.let { PdfMatrix.bounds(it, cell.matrix) }
                     val visible = when {
                         piece == null -> area
                         area == null -> piece
                         else -> doubleArrayOf(max(piece[0], area[0]), max(piece[1], area[1]), min(piece[2], area[2]), min(piece[3], area[3]))
                     }
-                    marks += PdfPageMark(item.mark.transformed(toPageFromLayer), layer.number, visible?.let { pageClip(it) })
+                    PdfPageMark(item.mark.transformed(toPageFromLayer), layer.number, visible?.let { pageClip(it, area ?: it) })
                 }
+            }
+        }
+        marks += inOrder(parts)
+        for (stream in appended) {
+            for (stored in PdfMarkContent.read(stream.content)) {
+                marks += PdfPageMark(stored.mark.transformed(toPage), stream.number, stored.clip?.let { pageClip(it) })
             }
         }
         val streams = IntArray(appended.size + layers.size)
         appended.forEachIndexed { index, stream -> streams[index] = stream.number }
         layers.forEachIndexed { index, stream -> streams[appended.size + index] = stream.number }
-        return PdfPageMarks(toPage, marks, streams)
+        return PdfPageMarks(toPage, marks, streams, labels())
     }
 
-    private fun pageClip(box: DoubleArray): FloatArray {
-        if (box[2] <= box[0] || box[3] <= box[1]) return FloatArray(4) { Float.NaN }
-        val page = bounds(box, toPage)
+    private fun labels(): List<PdfPageLabel> = cells.mapNotNull { cell ->
+        val box = cell.box ?: return@mapNotNull null
+        val slot = cell.slot ?: return@mapNotNull null
+        val shown = NupCellArea.of(box, cell.matrix, slot) ?: return@mapNotNull null
+        PdfPageLabel(onPage(shown), onPage(cell.kept(shown).within(slot) ?: shown))
+    }
+
+    private fun onPage(area: NupArea): FloatArray {
+        val page = PdfMatrix.bounds(doubleArrayOf(area.left, area.bottom, area.right, area.top), toPage)
         return floatArrayOf(page[0].toFloat(), page[1].toFloat(), page[2].toFloat(), page[3].toFloat())
     }
 
-    private fun bounds(box: DoubleArray, matrix: DoubleArray): DoubleArray {
-        var left = Double.POSITIVE_INFINITY
-        var bottom = Double.POSITIVE_INFINITY
-        var right = Double.NEGATIVE_INFINITY
-        var top = Double.NEGATIVE_INFINITY
-        for (x in doubleArrayOf(box[0], box[2])) {
-            for (y in doubleArrayOf(box[1], box[3])) {
-                val px = matrix[0] * x + matrix[2] * y + matrix[4]
-                val py = matrix[1] * x + matrix[3] * y + matrix[5]
-                left = min(left, px)
-                bottom = min(bottom, py)
-                right = max(right, px)
-                top = max(top, py)
+    private fun inOrder(parts: List<List<PdfPageMark>>): List<PdfPageMark> {
+        if (parts.size < 2) return parts.flatten()
+        val places = HashMap<String, MutableList<Pair<Int, Int>>>()
+        parts.forEachIndexed { part, marks ->
+            marks.forEachIndexed { index, found -> places.getOrPut(found.mark.id) { ArrayList(1) } += part to index }
+        }
+        val next = IntArray(parts.size)
+        val taken = HashSet<String>()
+        val ordered = ArrayList<PdfPageMark>()
+        fun take(part: Int, end: Int) {
+            while (next[part] < end) {
+                val id = parts[part][next[part]++].mark.id
+                if (!taken.add(id)) continue
+                val pieces = places.getValue(id)
+                for ((other, index) in pieces) if (other != part) take(other, index)
+                for ((other, index) in pieces) ordered += parts[other][index]
             }
         }
-        return doubleArrayOf(left, bottom, right, top)
+        for (part in parts.indices) take(part, parts[part].size)
+        return ordered
+    }
+
+    private fun pageClip(box: DoubleArray, area: DoubleArray = box): FloatArray {
+        if (area === NOTHING) return FloatArray(4) { Float.NaN }
+        val page = PdfMatrix.bounds(if (box[2] - box[0] > SLIVER && box[3] - box[1] > SLIVER) box else middle(area), toPage)
+        return floatArrayOf(page[0].toFloat(), page[1].toFloat(), page[2].toFloat(), page[3].toFloat())
+    }
+
+    private fun middle(area: DoubleArray): DoubleArray {
+        val x = (area[0] + area[2]) / 2
+        val y = (area[1] + area[3]) / 2
+        return doubleArrayOf(x, y, x, y)
     }
 
     companion object {
+        private const val SLIVER = 0.01
         private val NOTHING = DoubleArray(4)
 
-        fun cells(values: FloatArray, areas: FloatArray? = null): List<PdfEditProjection.Cell> {
+        fun cells(values: FloatArray, areas: FloatArray? = null, crops: FloatArray? = null): List<PdfEditProjection.Cell> {
             val count = values.size / 7
             val boxes = areas?.takeIf { it.size == count * 8 && it.all(Float::isFinite) }
+            val pages = crops?.takeIf { it.size == count * 8 && it.all(Float::isFinite) }
             return List(count) { index ->
                 val offset = index * 7
                 val matrix = DoubleArray(6) { values[offset + 1 + it].toDouble() }
@@ -111,7 +140,9 @@ internal class PdfPageEditData(
                 PdfEditProjection.Cell(
                     values[offset].toInt(), matrix,
                     boxes?.let { NupBox(it[area], it[area + 1], it[area + 2], it[area + 3]) },
-                    boxes?.let { NupBox(it[area + 4], it[area + 5], it[area + 6], it[area + 7]) }
+                    boxes?.let { NupBox(it[area + 4], it[area + 5], it[area + 6], it[area + 7]) },
+                    pages?.let { NupBox(it[area], it[area + 1], it[area + 2], it[area + 3]) },
+                    pages?.let { NupBox(it[area + 4], it[area + 5], it[area + 6], it[area + 7]) }
                 )
             }
         }

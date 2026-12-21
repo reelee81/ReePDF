@@ -149,7 +149,7 @@ object PdfMarkSave {
         val kept = prepared(text.text, font)
         if (kept.isBlank()) return null
         if (kept == text.text) return mark
-        return PdfMark(mark.id, mark.kind, mark.color, mark.width, mark.path, PdfMarkText(kept, text.weight, text.size, text.matrix))
+        return PdfMark(mark.id, mark.kind, mark.color, mark.width, mark.path, PdfMarkText(kept, text.weight, text.size, text.matrix), mark.clip)
     }
 
     private fun prunePageFonts(page: PdfPage, edited: Map<Int, Set<String>>) {

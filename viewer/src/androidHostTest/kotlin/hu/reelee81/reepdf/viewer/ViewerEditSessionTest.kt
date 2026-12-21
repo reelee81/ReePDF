@@ -111,6 +111,34 @@ class ViewerEditSessionTest {
     }
 
     @Test
+    fun aReplacedMarkGivesItsPlaceToTheNewOneAndASavedOneGoesUnderTheNewMarks() {
+        val (first, second, third) = listOf(mark(0), mark(0), mark(0))
+        for (added in listOf(first, second, third)) session.perform(ViewerEditSession.Action.Add(added))
+        val changed = mark(0)
+        session.perform(ViewerEditSession.Action.Replace(setOf(second), emptySet(), changed))
+        assertEquals(listOf(first, changed, third), session.state.added[0])
+        assertTrue(session.state.places.isEmpty())
+
+        val refs = setOf(saved(0, 7, "s"))
+        val (fromSaved, later) = mark(0) to mark(0)
+        session.perform(ViewerEditSession.Action.Replace(emptySet(), refs, fromSaved))
+        session.perform(ViewerEditSession.Action.Replace(emptySet(), setOf(saved(0, 7, "t")), later))
+        assertEquals(listOf(fromSaved, later, first, changed, third), session.state.added[0])
+        val again = mark(0)
+        session.perform(ViewerEditSession.Action.Replace(setOf(fromSaved), emptySet(), again))
+        assertEquals(listOf(again, later, first, changed, third), session.state.added[0])
+        assertEquals(refs, session.state.places[again])
+        assertEquals(setOf(again, later), session.state.places.keys)
+
+        session.perform(ViewerEditSession.Action.Erase(setOf(again), emptySet()))
+        assertEquals(setOf(later), session.state.places.keys)
+        repeat(4) { session.undo() }
+        assertEquals(listOf(first, changed, third), session.state.added[0])
+        session.undo()
+        assertEquals(listOf(first, second, third), session.state.added[0])
+    }
+
+    @Test
     fun clearingForgetsEverything() {
         session.perform(ViewerEditSession.Action.Add(mark(0)))
 

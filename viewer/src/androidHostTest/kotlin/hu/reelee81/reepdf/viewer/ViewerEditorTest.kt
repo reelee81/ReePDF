@@ -1,6 +1,7 @@
 package hu.reelee81.reepdf.viewer
 
 import androidx.compose.runtime.snapshots.Snapshot
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -700,8 +701,10 @@ class ViewerEditorTest {
         assertEquals(ViewerSignature.PAD_WIDTH_ON_PAGE * (SIGNATURE.bounds()[2] - SIGNATURE.bounds()[0]), box[2] - box[0], 0.01f)
 
         assertTrue(editor.grabFramed(0, ViewerTextPoint(box[0] + 1f, box[1] + 1f), 3f, 1f, 0f))
-        assertTrue(editor.addedMarks(0).isEmpty())
+        assertEquals(listOf(placed.mark), editor.shownMarks(0))
         editor.dragFramed(ViewerTextPoint(box[0] - 200f, box[1] + 6f), 300f, 300f)
+        assertTrue(editor.movedFramed !== placed.mark)
+        assertEquals(listOf(editor.movedFramed), editor.shownMarks(0))
         editor.endFramedDrag()
         val moved = editor.framed!!.box
         assertEquals(0f, moved[0], 0.01f)
@@ -793,6 +796,7 @@ class ViewerEditorTest {
         assertEquals(0x3D5FEC, framed.mark.color)
         assertTrue(editor.addedMarks(0).isEmpty())
         assertTrue(editor.grabFramed(0, ViewerTextPoint(30f, 25f), 3f, 1f, 0f))
+        assertEquals(listOf(framed.mark), editor.shownMarks(0))
         assertEquals(setOf("s"), document.edits.last().getValue(7).erased)
         editor.dragFramed(ViewerTextPoint(40f, 35f), 100f, 100f)
         editor.endFramedDrag()
@@ -801,7 +805,8 @@ class ViewerEditorTest {
         assertEquals(ViewerMarkKind.SIGNATURE, copy.kind)
         assertEquals(0x3D5FEC, copy.color)
         assertArrayEquals(floatArrayOf(30f, 30f, 50f, 40f), copy.path.points, 0.001f)
-        assertEquals(setOf("s"), editor.plan().erased[7])
+        assertEquals(setOf("s", "p"), editor.plan().erased[7])
+        assertEquals(listOf(null, "p"), editor.plan().added[0]?.map { it.raised?.id })
         editor.undo()
         assertTrue(editor.addedMarks(0).isEmpty())
         assertTrue(editor.plan().erased.isEmpty())
@@ -888,9 +893,10 @@ class ViewerEditorTest {
         tapForm(50f, 50f)
 
         editor.beginWidthChoice()
+        assertEquals(listOf(editor.framed!!.mark), editor.shownMarks(0))
         editor.chooseWidth(2)
 
-        assertTrue(editor.addedMarks(0).isEmpty())
+        assertEquals(listOf(editor.movedFramed), editor.shownMarks(0))
         assertEquals(1.5f, editor.movedFramed!!.width, 0.0001f)
         assertEquals(2, editor.shownWidthIndex(ViewerEditTool.FORM_MARK))
         editor.chooseWidth(4)
@@ -1040,11 +1046,131 @@ class ViewerEditorTest {
         assertEquals(ViewerMarkKind.BOX_DASH, copy.kind)
         assertEquals(0xDD0000, copy.color)
         assertArrayEquals(saved.path.points, copy.path.points, 0.001f)
-        assertEquals(setOf("d"), editor.plan().erased[7])
+        assertEquals(setOf("d", "p"), editor.plan().erased[7])
+        assertEquals(listOf(null, "p"), editor.plan().added[0]?.map { it.raised?.id })
         assertEquals(setOf("d"), document.edits.last().getValue(7).erased)
         editor.undo()
         assertTrue(editor.addedMarks(0).isEmpty())
         assertTrue(editor.plan().erased.isEmpty())
+    }
+
+    private fun pull(from: Pair<Float, Float>, by: Pair<Float, Float>, page: Pair<Float, Float> = 100f to 100f) {
+        assertTrue(editor.grabFramed(0, ViewerTextPoint(from.first, from.second), 3f, 1f, 0f))
+        editor.dragFramed(ViewerTextPoint(from.first + by.first, from.second + by.second), page.first, page.second)
+        editor.endFramedDrag()
+    }
+
+    private fun assertFrame(left: Float, top: Float, right: Float, bottom: Float) =
+        assertArrayEquals(floatArrayOf(left, top, right, bottom), editor.framed!!.box, 0.001f)
+
+    @Test
+    fun theHandlesOfAFramedSquareStretchItAlongOneSideOrKeepItsNewShapeInOneStepEach() {
+        formMarks()
+        editor.chooseFormSymbol(ViewerFormSymbol.SQUARE)
+        assertTrue(tapForm(30f, 30f))
+        val placed = editor.framed!!.mark
+        assertFrame(24f, 24f, 36f, 36f)
+
+        pull(36f to 24f, 20f to 7f)
+        assertFrame(24f, 24f, 56f, 36f)
+        pull(24f to 36f, 9f to -6f)
+        assertFrame(24f, 24f, 56f, 30f)
+        pull(56f to 30f, 30f to 4f)
+        assertFrame(24f, 24f, 86f, 34f)
+        assertArrayEquals(floatArrayOf(25f, 25f, 85f, 33f), editor.framed!!.body, 0.001f)
+        pull(40f to 28f, -10f to 5f)
+        assertFrame(14f, 29f, 76f, 39f)
+
+        assertEquals(ViewerMarkKind.BOX_SQUARE, editor.addedMarks(0).single().kind)
+        assertFalse(tapForm(90f, 90f))
+        assertTrue(tapForm(80f, 80f))
+        assertFrame(74f, 74f, 86f, 86f)
+        repeat(5) { editor.undo() }
+        assertSame(placed, editor.addedMarks(0).single())
+        editor.undo()
+        assertFalse(editor.canUndo)
+    }
+
+    @Test
+    fun onlyTheSquareIsStretchedAtTheSidesEveryOtherFormMarkIsMovedThere() {
+        formMarks()
+        for (symbol in ViewerFormSymbol.entries) {
+            editor.chooseFormSymbol(symbol)
+            assertTrue(tapForm(30f, 30f))
+            pull(36f to 24f, 10f to 4f)
+            if (symbol == ViewerFormSymbol.SQUARE) assertFrame(24f, 24f, 46f, 36f) else assertFrame(34f, 28f, 46f, 40f)
+            editor.undo()
+            editor.undo()
+        }
+    }
+
+    @Test
+    fun anotherSymbolTakesTheMiddleOfAFramedRectangleAndUndoBringsTheRectangleBack() {
+        formMarks()
+        editor.chooseFormSymbol(ViewerFormSymbol.SQUARE)
+        tapForm(30f, 30f)
+        pull(36f to 24f, 40f to 0f)
+        val rectangle = editor.framed!!.mark
+
+        editor.chooseFormSymbol(ViewerFormSymbol.CHECK)
+        assertFrame(44f, 24f, 56f, 36f)
+        assertEquals(1f, editor.framed!!.mark.width, 0.0001f)
+        editor.undo()
+        assertSame(rectangle, editor.addedMarks(0).single())
+    }
+
+    @Test
+    fun aSavedRectangleIsFramedByATapInsideItAndStretchingItErasesTheSavedOneAndAddsItsCopy() {
+        val corners = floatArrayOf(10f, 20f, 70f, 20f, 70f, 40f, 10f, 40f)
+        val path = ViewerMarkPath(ViewerFormMarks.shape(ViewerFormSymbol.SQUARE).verbs, corners)
+        document.marks[0] = ViewerPageMarks(listOf(ViewerSavedMark("r", 7, ViewerMarkKind.BOX_SQUARE, 0xDD0000, 0f, path)), intArrayOf(7))
+        formMarks()
+
+        assertFalse(tapForm(40f, 30f))
+        assertFrame(9f, 19f, 71f, 41f)
+        assertEquals(ViewerFormSymbol.SQUARE, editor.settings.formSymbol)
+        pull(10f to 40f, 0f to 25f)
+
+        val copy = editor.addedMarks(0).single()
+        assertArrayEquals(floatArrayOf(10f, 20f, 70f, 20f, 70f, 65f, 10f, 65f), copy.path.points, 0.001f)
+        assertEquals(0xDD0000, copy.color)
+        assertEquals(setOf("r"), editor.plan().erased[7])
+        editor.undo()
+        assertTrue(editor.addedMarks(0).isEmpty())
+        assertTrue(editor.plan().erased.isEmpty())
+        erase(40f to 30f, 40f to 30f)
+        assertEquals(setOf("r"), editor.plan().erased[7])
+    }
+
+    @Test
+    fun sideHandlesStoppedByThePageEdgeOrTheSmallestSizeMakeNoUndoStep() {
+        formMarks()
+        editor.chooseFormSymbol(ViewerFormSymbol.SQUARE)
+        assertTrue(editor.tapFormMark(0, ViewerTextPoint(337.37f, 611.13f), A4_WIDTH, A4_HEIGHT, 2f))
+        for (reach in listOf(2000f, 2000f, -2000f, -2000f)) {
+            val box = editor.framed!!.box
+            pull(box[2] to box[1], reach to 50f, A4_WIDTH to A4_HEIGHT)
+            val changed = editor.framed!!.box
+            pull(changed[0] to changed[3], 50f to reach, A4_WIDTH to A4_HEIGHT)
+        }
+
+        val (box, body) = editor.framed!!.let { it.box to it.body }
+        assertEquals(listOf(4f, 4f, 2f, 2f), listOf(box[2] - box[0], box[3] - box[1], body[2] - body[0], body[3] - body[1]).map { it.roundToInt().toFloat() })
+        assertEquals(5, stepsBack())
+    }
+
+    @Test
+    fun aSquareReachesThePageEdgeWithItsOwnSidesNotWithItsFrame() {
+        formMarks()
+        editor.chooseFormSymbol(ViewerFormSymbol.SQUARE)
+        assertTrue(tapForm(30f, 30f))
+        pull(30f to 30f, -500f to 500f)
+        assertArrayEquals(floatArrayOf(0f, 90f, 10f, 100f), editor.framed!!.body, 0.001f)
+        assertFrame(-1f, 89f, 11f, 101f)
+        pull(11f to 89f, 500f to 0f)
+        assertArrayEquals(floatArrayOf(0f, 90f, 100f, 100f), editor.framed!!.body, 0.001f)
+        pull(50f to 95f, 0f to -40f)
+        assertArrayEquals(floatArrayOf(0f, 50f, 100f, 60f), editor.framed!!.body, 0.001f)
     }
 
     @Test
@@ -1078,6 +1204,56 @@ class ViewerEditorTest {
             assertTrue(editor.grabFramed(0, ViewerTextPoint(box[2], box[3]), 3f, 1f, 0f))
             editor.dragFramed(ViewerTextPoint(box[2] + reach, box[3] + reach), A4_WIDTH, A4_HEIGHT)
             editor.endFramedDrag()
+        }
+    }
+
+    private fun assertOnlyTheFirstPushCounts(case: String, page: Pair<Float, Float>, place: () -> Unit) {
+        for ((corner, reach) in listOf(true to 5000f, true to -5000f, false to 5000f, false to -5000f)) {
+            place()
+            repeat(3) {
+                val box = editor.framed!!.box
+                pull(if (corner) box[2] to box[3] else (box[0] + box[2]) / 2 to (box[1] + box[3]) / 2, reach to reach, page)
+            }
+            assertEquals("$case, corner $corner, reach $reach", 2, stepsBack())
+            editor.releaseFramed()
+        }
+    }
+
+    @Test
+    fun onlyTheFirstPushAgainstThePageEdgeOrTheSmallestSizeIsAStepWhereverTheFormMarkStood() {
+        formMarks()
+        for (symbol in ViewerFormSymbol.entries) for (place in 0..11) {
+            editor.chooseFormSymbol(symbol)
+            val at = ViewerTextPoint(40f + place * 37.07f, 60f + place * 51.83f)
+            assertOnlyTheFirstPushCounts("$symbol at $place", A4_WIDTH to A4_HEIGHT) { assertTrue(editor.tapFormMark(0, at, A4_WIDTH, A4_HEIGHT, 2f)) }
+        }
+    }
+
+    @Test
+    fun onlyTheFirstPushIsAStepOnAPosterTooWhereRoundingIsCoarser() {
+        val poster = 2384f to 3370f
+        signatureReady()
+        for ((x, y) in listOf(464f to 3084.1f, 147.3f to 2911.6f, 1599.8f to 3202.3f)) {
+            assertOnlyTheFirstPushCounts("signature at $x, $y", poster) { editor.tapSignature(0, ViewerTextPoint(x, y), poster.first, poster.second, 2f) }
+        }
+        editor.selectTool(ViewerEditTool.FORM_MARK)
+        for ((x, y) in listOf(2045f to 3058.1f, 2053.8f to 578.8f)) {
+            assertOnlyTheFirstPushCounts("X at $x, $y", poster) { assertTrue(editor.tapFormMark(0, ViewerTextPoint(x, y), poster.first, poster.second, 2f)) }
+        }
+    }
+
+    @Test
+    fun aDragOfOneScreenPixelAtTheLargestZoomIsStillAStepForEveryFormMark() {
+        formMarks()
+        for (symbol in ViewerFormSymbol.entries) {
+            editor.chooseFormSymbol(symbol)
+            assertTrue(tapForm(50f, 50f))
+            val pixel = 1 / ViewerViewport.MAX_ZOOM
+            pull(50f to 50f, pixel to 0f)
+            val box = editor.framed!!.box
+            pull(box[2] to box[3], pixel to pixel)
+            assertEquals(symbol.name, 3, stepsBack())
+            editor.releaseFramed()
         }
     }
 

@@ -20,7 +20,8 @@ class ViewerEditSession {
         val blankPages: Set<Int>,
         val blankAll: Boolean,
         val canUndo: Boolean,
-        val canRedo: Boolean
+        val canRedo: Boolean,
+        internal val places: Map<ViewerMark, Set<SavedRef>> = emptyMap()
     ) {
         fun isBlank(page: Int): Boolean = blankAll || page in blankPages
 
@@ -107,6 +108,7 @@ class ViewerEditSession {
         val erased = HashMap<Int, MutableSet<String>>()
         val erasedPages = HashMap<Int, Int>()
         val blankPages = HashSet<Int>()
+        val places = HashMap<ViewerMark, Set<SavedRef>>()
         var blankAll = false
         for (index in 0 until done) {
             when (val action = actions[index]) {
@@ -119,12 +121,21 @@ class ViewerEditSession {
                     }
                 }
                 is Action.Replace -> {
+                    val marks = added.getOrPut(action.mark.page) { ArrayList() }
+                    val old = marks.firstOrNull { it in action.marks }
+                    val place = if (old != null) places.remove(old) else action.saved.takeIf { it.isNotEmpty() }
+                    val at = when {
+                        old != null -> marks.indexOf(old)
+                        place != null -> marks.count { it in places }
+                        else -> marks.size
+                    }
+                    if (place != null) places[action.mark] = place
+                    marks.add(at, action.mark)
                     for (mark in action.marks) added[mark.page]?.remove(mark)
                     for ((page, stream, id) in action.saved) {
                         erased.getOrPut(stream) { LinkedHashSet() } += id
                         erasedPages[stream] = page
                     }
-                    added.getOrPut(action.mark.page) { ArrayList() } += action.mark
                 }
                 is Action.Blank -> {
                     val pages = action.pages
@@ -145,7 +156,8 @@ class ViewerEditSession {
             blankPages,
             blankAll,
             canUndo = done > 0,
-            canRedo = done < actions.size
+            canRedo = done < actions.size,
+            places = places.filterKeys { mark -> added[mark.page].orEmpty().any { it === mark } }
         )
         return state
     }

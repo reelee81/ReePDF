@@ -7,6 +7,7 @@ import hu.reelee81.reepdf.pdf.PdfMarkKind
 import hu.reelee81.reepdf.pdf.PdfMarkPath
 import hu.reelee81.reepdf.pdf.PdfMarkSave
 import hu.reelee81.reepdf.pdf.PdfMarkText
+import hu.reelee81.reepdf.pdf.PdfPageMarks
 import hu.reelee81.reepdf.pdf.PdfRasterTarget
 import hu.reelee81.reepdf.pdf.PdfSearchCounter
 import hu.reelee81.reepdf.pdf.PdfStreamEdit
@@ -17,6 +18,7 @@ import hu.reelee81.reepdf.pdf.PdfViewerDocument
 import hu.reelee81.reepdf.viewer.ViewerDocument
 import hu.reelee81.reepdf.viewer.ViewerEditPlan
 import hu.reelee81.reepdf.viewer.ViewerImage
+import hu.reelee81.reepdf.viewer.ViewerLabel
 import hu.reelee81.reepdf.viewer.ViewerMark
 import hu.reelee81.reepdf.viewer.ViewerMarkKind
 import hu.reelee81.reepdf.viewer.ViewerMarkPath
@@ -84,16 +86,7 @@ class AndroidViewerDocument private constructor(
     override suspend fun pageMarks(page: Int, blank: Boolean): ViewerPageMarks {
         val marks = document.pageMarks(page, blank)
         toPages[page] = marks.toPage
-        return ViewerPageMarks(
-            marks.marks.map { found ->
-                val mark = found.mark
-                ViewerSavedMark(
-                    mark.id, found.stream, ViewerMarkKind.valueOf(mark.kind.name), mark.color, mark.width,
-                    ViewerMarkPath(mark.path.verbs, mark.path.points), found.clip, mark.text?.toViewer()
-                )
-            },
-            marks.streams
-        )
+        return marks.toViewer()
     }
 
     override suspend fun editStreams(edits: Map<Int, ViewerStreamEdit>) =
@@ -134,9 +127,22 @@ class AndroidViewerDocument private constructor(
     companion object {
         fun ViewerMark.toPdf(toUser: DoubleArray): PdfMark {
             val typed = text?.let { PdfMarkText(it.text, it.weight, it.size, DoubleArray(it.matrix.size) { index -> it.matrix[index].toDouble() }) }
-            return PdfMark(PdfMark.newId(), PdfMarkKind.valueOf(kind.name), color, width, PdfMarkPath(path.verbs, path.points), typed)
+            val clip = raised?.clip?.let { DoubleArray(it.size) { index -> it[index].toDouble() } }
+            return PdfMark(raised?.id ?: PdfMark.newId(), PdfMarkKind.valueOf(kind.name), color, width, PdfMarkPath(path.verbs, path.points), typed, clip)
                 .transformed(toUser)
         }
+
+        fun PdfPageMarks.toViewer(): ViewerPageMarks = ViewerPageMarks(
+            marks.map { found ->
+                val mark = found.mark
+                ViewerSavedMark(
+                    mark.id, found.stream, ViewerMarkKind.valueOf(mark.kind.name), mark.color, mark.width,
+                    ViewerMarkPath(mark.path.verbs, mark.path.points), found.clip, mark.text?.toViewer()
+                )
+            },
+            streams,
+            labels.map { ViewerLabel(it.shown, it.own) }
+        )
 
         fun PdfMarkText.toViewer(): ViewerMarkText? {
             val values = FloatArray(matrix.size) { matrix[it].toFloat() }

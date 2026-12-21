@@ -48,6 +48,7 @@
     <string name="edit_form_check">Check mark</string>
     <string name="edit_form_dash">Dash</string>
     <string name="edit_form_dot">Dot</string>
+    <string name="edit_form_square">Square</string>
     <string name="edit_vector_signature">Vector signature</string>
     <string name="edit_eraser">Eraser</string>
     <string name="edit_erase_visible">Remove edits from the visible pages</string>

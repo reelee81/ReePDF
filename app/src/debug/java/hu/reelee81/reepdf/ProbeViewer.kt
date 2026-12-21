@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import hu.reelee81.reepdf.core.LineDirection
 import hu.reelee81.reepdf.viewer.ViewerEditQuestion
 import hu.reelee81.reepdf.viewer.ViewerEditTool
+import hu.reelee81.reepdf.viewer.ViewerFramedMark
 import hu.reelee81.reepdf.viewer.ViewerSelection
 import hu.reelee81.reepdf.viewer.ViewerState
 import hu.reelee81.reepdf.viewer.ViewerTextPoint
@@ -48,6 +49,7 @@ class ProbeViewer(private val screen: PdfViewer) {
             "vwNight" -> ProbeWindow.night(screen, first)
             "vwSearch" -> search(state)
             "vwPageBox" -> pageBox(state, first)
+            "vwFrame" -> frame(state)
             "vwTool" -> tool(state, first, intent.getStringExtra(SECOND))
             "vwTyped" -> ProbeTyped(screen, state).state()
             "vwField" -> ProbeTyped(screen, state).fieldInfo()
@@ -166,6 +168,30 @@ class ProbeViewer(private val screen: PdfViewer) {
         val shown = pageRect(state, index) ?: return "error=page"
         return "ok=1|box=${ProbeSurface.onScreen(surface, shown)}"
     }
+
+    private fun frame(state: ViewerState): String {
+        val editor = state.editor
+        val framed = editor.framed
+        val page = framed?.mark?.page ?: state.currentPage
+        val shown = framed?.box?.let { state.screenRect(page, Rect(it[0], it[1], it[2], it[3])) }
+        val surface = ProbeSurface.box(screen, state.viewport, state.bottomGap)
+        return listOf(
+            "ok=1",
+            "framed=${flag(framed != null)}",
+            "page=$page",
+            "kind=${framed?.mark?.kind?.name ?: "-"}",
+            "color=${framed?.mark?.let { "#%06X".format(Locale.ROOT, it.color and 0xFFFFFF) } ?: "-"}",
+            "points=${framed?.body?.let(::points) ?: "-"}",
+            "frame=${framed?.box?.let(::points) ?: "-"}",
+            "box=${ProbeSurface.onScreen(surface, shown)}",
+            "added=${editor.addedMarks(page).joinToString(";") { "${it.kind.name}@${points(ViewerFramedMark.boxOf(it))}" }.ifEmpty { "-" }}",
+            "undo=${editor.undoSteps}",
+            "density=${"%.4f".format(Locale.ROOT, screen.resources.displayMetrics.density)}",
+            "scale=${state.viewport?.zoom?.let { "%.4f".format(Locale.ROOT, it) } ?: "-"}"
+        ).joinToString("|")
+    }
+
+    private fun points(box: FloatArray): String = box.joinToString(",") { "%.3f".format(Locale.ROOT, it) }
 
     private fun edit(state: ViewerState): String {
         if (state.layout == null || state.isWaiting) return "error=ready"

@@ -47,6 +47,7 @@
     <string name="edit_form_check">Pipa</string>
     <string name="edit_form_dash">Gondolatjel</string>
     <string name="edit_form_dot">Pont</string>
+    <string name="edit_form_square">Négyzet</string>
     <string name="edit_vector_signature">Vektoros aláírás</string>
     <string name="edit_eraser">Radír</string>
     <string name="edit_erase_visible">Szerkesztések törlése a látható lapokról</string>

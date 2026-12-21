@@ -8,6 +8,7 @@ import kotlin.math.roundToLong
 internal object PdfMarkContent {
     const val TAG = "ReePDF"
     const val FONT_PREFIX = "ReeText"
+    const val CLIP_END = "Q\n"
     private const val BYTE_ORDER_MARK = 0xFEFF
     private const val COORDINATE_DECIMALS = 3
     private const val COLOR_DECIMALS = 4
@@ -16,7 +17,7 @@ internal object PdfMarkContent {
     private val PAINT_OPERATORS = setOf("S", "s", "f", "F", "f*", "B", "B*", "b", "b*")
     private val BLANK_OPERATORS = setOf("q", "Q", "cm", "m", "l", "c", "v", "y", "h", "re", "W", "W*", "n")
 
-    class Stored(val mark: PdfMark, val start: Int, val end: Int, val clip: DoubleArray? = null)
+    class Stored(val mark: PdfMark, val start: Int, val end: Int, val clip: DoubleArray? = null, val ctm: DoubleArray = PdfMatrix.IDENTITY)
 
     interface Fonts {
         fun name(weight: Int): String
@@ -30,33 +31,76 @@ internal object PdfMarkContent {
         val text = StringBuilder()
         for (mark in marks) {
             require(!mark.kind.translucent || alpha != null) { "A translucent mark needs an alpha state" }
+            mark.clip?.let { text.append(clipped(it)) }
             val typed = mark.text
             if (typed != null) {
                 text.typed(mark.id, mark.color, typed, requireNotNull(fonts) { "A typed mark needs its fonts" })
-                continue
+            } else {
+                text.drawn(mark, alpha)
             }
-            text.append('/').append(TAG).append(" <</Id(").append(mark.id).append(")/K/").append(mark.kind.code).append(">> BDC\nq\n")
-            if (mark.kind.translucent) text.append('/').append(alpha).append(" gs\n")
-            for (shift in intArrayOf(16, 8, 0)) text.number(((mark.color shr shift) and 0xFF) / 255.0, COLOR_DECIMALS).append(' ')
-            text.append(if (mark.kind.fills) "rg\n" else "RG\n")
-            if (!mark.kind.fills) text.number(mark.width.toDouble(), COORDINATE_DECIMALS).append(" w 1 J 1 j\n")
-            var index = 0
-            for (verb in mark.path.verbs) {
-                val count = PdfMarkPath.pointsOf(verb)
-                for (offset in 0 until count) text.number(mark.path.points[index + offset].toDouble(), COORDINATE_DECIMALS).append(' ')
-                index += count
-                text.append(
-                    when (verb) {
-                        PdfMarkPath.MOVE -> "m\n"
-                        PdfMarkPath.LINE -> "l\n"
-                        PdfMarkPath.CUBIC -> "c\n"
-                        else -> "h\n"
-                    }
-                )
-            }
-            text.append(if (mark.kind.fills) "f\n" else "S\n").append("Q\nEMC\n")
+            if (mark.clip != null) text.append(CLIP_END)
         }
         return text.toString().toByteArray(Charsets.ISO_8859_1)
+    }
+
+    fun clipped(area: DoubleArray): String = StringBuilder("q\n").clip(area, COORDINATE_DECIMALS).toString()
+
+    fun framed(content: ByteArray, marks: List<Stored>): ByteArray {
+        val out = java.io.ByteArrayOutputStream(content.size)
+        var open = ""
+        for (stored in marks) {
+            val frame = frame(stored.clip, stored.ctm) ?: continue
+            if (frame != open) {
+                if (open.isNotEmpty()) out.write(CLIP_END.toByteArray(Charsets.ISO_8859_1))
+                out.write(frame.toByteArray(Charsets.ISO_8859_1))
+                open = frame
+            }
+            out.write(content, stored.start, stored.end - stored.start)
+            out.write('\n'.code)
+        }
+        if (open.isNotEmpty()) out.write(CLIP_END.toByteArray(Charsets.ISO_8859_1))
+        return out.toByteArray()
+    }
+
+    fun frame(clip: DoubleArray?, ctm: DoubleArray): String? {
+        val text = StringBuilder("q\n")
+        if (clip != null) {
+            if (clip[2] <= clip[0] || clip[3] <= clip[1]) return null
+            text.clip(clip, MATRIX_DECIMALS)
+        }
+        if (!ctm.contentEquals(PdfMatrix.IDENTITY)) {
+            for (value in ctm) text.number(value, MATRIX_DECIMALS).append(' ')
+            text.append("cm\n")
+        }
+        return text.toString()
+    }
+
+    private fun StringBuilder.clip(area: DoubleArray, decimals: Int): StringBuilder {
+        for (value in doubleArrayOf(area[0], area[1], area[2] - area[0], area[3] - area[1])) number(value, decimals).append(' ')
+        return append("re W n\n")
+    }
+
+    private fun StringBuilder.drawn(mark: PdfMark, alpha: String?) {
+        append('/').append(TAG).append(" <</Id(").append(mark.id).append(")/K/").append(mark.kind.code).append(">> BDC\nq\n")
+        if (mark.kind.translucent) append('/').append(alpha).append(" gs\n")
+        for (shift in intArrayOf(16, 8, 0)) number(((mark.color shr shift) and 0xFF) / 255.0, COLOR_DECIMALS).append(' ')
+        append(if (mark.kind.fills) "rg\n" else "RG\n")
+        if (!mark.kind.fills) number(mark.width.toDouble(), COORDINATE_DECIMALS).append(" w 1 J 1 j\n")
+        var index = 0
+        for (verb in mark.path.verbs) {
+            val count = PdfMarkPath.pointsOf(verb)
+            for (offset in 0 until count) number(mark.path.points[index + offset].toDouble(), COORDINATE_DECIMALS).append(' ')
+            index += count
+            append(
+                when (verb) {
+                    PdfMarkPath.MOVE -> "m\n"
+                    PdfMarkPath.LINE -> "l\n"
+                    PdfMarkPath.CUBIC -> "c\n"
+                    else -> "h\n"
+                }
+            )
+        }
+        append(if (mark.kind.fills) "f\n" else "S\n").append("Q\nEMC\n")
     }
 
     private fun StringBuilder.typed(id: String, color: Int, mark: PdfMarkText, fonts: Fonts) {
@@ -225,7 +269,7 @@ internal object PdfMarkContent {
                     val id = properties?.get("Id") as? String
                     if (!id.isNullOrEmpty() && id.all { it in 'a'..'z' || it in '0'..'9' }) {
                         val kind = PdfMarkKind.of((properties["K"] as? Name)?.value)
-                        open = Open(id, kind, start, clip, if (kind == PdfMarkKind.TYPED) typedData(properties) else null)
+                        open = Open(id, kind, start, clip, ctm, if (kind == PdfMarkKind.TYPED) typedData(properties) else null)
                     }
                 } else {
                     outside(name, operands)
@@ -285,7 +329,7 @@ internal object PdfMarkContent {
         private fun finish(current: Open) {
             open = null
             if (current.kind == PdfMarkKind.TYPED) {
-                typed(current)?.let { found += Stored(it, current.start, lexer.position, current.clip) }
+                typed(current)?.let { found += Stored(it, current.start, lexer.position, current.clip, current.ctm) }
                 return
             }
             val path = current.path.build()
@@ -296,7 +340,7 @@ internal object PdfMarkContent {
                 else -> PdfMarkKind.PEN
             }
             val mark = PdfMark(current.id, kind, current.color, if (kind.fills) 0f else current.paintedWidth.toFloat(), path)
-            found += Stored(mark, current.start, lexer.position, current.clip)
+            found += Stored(mark, current.start, lexer.position, current.clip, current.ctm)
         }
 
         private fun typed(current: Open): PdfMark? {
@@ -343,7 +387,7 @@ internal object PdfMarkContent {
 
     private class Typed(val text: String, val weight: Int, val widths: DoubleArray)
 
-    private class Open(val id: String, val kind: PdfMarkKind?, val start: Int, val clip: DoubleArray?, val typed: Typed? = null) {
+    private class Open(val id: String, val kind: PdfMarkKind?, val start: Int, val clip: DoubleArray?, val ctm: DoubleArray, val typed: Typed? = null) {
         var fontSize = 0.0
         var firstLine: DoubleArray? = null
         var depth = 0

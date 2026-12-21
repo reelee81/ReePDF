@@ -376,6 +376,92 @@ class ViewerTextGestureTest {
     }
 
     @Test
+    fun theRightHandleOfASquareFollowsTheFingerAcrossAndNeverScrollsThePageDown() {
+        placeSquare()
+        state.scrollBy(0.0, frameOnScreen().top - (VIEW_HEIGHT - 60.0))
+        val before = checkNotNull(editor.framed).box
+        val start = frameOnScreen().topRight
+        val (left, top) = scrolledAcross() to scrolled()
+        touchFrame(
+            start,
+            move(50, Offset(VIEW_WIDTH - 10f, VIEW_HEIGHT - 10f)),
+            check {
+                frames(3)
+                assertTrue(scrolledAcross() > left)
+                assertEquals(top, scrolled(), 0.0)
+            },
+            lift(90)
+        )
+        val after = checkNotNull(editor.framed).box
+        assertEquals(VIEW_WIDTH - 10f, frameOnScreen().right, 0.5f)
+        assertEquals(listOf(before[0], before[1], before[3]), listOf(after[0], after[1], after[3]))
+        assertEquals(2, editor.undoSteps)
+    }
+
+    @Test
+    fun theBottomHandleOfASquareFollowsTheFingerDownAndNeverScrollsThePageAcross() {
+        placeSquare()
+        state.scrollBy(frameOnScreen().left - 60.0, frameOnScreen().bottom - (VIEW_HEIGHT - 200.0))
+        val before = checkNotNull(editor.framed).box
+        val start = frameOnScreen().bottomLeft
+        val (left, top) = scrolledAcross() to scrolled()
+        touchFrame(
+            start,
+            move(50, Offset(10f, VIEW_HEIGHT - 10f)),
+            check {
+                frames(3)
+                assertTrue(scrolled() > top)
+                assertEquals(left, scrolledAcross(), 0.0)
+            },
+            lift(90)
+        )
+        val after = checkNotNull(editor.framed).box
+        assertEquals(VIEW_HEIGHT - 10f, frameOnScreen().bottom, 0.5f)
+        assertEquals(listOf(before[0], before[1], before[2]), listOf(after[0], after[1], after[2]))
+        assertEquals(2, editor.undoSteps)
+    }
+
+    @Test
+    fun aSquareStaysAsItWasWhenTheSystemTakesTheFingerOrASecondOneComesDown() {
+        placeSquare()
+        val placed = checkNotNull(editor.framed).mark
+        val start = frameOnScreen().topRight
+        val stretch = move(50, start + Offset(200f, 0f))
+        touchFrame(start, stretch, check { assertTrue(editor.movedFramed !== placed) }, taken(80))
+        assertSame(placed, checkNotNull(editor.framed).mark)
+        val two = Step.Fingers(80, listOf(start, start + Offset(300f, 300f)), pressed = true)
+        assertEquals(ViewerDragEnd.GESTURE, touchFrame(start, stretch, two))
+        assertSame(placed, checkNotNull(editor.framed).mark)
+        assertNull(editor.movedFramed)
+        assertEquals(1, editor.undoSteps)
+    }
+
+    @Test
+    fun aTouchedSquareStaysDrawnUnderAStillFinger() {
+        placeSquare()
+        val placed = checkNotNull(editor.framed).mark
+        touchFrame(frameOnScreen().center, check { assertEquals(listOf(placed), editor.shownMarks(0)) }, lift(400))
+        assertSame(placed, checkNotNull(editor.framed).mark)
+        assertEquals(listOf(placed), editor.shownMarks(0))
+        assertEquals(1, editor.undoSteps)
+    }
+
+    private fun placeSquare() {
+        editor.selectTool(ViewerEditTool.FORM_MARK)
+        editor.chooseFormSymbol(ViewerFormSymbol.SQUARE)
+        state.zoomBy(2f, 0.0, 0.0)
+        state.scrollBy(400.0, 1_000.0)
+        touchFrame(Offset(500f, 900f), lift(60))
+    }
+
+    private fun frameOnScreen(): Rect {
+        val box = checkNotNull(editor.framed).box
+        return checkNotNull(state.screenRect(0, Rect(box[0], box[1], box[2], box[3]))).inflate(reach.signatureMargin)
+    }
+
+    private fun scrolledAcross(): Double = checkNotNull(state.viewport).scrollX
+
+    @Test
     fun aLongPressWithoutABoxOpensTheTextAndSelectsTheWord() {
         box(WORDS)
         editor.commitTyping()

@@ -3,6 +3,7 @@ package hu.reelee81.reepdf.viewer
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 class ViewerStrokeBuilder(private val minDistance: Float) {
     private val xs = ArrayList<Float>()
@@ -132,6 +133,93 @@ internal object ViewerMarkHit {
         }
         finish()
         return polygons
+    }
+
+    fun seen(kind: ViewerMarkKind, path: ViewerMarkPath, width: Float, clip: FloatArray): FloatArray? {
+        val seen = Seen(clip)
+        for (points in flatten(path)) if (kind.fills) seen.polygon(points) else seen.stroke(points, width / 2)
+        return seen.box
+    }
+
+    private class Seen(private val clip: FloatArray) {
+        private val area = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
+
+        val box: FloatArray?
+            get() = area.takeIf { it[0] <= it[2] }
+
+        fun polygon(points: FloatArray) {
+            for (index in points.indices step 2) edge(points, index, (index + 2) % points.size)
+            for (x in floatArrayOf(clip[0], clip[2])) {
+                for (y in floatArrayOf(clip[1], clip[3])) if (inside(points, x, y)) include(x, y, x, y)
+            }
+        }
+
+        fun stroke(points: FloatArray, reach: Float) {
+            val last = points.size - 2
+            for (from in 0..max(last - 2, 0) step 2) line(points, from, min(from + 2, last), reach)
+        }
+
+        private fun line(points: FloatArray, from: Int, to: Int, reach: Float) {
+            val ax = points[from]
+            val ay = points[from + 1]
+            val bx = points[to]
+            val by = points[to + 1]
+            val left = min(ax, bx) - reach
+            val top = min(ay, by) - reach
+            val right = max(ax, bx) + reach
+            val bottom = max(ay, by) + reach
+            if (right <= clip[0] || left >= clip[2] || bottom <= clip[1] || top >= clip[3]) return
+            if (left >= clip[0] && right <= clip[2] && top >= clip[1] && bottom <= clip[3]) {
+                include(left, top, right, bottom)
+                return
+            }
+            disk(ax, ay, reach)
+            disk(bx, by, reach)
+            val length = hypot(bx - ax, by - ay)
+            if (length == 0f) return
+            val x = (ay - by) / length * reach
+            val y = (bx - ax) / length * reach
+            polygon(floatArrayOf(ax + x, ay + y, bx + x, by + y, bx - x, by - y, ax - x, ay - y))
+        }
+
+        private fun disk(x: Float, y: Float, reach: Float) {
+            val besideX = max(max(clip[0] - x, x - clip[2]), 0f)
+            val besideY = max(max(clip[1] - y, y - clip[3]), 0f)
+            if (besideX * besideX + besideY * besideY >= reach * reach) return
+            val halfWidth = sqrt(reach * reach - besideY * besideY)
+            val halfHeight = sqrt(reach * reach - besideX * besideX)
+            include(max(clip[0], x - halfWidth), max(clip[1], y - halfHeight), min(clip[2], x + halfWidth), min(clip[3], y + halfHeight))
+        }
+
+        private fun edge(points: FloatArray, from: Int, to: Int) {
+            var enter = 0f
+            var leave = 1f
+            for (axis in 0..1) {
+                val start = points[from + axis]
+                val length = points[to + axis] - start
+                if (length == 0f) {
+                    if (start < clip[axis] || start > clip[axis + 2]) return
+                    continue
+                }
+                val first = (clip[axis] - start) / length
+                val second = (clip[axis + 2] - start) / length
+                enter = max(enter, min(first, second))
+                leave = min(leave, max(first, second))
+            }
+            if (enter > leave) return
+            for (t in floatArrayOf(enter, leave)) {
+                val x = points[from] + (points[to] - points[from]) * t
+                val y = points[from + 1] + (points[to + 1] - points[from + 1]) * t
+                include(x, y, x, y)
+            }
+        }
+
+        private fun include(left: Float, top: Float, right: Float, bottom: Float) {
+            area[0] = min(area[0], left)
+            area[1] = min(area[1], top)
+            area[2] = max(area[2], right)
+            area[3] = max(area[3], bottom)
+        }
     }
 
     private fun distance(points: FloatArray, x: Float, y: Float, closed: Boolean): Float {

@@ -165,9 +165,11 @@ class MuPdfViewerEngine private constructor(
             val generation = base.get(GENERATION).asString()
             val cellValues = base.get(CELLS)
             val areaValues = base.get(AREAS)
+            val cropValues = base.get(CROPS)
             val cells = PdfPageEditData.cells(
                 FloatArray(cellValues.size()) { cellValues.get(it).asFloat() },
-                if (areaValues.isArray) FloatArray(areaValues.size()) { areaValues.get(it).asFloat() } else null
+                if (areaValues.isArray) FloatArray(areaValues.size()) { areaValues.get(it).asFloat() } else null,
+                if (cropValues.isArray) FloatArray(cropValues.size()) { cropValues.get(it).asFloat() } else null
             )
             val appended = ArrayList<PdfPageEditData.Stream>()
             val contents = dictionary.get(CONTENTS)
@@ -373,6 +375,7 @@ class MuPdfViewerEngine private constructor(
         private const val GENERATION = "Gen"
         private const val CELLS = "Cells"
         private const val AREAS = "Areas"
+        private const val CROPS = "Crops"
         private const val LAYER = "Layer"
         private const val SOURCE = "Source"
         private const val CONTENTS = "Contents"

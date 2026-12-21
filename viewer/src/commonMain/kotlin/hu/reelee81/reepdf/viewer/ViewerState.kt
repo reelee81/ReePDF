@@ -254,8 +254,7 @@ class ViewerState(
         editor.closePanel()
         editor.question = null
         editor.commitTyping()
-        val plan = editor.plan()
-        if (plan.isEmpty) {
+        if (!editor.state.hasChanges) {
             editMessage = ViewerEditMessage.NothingToSave
             return
         }
@@ -264,7 +263,8 @@ class ViewerState(
         val page = currentPage
         saveJob = scope.launch {
             try {
-                when (val result = saver(plan)) {
+                editor.awaitMarks()
+                when (val result = saver(editor.plan())) {
                     is ViewerEditSaveResult.Saved -> open(ViewerWait.Reason.OPENING_EDITED, page, opener = result.opener)
                     ViewerEditSaveResult.Unchanged -> {
                         stopWait()

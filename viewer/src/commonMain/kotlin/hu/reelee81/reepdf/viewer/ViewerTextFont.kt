@@ -14,6 +14,7 @@ class ViewerTextFont private constructor(
     private val codes: IntArray,
     private val glyphs: IntArray,
     private val advances: IntArray,
+    private val inks: ShortArray,
     val unitsPerEm: Int,
     val ascender: Int,
     val descender: Int,
@@ -25,6 +26,12 @@ class ViewerTextFont private constructor(
         val glyph = glyph(codePoint)
         if (glyph <= 0) return 0
         return advances[minOf(glyph, advances.lastIndex)] * THOUSAND / unitsPerEm
+    }
+
+    internal fun inkBox(codePoint: Int): FloatArray? {
+        val at = glyph(codePoint) * 4
+        if (at <= 0 || inks[at + 2] <= inks[at] || inks[at + 3] <= inks[at + 1]) return null
+        return FloatArray(4) { inks[at + it].toFloat() / unitsPerEm }
     }
 
     private fun glyph(codePoint: Int): Int {
@@ -67,13 +74,27 @@ class ViewerTextFont private constructor(
             val maxp = tables["maxp"] ?: throw IllegalArgumentException("The font has no maxp table")
             val hmtx = tables["hmtx"] ?: throw IllegalArgumentException("The font has no hmtx table")
             val cmap = tables["cmap"] ?: throw IllegalArgumentException("The font has no cmap table")
+            val loca = tables["loca"] ?: throw IllegalArgumentException("The font has no loca table")
+            val glyf = tables["glyf"] ?: throw IllegalArgumentException("The font has no glyf table")
             val unitsPerEm = data.u16(head + 18)
             require(unitsPerEm > 0) { "The font has no units per em" }
             val glyphCount = data.u16(maxp + 4)
             val metrics = data.u16(hhea + 34).coerceIn(1, glyphCount.coerceAtLeast(1))
             val advances = IntArray(metrics) { data.u16(hmtx + it * 4) }
             val (codes, glyphs) = characterMap(data, cmap, glyphCount)
-            return ViewerTextFont(codes, glyphs, advances, unitsPerEm, data.s16(hhea + 4), data.s16(hhea + 6), data.s16(hhea + 8))
+            val inks = inkBoxes(data, glyphCount, data.s16(head + 50) == 1, loca, glyf)
+            return ViewerTextFont(codes, glyphs, advances, inks, unitsPerEm, data.s16(hhea + 4), data.s16(hhea + 6), data.s16(hhea + 8))
+        }
+
+        private fun inkBoxes(data: Bytes, glyphCount: Int, longOffsets: Boolean, loca: Int, glyf: Int): ShortArray {
+            fun offset(glyph: Int): Int = if (longOffsets) data.u32(loca + glyph * 4) else data.u16(loca + glyph * 2) * 2
+            val inks = ShortArray(glyphCount * 4)
+            for (glyph in 0 until glyphCount) {
+                val start = offset(glyph)
+                if (offset(glyph + 1) <= start) continue
+                for (side in 0 until 4) inks[glyph * 4 + side] = data.s16(glyf + start + 2 + side * 2).toShort()
+            }
+            return inks
         }
 
         private fun characterMap(data: Bytes, cmap: Int, glyphCount: Int): Pair<IntArray, IntArray> {

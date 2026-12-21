@@ -277,6 +277,7 @@ class R8SmokeActivity : Activity() {
         step("viewer: aborted render, render, close while rendering") { viewerCore() }
         step("viewer: search, word selection, select all, copy") { viewerText() }
         step("editor: 2x2 labels, a neighbor's mark stays off a label whose crop is reset") { labelsCropReset() }
+        step("editor: 2x2 labels, a mark leaving its cropped label shows beyond the old border once the crop is reset") { labelsCropLeft() }
         step("editor: 2x2 fitted labels keep their size, no copy and no ghost") { labelsFit() }
     }
 
@@ -312,6 +313,41 @@ class R8SmokeActivity : Activity() {
                 val stray = countPixels(document, toPage, whole[0].area, ::isPen)
                 check(stray == 0) { "the reset label shows $stray pixels of its neighbor's mark" }
                 check(countPixels(document, toPage, whole[1].area, ::isPen) > 0) { "the neighbor lost its own mark" }
+            }
+        }
+    }
+
+    private fun labelsCropLeft() {
+        reset()
+        import(labelsPdf())
+        change(PdfLayoutChangeOperation.Change.Crop(0, LABEL_CROP, false))
+        change(PdfLayoutChangeOperation.Change.Rebuild(per()), LABELS_SCALED)
+        val cropped = recordedCells(nup)
+        val label = cropped[0].area
+        val y = (label.bottom + label.top) / 2
+        val end = label.right + LABEL_BEYOND
+        check(end + LABEL_PEN_WIDTH < cropped[1].area.left) { "the mark reaches the neighbor" }
+        val pen = PdfMark(
+            PdfMark.newId(), PdfMarkKind.PEN, PEN_COLOR, LABEL_PEN_WIDTH,
+            PdfMarkPath.Builder().moveTo(((label.left + label.right) / 2).toFloat(), y.toFloat()).lineTo(end.toFloat(), y.toFloat()).build(),
+            clip = doubleArrayOf(label.left, label.bottom, label.right, label.top)
+        )
+        val edited = File(dir, "labels_leave.pdf")
+        check(saveMarks(nup, edited, PdfMarkSave.Plan(added = mapOf(0 to listOf(pen))))) { "nothing saved" }
+        runBlocking { project(edited) }
+        check(sourceHasMark(0, pen.id)) { "the mark is missing from its own label's source" }
+        check(!sourceHasMark(1, pen.id)) { "the neighbor got the mark" }
+        change(PdfLayoutChangeOperation.Change.Crop(0, null, false))
+        val whole = recordedCells(nup)
+        val back = checkNotNull(PdfEditProjection.inverse(cropped[0].matrix))
+        val border = map(back, label.right, y).let { (x, sourceY) -> map(whole[0].matrix, x, sourceY) }
+        val tip = map(back, end, y).let { (x, sourceY) -> map(whole[0].matrix, x, sourceY) }
+        val beyond = NupArea(border.first + LABEL_EDGE_GAP, border.second - LABEL_PEN_WIDTH, tip.first - LABEL_EDGE_GAP, border.second + LABEL_PEN_WIDTH)
+        check(beyond.right > beyond.left) { "no room beyond the old border: $beyond" }
+        runBlocking {
+            withViewerDocument(nup) { document ->
+                val shown = countPixels(document, document.pageMarks(0).toPage, beyond, ::isPen)
+                check(shown > 0) { "the mark stops at the old crop border" }
             }
         }
     }
@@ -1561,6 +1597,8 @@ class R8SmokeActivity : Activity() {
         val NOTHING_VISIBLE = NupArea(0.0, 0.0, 0.0, 0.0)
         const val LABEL_ZOOM = 2f
         const val LABEL_STROKE_INSET = 4.0
+        const val LABEL_BEYOND = 10.0
+        const val LABEL_EDGE_GAP = 1.0
         const val LABEL_PEN_WIDTH = 3f
         const val LABEL_STRIP_WIDTH = 10f
         const val LABEL_BAND_FROM = 65.0

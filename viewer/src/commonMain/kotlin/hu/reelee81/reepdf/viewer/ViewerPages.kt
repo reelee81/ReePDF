@@ -540,12 +540,16 @@ private suspend fun AwaitPointerEventScope.dragFrame(
     down: PointerInputChange,
     touch: ViewerTouch,
     clock: CoroutineScope,
-    dragTo: (ViewerTextPoint) -> Unit
+    dragTo: (ViewerTextPoint) -> Unit,
+    grip: ViewerFrameGrip = ViewerFrameGrip.MOVE
 ): EdgeDragEnd = edgeScrollDrag(
     down = down,
     clock = clock,
     secondFingerEnds = true,
-    step = { finger, scale -> frameEdgeStep(state, page, finger, size.width, size.height, touch, scale) },
+    step = { finger, scale ->
+        val step = frameEdgeStep(state, page, finger, size.width, size.height, touch, scale)
+        Offset(if (grip.horizontal) step.x else 0f, if (grip.vertical) step.y else 0f)
+    },
     scroll = { step -> state.scrollBy(step.x.toDouble(), step.y.toDouble()) },
     moveTo = { finger, _ -> state.pointOn(page, finger.x, finger.y)?.let(dragTo) }
 )
@@ -584,9 +588,10 @@ internal fun frameGrab(state: ViewerState, position: Offset, touch: ViewerTouch,
             pressEnd(press)
         }
     }
+    val grip = editor.framedGrip ?: ViewerFrameGrip.MOVE
     return { down ->
         val drag = try {
-            dragFrame(state, page, down, touch, clock) { editor.dragFramed(it, pageWidth, pageHeight) }
+            dragFrame(state, page, down, touch, clock, { editor.dragFramed(it, pageWidth, pageHeight) }, grip)
         } catch (e: CancellationException) {
             editor.cancelGesture()
             throw e
@@ -612,7 +617,7 @@ private fun DrawScope.drawEditMarks(
 ) {
     val editor = state.editor
     val pages = state.layout ?: return
-    val marks = editor.addedMarks(page)
+    val marks = editor.shownMarks(page)
     val wet = editor.wet?.takeIf { it.page == page }
     val moved = editor.movedFramed?.takeIf { it.page == page }
     val framed = editor.framed?.takeIf { it.mark.page == page }
@@ -626,7 +631,6 @@ private fun DrawScope.drawEditMarks(
     clipRect(left, top, left + (pages.width(page) * zoom).toFloat(), top + (pages.height(page) * zoom).toFloat()) {
         for (mark in marks) drawMark(mark, left, top, zoom, glyphs, fonts, area)
         if (wet != null) drawMark(wet, left, top, zoom, glyphs, fonts, area)
-        if (moved != null) drawMark(moved, left, top, zoom, glyphs, fonts, area)
         if (open != null) {
             if (typing != null && typing.hasSelection) drawTypedSelection(open, typing, fonts, left, top, zoom, colors.selection)
             drawMark(open, left, top, zoom, glyphs, fonts, area)
@@ -643,7 +647,8 @@ private fun DrawScope.drawEditMarks(
     val box = moved?.let(ViewerFramedMark::boxOf) ?: framed?.box ?: return
     drawSignatureFrame(
         colors.cropFrame,
-        Rect(left + box[0] * zoom - margin, top + box[1] * zoom - margin, left + box[2] * zoom + margin, top + box[3] * zoom + margin)
+        Rect(left + box[0] * zoom - margin, top + box[1] * zoom - margin, left + box[2] * zoom + margin, top + box[3] * zoom + margin),
+        stretches = (moved ?: framed?.mark)?.kind?.stretches == true
     )
 }
 
@@ -901,16 +906,26 @@ internal fun Path.addQuads(quads: FloatArray, from: Int, until: Int, x: Double, 
     }
 }
 
-private fun DrawScope.drawSignatureFrame(color: Color, shown: Rect) {
+private fun DrawScope.drawSignatureFrame(color: Color, shown: Rect, stretches: Boolean = false) {
     drawRect(color, shown.topLeft, shown.size, style = Stroke(SIGNATURE_FRAME_WIDTH.toPx()))
     val length = PageCropperState.markLength(shown, SIGNATURE_MARK_LENGTH.toPx())
     val width = SIGNATURE_MARK_WIDTH.toPx()
     val corner = shown.bottomRight
     drawLine(color, corner, Offset(corner.x - length, corner.y), width, StrokeCap.Square)
     drawLine(color, corner, Offset(corner.x, corner.y - length), width, StrokeCap.Square)
+    if (!stretches) return
+    drawLine(color, shown.topRight, Offset(shown.right, shown.top + length), width, StrokeCap.Square)
+    drawLine(color, shown.bottomLeft, Offset(shown.left + length, shown.bottom), width, StrokeCap.Square)
 }
 
 private fun DrawScope.drawMark(mark: ViewerMark, left: Float, top: Float, zoom: Float, glyphs: ViewerTypedGlyphs, fonts: ViewerTextFonts?, area: Rect) {
+    val clip = mark.raised?.clip ?: return drawWholeMark(mark, left, top, zoom, glyphs, fonts, area)
+    clipRect(left + clip[0] * zoom, top + clip[1] * zoom, left + clip[2] * zoom, top + clip[3] * zoom) {
+        drawWholeMark(mark, left, top, zoom, glyphs, fonts, area)
+    }
+}
+
+private fun DrawScope.drawWholeMark(mark: ViewerMark, left: Float, top: Float, zoom: Float, glyphs: ViewerTypedGlyphs, fonts: ViewerTextFonts?, area: Rect) {
     val text = mark.text
     if (text != null) {
         if (fonts != null) with(glyphs) { drawTyped(mark, fonts.font(text.weight), left, top, zoom, area) }

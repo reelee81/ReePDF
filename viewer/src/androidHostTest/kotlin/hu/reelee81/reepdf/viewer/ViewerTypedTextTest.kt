@@ -6,6 +6,7 @@ import java.io.DataOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.zip.CRC32
+import kotlin.math.roundToInt
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,6 +31,56 @@ class ViewerTypedTextTest {
         }
         for (codePoint in intArrayOf('ő'.code, 'ű'.code, 'Ő'.code, 'Ű'.code, '–'.code, '€'.code, 'ß'.code, 'Ж'.code, 'Ω'.code)) assertTrue(regular.has(codePoint))
         for (codePoint in intArrayOf(0x4E2D, 0x05D0, 0x0627, 0x1F600, 0x2764, '\t'.code, '\n'.code)) assertFalse(regular.has(codePoint))
+    }
+
+    @Test
+    fun everyLetterHasTheInkBoxOfItsFontAndASpaceHasNone() {
+        fun box(weight: Int, letter: Char) = fonts.font(weight).inkBox(letter.code)?.map { (it * 2048).roundToInt() }
+
+        assertEquals(listOf(50, 0, 1175, 1456), box(400, 'T'))
+        assertEquals(listOf(140, -416, 1055, 1102), box(400, 'p'))
+        assertEquals(listOf(37, 0, 1254, 1456), box(900, 'T'))
+        assertEquals(listOf(161, 0, 1680, 1102), box(100, 'm'))
+        assertNull(box(400, ' '))
+        assertNull(regular.inkBox(0x4E2D))
+    }
+
+    private fun quadBoxes(path: ViewerMarkPath): List<List<Float>> = path.points.toList().chunked(8).map { quad ->
+        val xs = quad.filterIndexed { index, _ -> index % 2 == 0 }
+        val ys = quad.filterIndexed { index, _ -> index % 2 == 1 }
+        listOf(xs.min(), ys.min(), xs.max(), ys.max()).map { (it * 1000).roundToInt() / 1000f }
+    }
+
+    @Test
+    fun theLettersOfATextAreTheirOwnBoxesAlongItsLinesNotTheLinesThemselves() {
+        val text = ViewerMarkText.upright("Tp\n m", 400, 20f, 10f, 100f)
+        fun x(units: Int) = units / 2048f * 20f
+        val baseline = 100f + ViewerMarkText.ASCENT * 20f
+        val after = regular.advance('T'.code) / 1000f * 20f
+        val space = regular.advance(' '.code) / 1000f * 20f
+        val below = baseline + ViewerMarkText.LINE_HEIGHT * 20f
+        val expected = listOf(
+            listOf(10f + x(50), baseline - x(1456), 10f + x(1175), baseline),
+            listOf(10f + after + x(140), baseline - x(1102), 10f + after + x(1055), baseline + x(416)),
+            listOf(10f + space + x(139), below - x(1102), 10f + space + x(1657), below)
+        ).map { box -> box.map { (it * 1000).roundToInt() / 1000f } }
+
+        val letters = ViewerTypedPlacement.letters(text, regular)
+
+        assertEquals(expected, quadBoxes(letters))
+        assertEquals(List(3) { listOf(ViewerMarkPath.MOVE, ViewerMarkPath.LINE, ViewerMarkPath.LINE, ViewerMarkPath.LINE, ViewerMarkPath.CLOSE) }.flatten(), letters.verbs.toList())
+        assertSame(text.letters(regular), text.letters(regular))
+    }
+
+    @Test
+    fun theLettersOfATurnedTextTurnWithIt() {
+        val text = ViewerMarkText("T", 400, 20f, floatArrayOf(0f, 1f, -1f, 0f, 200f, 300f))
+        val top = ViewerMarkText.ASCENT * 20f
+
+        assertEquals(
+            listOf(listOf(200f + top - 1456 / 2048f * 20f, 300f + 50 / 2048f * 20f, 200f + top, 300f + 1175 / 2048f * 20f).map { (it * 1000).roundToInt() / 1000f }),
+            quadBoxes(ViewerTypedPlacement.letters(text, regular))
+        )
     }
 
     @Test
@@ -210,6 +261,16 @@ class ViewerTypedTextTest {
         val poster = ViewerTypedPlacement.placed(0, 0, "A", 400, 1000f, ViewerTextPoint(10f, 2000f), regular, 14400f, 14400f)
         val giant = ViewerTypedPlacement.resized(poster, regular, ViewerTextPoint(14400f, 14400f), 14400f, 14400f)
         assertEquals(ViewerMarkText.MAX_SIZE, giant.typed.size, 0.01f)
+    }
+
+    @Test
+    fun aSmallTextGrownToTheLargestAtOnceEndsAtThePageEdgeHoweverItIsTurned() {
+        for ((along, down) in listOf(1f to 0f, 0f to 1f, -1f to 0f, 0f to -1f)) for (place in 0..19) {
+            val text = ViewerMarkText("i", 400, 12f, floatArrayOf(along, down, down, -along, 100f + place * 71.37f, 100f + place * 107.73f))
+            val grown = ViewerTypedPlacement.resized(ViewerTypedPlacement.mark(0, 0, text, regular), regular, ViewerTextPoint(1e6f, 1e6f), 1684f, 2384f)
+            val frame = ViewerTypedPlacement.frame(grown.typed, regular)
+            assertEquals("turned $along, $down at $place", 0f, minOf(1684f - frame[2], 2384f - frame[3]), 0.001f)
+        }
     }
 
     @Test

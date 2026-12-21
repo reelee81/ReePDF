@@ -56,6 +56,28 @@ class PdfPageMarksTest {
     }
 
     @Test
+    fun marksAreListedInTheOrderTheyArePaintedTheAppendedOnesAboveEveryLayer() {
+        fun stream(number: Int, source: Int, vararg ids: String) =
+            PdfPageEditData.Stream(number, PdfMarkContent.write(ids.map { line(it, 10f, 10f) }, null), sourceIndex = source)
+        val cells = PdfPageEditData.cells(floatArrayOf(0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 1f, 0f, 0f, 1f, 100f, 0f, 2f, 1f, 0f, 0f, 1f, 200f, 0f))
+        fun order(vararg layers: PdfPageEditData.Stream) =
+            PdfPageEditData(PdfMatrix.IDENTITY, cells, listOf(stream(7, -1, "n", "o"), stream(8, -1, "p")), layers.toList()).read().marks.map { it.mark.id to it.stream }
+
+        assertEquals(
+            listOf("a" to 40, "b" to 40, "c" to 41, "n" to 7, "o" to 7, "p" to 8),
+            order(stream(40, 0, "a", "b"), stream(41, 1, "c"))
+        )
+        assertEquals(
+            listOf("a" to 40, "c" to 41, "d" to 41, "x" to 40, "x" to 41, "b" to 40, "e" to 41, "n" to 7, "o" to 7, "p" to 8),
+            order(stream(40, 0, "a", "x", "b"), stream(41, 1, "c", "d", "x", "e"))
+        )
+        assertEquals(
+            listOf("c" to 42, "y" to 41, "y" to 42, "x" to 40, "x" to 41, "b" to 40, "n" to 7, "o" to 7, "p" to 8),
+            order(stream(40, 0, "x", "b"), stream(41, 1, "y", "x"), stream(42, 2, "c", "y"))
+        )
+    }
+
+    @Test
     fun aLayerMarkCanOnlyBeHitWhereItsCellAndItsPieceShowIt() {
         val toPage = doubleArrayOf(1.0, 0.0, 0.0, -1.0, 0.0, 500.0)
         val cell = doubleArrayOf(0.5, 0.0, 0.0, 0.5, 100.0, 0.0)
@@ -71,6 +93,25 @@ class PdfPageMarksTest {
         val clip = data.read().marks.single().clip!!
 
         assertArrayEquals(floatArrayOf(120f, 380f, 180f, 500f), clip, 0.001f)
+    }
+
+    @Test
+    fun aMarkHiddenOnItsLabelStandsAtItsMiddleWithoutAnyAreaAlsoWhenOnlyAHairOfItIsLeft() {
+        val toPage = doubleArrayOf(1.0, 0.0, 0.0, -1.0, 0.0, 500.0)
+        val cells = PdfPageEditData.cells(floatArrayOf(0f, 1f, 0f, 0f, 1f, 0f, 0f), floatArrayOf(100f, 40f, 100f, 60f, 0f, 0f, 300f, 200f))
+        fun clip(left: Double, width: Double, layers: Boolean = true): FloatArray? {
+            val content = "q\n$left 40 $width 60 re W n\n".toByteArray() + PdfMarkContent.write(listOf(line("c", 150f, 50f)), null) + "Q\n".toByteArray()
+            val stream = PdfPageEditData.Stream(40, content, sourceIndex = 0)
+            val data = if (layers) PdfPageEditData(toPage, cells, emptyList(), listOf(stream)) else PdfPageEditData(toPage, cells, listOf(stream), emptyList())
+            return data.read().marks.single().clip
+        }
+        val middle = floatArrayOf(150f, 430f, 150f, 430f)
+
+        assertArrayEquals(middle, clip(20.0, 60.0), 0f)
+        assertArrayEquals(middle, clip(199.995, 50.0), 0f)
+        assertArrayEquals(floatArrayOf(199.5f, 400f, 200f, 460f), clip(199.5, 50.0), 0.001f)
+        assertArrayEquals(floatArrayOf(20f, 400f, 80f, 460f), clip(20.0, 60.0, layers = false), 0.001f)
+        assertArrayEquals(floatArrayOf(150f, 430f, 150f, 430f), clip(150.0, 0.0, layers = false), 0.001f)
     }
 
     @Test
@@ -90,6 +131,38 @@ class PdfPageMarksTest {
         val data = PdfPageEditData(PdfMatrix.IDENTITY, cells, emptyList(), listOf(PdfPageEditData.Stream(5, layer, sourceIndex = 0)))
 
         assertTrue(data.read().marks.single().clip!!.all { it.isNaN() })
+    }
+
+    @Test
+    fun everyLabelGivesWhatItShowsAndWhatItsPageKeepsInItsCellInPageSpace() {
+        val toPage = doubleArrayOf(1.0, 0.0, 0.0, -1.0, 0.0, 300.0)
+        val cells = PdfPageEditData.cells(
+            floatArrayOf(0f, 1f, 0f, 0f, 1f, 100f, 0f, 1f, 0f, 1f, -1f, 0f, 700f, 0f),
+            floatArrayOf(50f, 0f, 100f, 300f, 90f, 0f, 170f, 300f, 0f, 50f, 200f, 250f, 330f, 0f, 390f, 300f),
+            floatArrayOf(0f, 0f, 200f, 300f, 50f, 0f, 100f, 300f, 0f, 0f, 200f, 300f, 0f, 50f, 200f, 250f)
+        )
+
+        val labels = PdfPageEditData(toPage, cells, emptyList(), emptyList()).read().labels
+
+        assertEquals(2, labels.size)
+        assertArrayEquals(floatArrayOf(150f, 0f, 250f, 300f), labels[0].shown, 0.001f)
+        assertArrayEquals(floatArrayOf(100f, 0f, 260f, 300f), labels[0].own, 0.001f)
+        assertArrayEquals(floatArrayOf(400f, 100f, 650f, 300f), labels[1].shown, 0.001f)
+        assertArrayEquals(floatArrayOf(400f, 100f, 700f, 300f), labels[1].own, 0.001f)
+    }
+
+    @Test
+    fun aLabelWhosePageHasNoCropRecordOnlyKeepsWhatItShowsAndNoAreasMeanNoLabels() {
+        val values = floatArrayOf(0f, 1f, 0f, 0f, 1f, 100f, 0f, 1f, 1f, 0f, 0f, 1f, 1000f, 0f)
+        val areas = floatArrayOf(50f, 0f, 100f, 300f, 90f, 0f, 170f, 300f, 0f, 0f, 100f, 100f, 0f, 0f, 100f, 100f)
+
+        val label = PdfPageEditData(PdfMatrix.IDENTITY, PdfPageEditData.cells(values, areas), emptyList(), emptyList()).read().labels.single()
+
+        assertArrayEquals(floatArrayOf(150f, 0f, 250f, 300f), label.shown, 0.001f)
+        assertArrayEquals(label.shown, label.own, 0f)
+        assertTrue(PdfPageEditData(PdfMatrix.IDENTITY, PdfPageEditData.cells(values), emptyList(), emptyList()).read().labels.isEmpty())
+        val broken = PdfPageEditData(PdfMatrix.IDENTITY, PdfPageEditData.cells(values, areas, floatArrayOf(1f)), emptyList(), emptyList()).read().labels
+        assertArrayEquals(label.shown, broken.single().own, 0f)
     }
 
     @Test

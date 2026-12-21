@@ -136,6 +136,7 @@ class ViewerStringsTest {
             "edit_form_check",
             "edit_form_dash",
             "edit_form_dot",
+            "edit_form_square",
             "edit_vector_signature",
             "edit_eraser",
             "edit_erase_visible",

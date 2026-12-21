@@ -317,6 +317,55 @@ class PdfTypedMarkTest {
     }
 
     @Test
+    fun aTypedMarkWrittenAgainForAMarkUnderItKeepsItsOwnTextAndFontInTheLayer() {
+        val area = areas()[1]
+        val under = { id: String, color: Int -> pen(id, area.left + 10, area.top - 25, area.right - 10, area.top - 25, color) }
+        project(save(mapOf(0 to listOf(under("a", 0xDD0000), typed("t", "Keep me", 500, 13f, area.left + 12, area.top - 20)))))
+        build()
+        fun written() = layer(1)!!.let { content -> PdfMarkContent.read(content).last().let { String(content, it.start, it.end - it.start, Charsets.ISO_8859_1) } }
+        fun place() = PdfMarkContent.read(layer(1)!!).last().mark.text!!.matrix
+        val (text, fontNames) = written() to layerFonts(1).keys
+        val matrix = place()
+        val size = File(dir, "source_temp/0001.pdf").length()
+
+        for (round in 1..3) {
+            val copy = typed("t", "Keep me", 500, 13f, area.left + 12, area.top - 20).let {
+                PdfMark(it.id, it.kind, it.color, it.width, it.path, it.text, doubleArrayOf(area.left, area.bottom, area.right, area.top))
+            }
+            val gone = setOf("a", "a${round - 1}", "t")
+            project(write(PdfMarkSave.Plan(mapOf(0 to listOf(under("a$round", round), copy)), layerCopies().associateWith { PdfStreamEdit(false, gone) })))
+            build()
+        }
+
+        assertEquals(listOf("a3", "t"), PdfMarkContent.read(layer(1)!!).map { it.mark.id })
+        assertEquals(text, written())
+        assertArrayEquals(matrix, place(), 1e-9)
+        assertEquals(fontNames, layerFonts(1).keys)
+        assertTrue(File(dir, "source_temp/0001.pdf").length() - size < 300)
+    }
+
+    @Test
+    fun aTypedMarkInAnotherLookStaysInItsPlaceAndLeavesNoOldFontBehind() {
+        val area = areas()[1]
+        project(save(mapOf(0 to listOf(typed("t", "Keep me", 500, 13f, area.left + 12, area.top - 20), pen("u", area.left + 10, area.top - 25, area.right - 10, area.top - 25)))))
+        val matrix = PdfMarkContent.read(layer(1)!!).first().mark.text!!.matrix
+        for ((weight, color) in listOf(700 to 0xDD0000, 700 to 0x202FB0, 900 to 0x202FB0)) {
+            build()
+            val restyled = typed("t", "Keep me", weight, 13f, area.left + 12, area.top - 20, color).let {
+                PdfMark(it.id, it.kind, it.color, it.width, it.path, it.text, doubleArrayOf(area.left, area.bottom, area.right, area.top))
+            }
+            val upper = pen("n$weight", area.left + 10, area.top - 25, area.right - 10, area.top - 25)
+            project(write(PdfMarkSave.Plan(mapOf(0 to listOf(restyled, upper)), layerCopies().associateWith { PdfStreamEdit(false, setOf("t", "u", "n700")) })))
+
+            val marks = PdfMarkContent.read(layer(1)!!).map { it.mark }
+            assertEquals(listOf("t", "n$weight"), marks.map { it.id })
+            assertEquals(listOf(weight, color), listOf(marks.first().text!!.weight, marks.first().color))
+            assertArrayEquals(matrix, marks.first().text!!.matrix, 0.01)
+            assertEquals(1, layerFonts(1).size)
+        }
+    }
+
+    @Test
     fun aTypedMarkErasedBeforeItsProjectionTakesItsFontOffThePage() {
         val area = areas()[2]
         val first = save(mapOf(0 to listOf(typed("t", "only on the sheet", 400, 12f, area.left + 10, area.top - 20))))
@@ -381,8 +430,8 @@ class PdfTypedMarkTest {
     private fun typed(id: String, text: String, weight: Int, size: Float, left: Double, top: Double, color: Int = 0) =
         PdfMark(id, PdfMarkKind.TYPED, color, 0f, PdfMarkPath(ByteArray(0), FloatArray(0)), PdfMarkText(text, weight, size, doubleArrayOf(1.0, 0.0, 0.0, 1.0, left, top)))
 
-    private fun pen(id: String, x1: Double, y1: Double, x2: Double, y2: Double) = PdfMark(
-        id, PdfMarkKind.PEN, 0xDD0000, 3f,
+    private fun pen(id: String, x1: Double, y1: Double, x2: Double, y2: Double, color: Int = 0xDD0000) = PdfMark(
+        id, PdfMarkKind.PEN, color, 3f,
         PdfMarkPath.Builder().moveTo(x1.toFloat(), y1.toFloat()).lineTo(x2.toFloat(), y2.toFloat()).build()
     )
 

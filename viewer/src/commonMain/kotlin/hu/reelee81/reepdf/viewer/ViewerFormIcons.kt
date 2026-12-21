@@ -13,6 +13,7 @@ import kotlin.math.hypot
 internal object ViewerFormIcons {
     const val VIEWPORT = 24f
     const val DRAWING = 20f
+    const val SQUARE = 18f
     const val STROKE = 2f
     private const val EPSILON = 1e-9
 
@@ -44,6 +45,7 @@ internal object ViewerFormIcons {
     }
 
     private fun scaleOf(symbol: ViewerFormSymbol): Double {
+        if (symbol.kind.stretches) return SQUARE.toDouble()
         if (symbol.kind.fills) return DRAWING.toDouble()
         val circle = circles.getValue(symbol)
         val points = outline(symbol)

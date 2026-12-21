@@ -2,6 +2,8 @@ package hu.reelee81.reepdf.pdf
 
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 
 enum class PdfMarkKind(internal val code: String) {
@@ -15,10 +17,11 @@ enum class PdfMarkKind(internal val code: String) {
     BOX_X("BoxX"),
     BOX_CHECK("BoxCheck"),
     BOX_DASH("BoxDash"),
-    BOX_DOT("BoxDot");
+    BOX_DOT("BoxDot"),
+    BOX_SQUARE("BoxSquare");
 
     internal val fills: Boolean
-        get() = this == TEXT_HIGHLIGHT || this == UNDERLINE || this == STRIKETHROUGH || this == TYPED || this == BOX_DOT
+        get() = this == TEXT_HIGHLIGHT || this == UNDERLINE || this == STRIKETHROUGH || this == TYPED || this == BOX_DOT || this == BOX_SQUARE
 
     internal val translucent: Boolean
         get() = this == HIGHLIGHTER || this == TEXT_HIGHLIGHT
@@ -34,16 +37,20 @@ class PdfMark(
     val color: Int,
     val width: Float,
     val path: PdfMarkPath,
-    val text: PdfMarkText? = null
+    val text: PdfMarkText? = null,
+    val clip: DoubleArray? = null
 ) {
     init {
         require(id.isNotEmpty() && id.all { it in 'a'..'z' || it in '0'..'9' }) { "Invalid mark id $id" }
         require(width >= 0f && width.isFinite()) { "Invalid mark width $width" }
         require((kind == PdfMarkKind.TYPED) == (text != null)) { "Only a typed mark carries text" }
+        require(clip == null || (clip.size == 4 && clip.all { it.isFinite() })) { "Invalid mark area" }
     }
 
-    fun transformed(matrix: DoubleArray): PdfMark =
-        PdfMark(id, kind, color, (width * PdfMarkPath.scaleOf(matrix)).toFloat(), path.transformed(matrix), text?.transformed(matrix))
+    fun transformed(matrix: DoubleArray): PdfMark = PdfMark(
+        id, kind, color, (width * PdfMarkPath.scaleOf(matrix)).toFloat(), path.transformed(matrix), text?.transformed(matrix),
+        clip?.let { PdfMatrix.bounds(it, matrix) }
+    )
 
     companion object {
         const val ALPHA = 0.4f
@@ -177,4 +184,22 @@ internal object PdfMatrix {
         first[4] * then[0] + first[5] * then[2] + then[4],
         first[4] * then[1] + first[5] * then[3] + then[5]
     )
+
+    fun bounds(box: DoubleArray, matrix: DoubleArray): DoubleArray {
+        var left = Double.POSITIVE_INFINITY
+        var bottom = Double.POSITIVE_INFINITY
+        var right = Double.NEGATIVE_INFINITY
+        var top = Double.NEGATIVE_INFINITY
+        for (x in doubleArrayOf(box[0], box[2])) {
+            for (y in doubleArrayOf(box[1], box[3])) {
+                val px = matrix[0] * x + matrix[2] * y + matrix[4]
+                val py = matrix[1] * x + matrix[3] * y + matrix[5]
+                left = min(left, px)
+                bottom = min(bottom, py)
+                right = max(right, px)
+                top = max(top, py)
+            }
+        }
+        return doubleArrayOf(left, bottom, right, top)
+    }
 }

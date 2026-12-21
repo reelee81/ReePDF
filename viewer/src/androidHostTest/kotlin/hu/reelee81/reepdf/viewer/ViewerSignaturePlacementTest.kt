@@ -42,6 +42,19 @@ class ViewerSignaturePlacementTest {
     }
 
     @Test
+    fun theAreasTogetherCoverABoxOnlyWhereNoGapIsLeft() {
+        val (left, right) = floatArrayOf(0f, 0f, 50f, 100f) to floatArrayOf(50f, 0f, 120f, 100f)
+        val across = floatArrayOf(30f, 10f, 80f, 20f)
+
+        assertTrue(ViewerSignaturePlacement.covers(listOf(left, right), across))
+        assertFalse(ViewerSignaturePlacement.covers(listOf(left), across))
+        assertFalse(ViewerSignaturePlacement.covers(listOf(left, floatArrayOf(51f, 0f, 120f, 100f)), across))
+        assertFalse(ViewerSignaturePlacement.covers(listOf(left, floatArrayOf(50f, 15f, 120f, 100f)), across))
+        assertTrue(ViewerSignaturePlacement.covers(listOf(left, floatArrayOf(50f, 0f, 120f, 15f), floatArrayOf(40f, 15f, 90f, 30f)), across))
+        assertFalse(ViewerSignaturePlacement.covers(emptyList(), across))
+    }
+
+    @Test
     fun resizingKeepsTheProportionTheTopLeftCornerAndAMinimumSize() {
         val mark = line()
         val box = ViewerSignaturePlacement.box(mark.path, mark.width)
@@ -67,6 +80,63 @@ class ViewerSignaturePlacementTest {
         assertFalse(ViewerSignaturePlacement.onHandle(box, ViewerTextPoint(10f, 10f), 3f))
         assertTrue(ViewerSignaturePlacement.inside(box, ViewerTextPoint(9f, 30f), 1f))
         assertFalse(ViewerSignaturePlacement.inside(box, ViewerTextPoint(8f, 30f), 1f))
+    }
+
+    private fun gripsAt(frame: FloatArray, stretches: Boolean, vararg points: Pair<Float, Float>): List<ViewerFrameGrip?> =
+        points.map { (x, y) -> ViewerSignaturePlacement.gripAt(frame, ViewerTextPoint(x, y), 24f, 8f, stretches) }
+
+    @Test
+    fun everyOtherFrameHasOnlyItsCornerToResizeAndTheRestToMove() {
+        val large = floatArrayOf(100f, 100f, 300f, 200f)
+
+        assertEquals(
+            listOf(ViewerFrameGrip.CORNER, ViewerFrameGrip.CORNER, ViewerFrameGrip.MOVE, ViewerFrameGrip.MOVE, ViewerFrameGrip.MOVE, null, null),
+            gripsAt(large, false, 300f to 200f, 280f to 190f, 300f to 100f, 100f to 200f, 92f to 92f, 91f to 150f, 310f to 100f)
+        )
+        assertEquals(
+            listOf(ViewerFrameGrip.CORNER, ViewerFrameGrip.MOVE),
+            gripsAt(floatArrayOf(0f, 0f, 24f, 24f), false, 12f to 12f, 2f to 2f)
+        )
+    }
+
+    @Test
+    fun aFrameThatStretchesHasAHandleAtThreeOfItsCornersAndMovesEverywhereElse() {
+        val large = floatArrayOf(100f, 100f, 300f, 200f)
+
+        assertEquals(
+            listOf(ViewerFrameGrip.WIDTH, ViewerFrameGrip.WIDTH, ViewerFrameGrip.WIDTH, ViewerFrameGrip.WIDTH),
+            gripsAt(large, true, 300f to 100f, 300f to 122f, 280f to 110f, 320f to 88f)
+        )
+        assertEquals(
+            listOf(ViewerFrameGrip.HEIGHT, ViewerFrameGrip.HEIGHT, ViewerFrameGrip.HEIGHT, ViewerFrameGrip.HEIGHT),
+            gripsAt(large, true, 100f to 200f, 122f to 200f, 110f to 180f, 88f to 220f)
+        )
+        assertEquals(listOf(ViewerFrameGrip.CORNER, ViewerFrameGrip.CORNER), gripsAt(large, true, 300f to 200f, 280f to 190f))
+        assertEquals(
+            listOf(ViewerFrameGrip.MOVE, ViewerFrameGrip.MOVE, ViewerFrameGrip.MOVE, ViewerFrameGrip.MOVE),
+            gripsAt(large, true, 100f to 100f, 200f to 150f, 300f to 150f, 200f to 200f)
+        )
+        assertEquals(listOf(null, null, null), gripsAt(large, true, 309f to 150f, 200f to 209f, 91f to 91f))
+    }
+
+    @Test
+    fun theMiddleOfASmallFrameThatStretchesMovesAndEveryHandleIsTakenAtItsOwnCorner() {
+        val small = floatArrayOf(0f, 0f, 24f, 24f)
+
+        assertEquals(
+            listOf(ViewerFrameGrip.MOVE, ViewerFrameGrip.MOVE, ViewerFrameGrip.MOVE, ViewerFrameGrip.MOVE),
+            gripsAt(small, true, 12f to 12f, 17f to 17f, 2f to 2f, -6f to -6f)
+        )
+        assertEquals(
+            listOf(ViewerFrameGrip.WIDTH, ViewerFrameGrip.HEIGHT, ViewerFrameGrip.CORNER, ViewerFrameGrip.CORNER),
+            gripsAt(small, true, 24f to 4f, 4f to 24f, 24f to 24f, 19f to 23f)
+        )
+        assertEquals(listOf(ViewerFrameGrip.WIDTH, ViewerFrameGrip.HEIGHT), gripsAt(small, true, 16f to -10f, -10f to 16f))
+        val flat = floatArrayOf(0f, 0f, 200f, 10f)
+        assertEquals(
+            listOf(ViewerFrameGrip.WIDTH, ViewerFrameGrip.CORNER, ViewerFrameGrip.HEIGHT, ViewerFrameGrip.MOVE),
+            gripsAt(flat, true, 200f to 2f, 200f to 12f, 2f to 12f, 100f to 5f)
+        )
     }
 
     private fun line() = ViewerMark(

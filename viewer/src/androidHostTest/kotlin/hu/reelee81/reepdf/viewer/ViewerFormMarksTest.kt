@@ -13,12 +13,20 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ViewerFormMarksTest {
     private fun place(symbol: ViewerFormSymbol, width: Float = 1f, size: Float = 12f, at: ViewerTextPoint = ViewerTextPoint(50f, 50f)) =
         ViewerFormMarks.place(symbol, 0x202FB0, width, size, 3, at, 100f, 100f)
+
+    private val centered = ViewerFormSymbol.entries - ViewerFormSymbol.SQUARE
+
+    private fun rectangle(left: Float, top: Float, right: Float, bottom: Float) = ViewerMark(
+        3, ViewerMarkKind.BOX_SQUARE, 0x202FB0, 0f,
+        ViewerMarkPath(ViewerFormMarks.shape(ViewerFormSymbol.SQUARE).verbs, floatArrayOf(left, top, right, top, right, bottom, left, bottom))
+    )
 
     private fun turned(mark: ViewerMark): ViewerMark {
         val points = mark.path.points
@@ -27,8 +35,8 @@ class ViewerFormMarksTest {
     }
 
     @Test
-    fun everySymbolIsDrawnInsideItsUnitBoxAndTheDotIsAClosedCircleOfHalfTheBox() {
-        for (symbol in ViewerFormSymbol.entries) {
+    fun everySymbolIsDrawnInsideItsUnitBoxTheDotIsAClosedCircleOfHalfTheBoxAndTheSquareIsTheBoxItself() {
+        for (symbol in centered) {
             val points = ViewerFormMarks.shape(symbol).points
             assertTrue(symbol.name, points.all { it in 0.1f..0.9f })
         }
@@ -40,12 +48,21 @@ class ViewerFormMarksTest {
         assertEquals(ViewerMarkPath.CLOSE, dot.verbs.last())
         val box = ViewerSignaturePlacement.box(dot, 0f)
         assertArrayEquals(floatArrayOf(0.25f, 0.25f, 0.75f, 0.75f), box, 0.0001f)
-        assertEquals(listOf(ViewerMarkKind.BOX_X, ViewerMarkKind.BOX_CHECK, ViewerMarkKind.BOX_DASH, ViewerMarkKind.BOX_DOT), ViewerFormSymbol.entries.map { it.kind })
+        val square = ViewerFormMarks.shape(ViewerFormSymbol.SQUARE)
+        assertEquals(
+            listOf(ViewerMarkPath.MOVE, ViewerMarkPath.LINE, ViewerMarkPath.LINE, ViewerMarkPath.LINE, ViewerMarkPath.CLOSE),
+            square.verbs.toList()
+        )
+        assertArrayEquals(floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f), square.points, 0f)
+        assertEquals(
+            listOf(ViewerMarkKind.BOX_X, ViewerMarkKind.BOX_CHECK, ViewerMarkKind.BOX_DASH, ViewerMarkKind.BOX_DOT, ViewerMarkKind.BOX_SQUARE),
+            ViewerFormSymbol.entries.map { it.kind }
+        )
     }
 
     @Test
     fun everySymbolHasItsWeightInTheMiddleAndStaysInsideTheOldMargins() {
-        for (symbol in ViewerFormSymbol.entries) {
+        for (symbol in centered) {
             val path = ViewerFormMarks.shape(symbol)
             val p = path.points
             var length = 0.0
@@ -147,6 +164,142 @@ class ViewerFormMarksTest {
         assertArrayEquals(floatArrayOf(44f, 44f, 100f, 100f), ViewerFormMarks.box(largest), 0.001f)
     }
 
+    private fun body(mark: ViewerMark) = ViewerFramedMark(mark, emptySet()).body
+
+    @Test
+    fun aSmallMarkGrownToTheLargestAtOnceEndsAtThePageEdge() {
+        for (symbol in ViewerFormSymbol.entries) for (place in 0..19) {
+            val at = ViewerTextPoint(100f + place * 71.37f, 100f + place * 107.73f)
+            val mark = ViewerFormMarks.place(symbol, 0x202FB0, 1f, 12f, 0, at, 1684f, 2384f)
+            val grown = body(ViewerFormMarks.resized(mark, body(mark), ViewerTextPoint(1e6f, 1e6f), 1684f, 2384f))
+            assertEquals("$symbol at $place", 0f, minOf(1684f - grown[2], 2384f - grown[3]), 0.002f)
+        }
+    }
+
+    private fun assertSides(expected: List<Float>, actual: FloatArray) = assertArrayEquals(expected.toFloatArray(), actual, 0.001f)
+
+    @Test
+    fun aNewSquareIsAsTallAsTheXInsideTheSameFrameWhateverTheLineWidthIs() {
+        val square = place(ViewerFormSymbol.SQUARE, width = 2.5f)
+
+        assertEquals(ViewerMarkKind.BOX_SQUARE, square.kind)
+        assertTrue(square.kind.fills && square.kind.formMark && square.kind.stretches)
+        assertEquals(0f, square.width, 0f)
+        assertArrayEquals(floatArrayOf(45f, 45f, 55f, 45f, 55f, 55f, 45f, 55f), square.path.points, 0.001f)
+        assertSides(listOf(44f, 44f, 56f, 56f), ViewerFormMarks.box(square))
+        assertSides(listOf(45f, 45f, 55f, 55f), body(square))
+        assertEquals(12f, ViewerFormMarks.size(square), 0.001f)
+        val x = place(ViewerFormSymbol.X)
+        val ink = ViewerSignaturePlacement.box(x.path, x.width)
+        assertEquals(ink[3] - ink[1], body(square)[3] - body(square)[1], 0.15f)
+        assertSides(ViewerFormMarks.box(x).toList(), ViewerFormMarks.box(square))
+        assertEquals(listOf(ViewerFormSymbol.SQUARE), ViewerFormSymbol.entries.filter { it.kind.stretches })
+    }
+
+    @Test
+    fun theCornerKeepsTheShapeOfARectangleAndItsShorterSideNeverGetsSmallerThanTheSmallestDot() {
+        val mark = rectangle(20f, 40f, 60f, 50f)
+        fun resized(x: Float, y: Float) = ViewerFormMarks.resized(mark, body(mark), ViewerTextPoint(x, y), 100f, 100f)
+
+        assertSides(listOf(20f, 40f, 100f, 60f), body(resized(100f, 60f)))
+        assertSides(listOf(20f, 40f, 100f, 60f), body(resized(500f, 500f)))
+        assertSides(listOf(19f, 39f, 101f, 61f), ViewerFormMarks.box(resized(500f, 500f)))
+        assertSides(listOf(20f, 40f, 28f, 42f), body(resized(-500f, -500f)))
+        assertSides(listOf(19f, 39f, 29f, 43f), ViewerFormMarks.box(resized(-500f, -500f)))
+    }
+
+    @Test
+    fun theSmallestFrameIsFourPointsForEverySymbolTheSquareTooAndForOneTurnedFromAThinRectangle() {
+        for (symbol in ViewerFormSymbol.entries) {
+            val mark = place(symbol)
+            val smallest = ViewerFormMarks.resized(mark, body(mark), ViewerTextPoint(0f, 0f), 100f, 100f)
+            assertEquals(symbol.name, 4f, ViewerFormMarks.size(smallest), 0.001f)
+        }
+        val ink = ViewerFormMarks.resized(place(ViewerFormSymbol.DOT), ViewerFormMarks.box(place(ViewerFormSymbol.DOT)), ViewerTextPoint(0f, 0f), 100f, 100f)
+            .let { ViewerSignaturePlacement.box(it.path, 0f) }
+        assertEquals(ViewerFormMarks.MIN_SIDE, ink[2] - ink[0], 0.001f)
+        val thin = rectangle(20f, 40f, 80f, 42f)
+        for (symbol in centered) {
+            val turned = ViewerFormMarks.restyled(thin, symbol, 0, 1f)
+            assertArrayEquals(symbol.name, floatArrayOf(48f, 39f, 52f, 43f), ViewerFormMarks.placement(turned).square(), 0.001f)
+        }
+    }
+
+    @Test
+    fun aSideHandleMovesOnlyItsOwnSideBetweenTheSmallestSizeAndThePageEdge() {
+        val mark = place(ViewerFormSymbol.SQUARE, at = ViewerTextPoint(33.37f, 61.13f))
+        val box = body(mark)
+        fun stretched(grip: ViewerFrameGrip, x: Float, y: Float) = ViewerFormMarks.stretched(mark, box, grip, ViewerTextPoint(x, y), 100f, 90f)
+
+        val wide = stretched(ViewerFrameGrip.WIDTH, 80f, 5f)
+        assertSides(listOf(box[0], box[1], 80f, box[3]), body(wide))
+        assertSides(listOf(box[0] - 1, box[1] - 1, 81f, box[3] + 1), ViewerFormMarks.box(wide))
+        for (index in 1 until mark.path.points.size step 2) assertEquals(mark.path.points[index], wide.path.points[index], 0f)
+        assertSides(listOf(box[0], box[1], 100f, box[3]), body(stretched(ViewerFrameGrip.WIDTH, 900f, 900f)))
+        assertSides(listOf(box[0], box[1], box[0] + 2f, box[3]), body(stretched(ViewerFrameGrip.WIDTH, -900f, 900f)))
+        val tall = stretched(ViewerFrameGrip.HEIGHT, 5f, 80f)
+        assertSides(listOf(box[0], box[1], box[2], 80f), body(tall))
+        for (index in mark.path.points.indices step 2) assertEquals(mark.path.points[index], tall.path.points[index], 0f)
+        assertSides(listOf(box[0], box[1], box[2], 90f), body(stretched(ViewerFrameGrip.HEIGHT, 900f, 900f)))
+        assertSides(listOf(box[0], box[1], box[2], box[1] + 2f), body(stretched(ViewerFrameGrip.HEIGHT, 900f, -900f)))
+        assertEquals(listOf(mark.page, mark.kind, mark.color, mark.width), listOf(wide.page, wide.kind, wide.color, wide.width))
+    }
+
+    @Test
+    fun aRectangleSmallerThanTheSmallestSizeKeepsTheSideItsHandleDoesNotMove() {
+        val flat = rectangle(10f, 10f, 50f, 11f)
+
+        val wider = ViewerFormMarks.stretched(flat, body(flat), ViewerFrameGrip.WIDTH, ViewerTextPoint(70f, 11f), 100f, 100f)
+
+        assertSides(listOf(10f, 10f, 70f, 11f), body(wider))
+        assertSides(listOf(9.5f, 9.5f, 70.5f, 11.5f), ViewerFormMarks.box(wider))
+    }
+
+    @Test
+    fun anotherSymbolSitsInTheMiddleOfARectangleAsLargeAsItsShorterSideAndTurnedWithIt() {
+        val wide = rectangle(0f, 20f, 100f, 30f)
+        val tall = rectangle(70f, 0f, 80f, 60f)
+
+        for (symbol in centered) {
+            val inWide = ViewerFormMarks.restyled(wide, symbol, 0xDD0000, 1f)
+            assertEquals(symbol.kind, inWide.kind)
+            assertArrayEquals(symbol.name, floatArrayOf(44f, 19f, 56f, 31f), ViewerFormMarks.placement(inWide).square(), 0.001f)
+            assertArrayEquals(symbol.name, floatArrayOf(69f, 24f, 81f, 36f), ViewerFormMarks.placement(ViewerFormMarks.restyled(tall, symbol, 0, 1f)).square(), 0.001f)
+        }
+        val check = ViewerFormMarks.restyled(turned(wide), ViewerFormSymbol.CHECK, 0xDD0000, 1f)
+        assertArrayEquals(turned(ViewerFormMarks.restyled(wide, ViewerFormSymbol.CHECK, 0xDD0000, 1f)).path.points, check.path.points, 0.001f)
+        assertEquals(12f, ViewerFormMarks.size(wide), 0.001f)
+    }
+
+    @Test
+    fun theSquareTakesTheFrameOfAnotherSymbolAndGivesTheSameFrameBackAtEverySize() {
+        for (size in listOf(1.5f, 3f, 4f, 12f, 37.5f)) {
+            val x = turned(place(ViewerFormSymbol.X, width = 2f, size = size))
+            val square = ViewerFormMarks.restyled(x, ViewerFormSymbol.SQUARE, 0x202FB0, 2f)
+            assertEquals(0f, square.width, 0f)
+            assertEquals(size, ViewerFormMarks.size(square), 0.001f)
+            assertSides(ViewerFormMarks.placement(x).square().toList(), ViewerFormMarks.box(square))
+            assertEquals(maxOf(size - 2f, size / 2f), body(square)[2] - body(square)[0], 0.001f)
+            assertArrayEquals(x.path.points, ViewerFormMarks.restyled(square, ViewerFormSymbol.X, 0x202FB0, 2f).path.points, 0.001f)
+        }
+    }
+
+    @Test
+    fun aRectangleKeepsItsShapeWhenOnlyItsColorChanges() {
+        val wide = rectangle(0f, 20f, 100f, 30f)
+        val red = ViewerFormMarks.restyled(wide, ViewerFormSymbol.SQUARE, 0xDD0000, 2.5f)
+
+        assertEquals(0xDD0000, red.color)
+        assertSame(wide.path, red.path)
+        assertEquals(0f, red.width, 0f)
+    }
+
+    @Test
+    fun aRectangleWithoutAnAreaIsBoxedByItsLongerSide() {
+        assertArrayEquals(floatArrayOf(10f, 0f, 30f, 20f), ViewerFormMarks.placement(rectangle(10f, 10f, 30f, 10f)).square(), 0.001f)
+        assertEquals(0f, ViewerFormMarks.size(rectangle(10f, 10f, 10f, 10f)), 0f)
+    }
+
     @Test
     fun theBoxCoversTheInkOfAThickMark() {
         val thick = place(ViewerFormSymbol.DASH, width = 10f)
@@ -160,7 +313,7 @@ class ViewerFormMarksTest {
     }
 
     @Test
-    fun everyLineIconIsTwentyUnitsOnItsLongerSideTwoUnitsWideAndTheDotIsHalfTheDrawing() {
+    fun everyLineIconIsTwentyUnitsOnItsLongerSideTwoUnitsWideTheDotIsHalfTheDrawingAndTheSquareEighteenUnits() {
         for (symbol in ViewerFormSymbol.entries) {
             val icon = ViewerFormIcons.of(symbol)
             val path = icon.root[0] as VectorPath
@@ -168,7 +321,7 @@ class ViewerFormMarksTest {
             assertEquals(24f, icon.viewportWidth, 0f)
             assertEquals(24f, icon.viewportHeight, 0f)
             assertEquals(ViewerFormIcons.nodes(symbol), path.pathData)
-            if (symbol == ViewerFormSymbol.DOT) {
+            if (symbol.kind.fills) {
                 assertNotNull(path.fill)
                 assertNull(path.stroke)
             } else {
@@ -179,7 +332,7 @@ class ViewerFormMarksTest {
                 assertEquals(StrokeJoin.Round, path.strokeLineJoin)
             }
         }
-        for (symbol in ViewerFormSymbol.entries.filter { it != ViewerFormSymbol.DOT }) {
+        for (symbol in ViewerFormSymbol.entries.filter { !it.kind.fills }) {
             val ink = iconInk(symbol)
             val width = ink.maxOf { it[0] } - ink.minOf { it[0] } + 2f
             val height = ink.maxOf { it[1] } - ink.minOf { it[1] } + 2f
@@ -190,6 +343,9 @@ class ViewerFormMarksTest {
         assertEquals(PathNode.Close, dot.last())
         assertEquals(17f, (dot.first() as PathNode.MoveTo).x, 0.001f)
         assertEquals(12f, (dot.first() as PathNode.MoveTo).y, 0.001f)
+        val square = ViewerFormIcons.nodes(ViewerFormSymbol.SQUARE)
+        assertEquals(PathNode.Close, square.last())
+        assertEquals(listOf(3f to 3f, 21f to 3f, 21f to 21f, 3f to 21f), iconInk(ViewerFormSymbol.SQUARE).map { it[0] to it[1] })
     }
 
     @Test

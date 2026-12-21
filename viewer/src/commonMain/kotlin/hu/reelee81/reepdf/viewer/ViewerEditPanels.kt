@@ -79,6 +79,7 @@ import hu.reelee81.reepdf.viewer.resources.decimal_separator
 import hu.reelee81.reepdf.viewer.resources.edit_form_check
 import hu.reelee81.reepdf.viewer.resources.edit_form_dash
 import hu.reelee81.reepdf.viewer.resources.edit_form_dot
+import hu.reelee81.reepdf.viewer.resources.edit_form_square
 import hu.reelee81.reepdf.viewer.resources.edit_form_x
 import hu.reelee81.reepdf.viewer.resources.edit_line_width
 import hu.reelee81.reepdf.viewer.resources.edit_signature_1
@@ -719,7 +720,8 @@ private val FORM_SYMBOL_NAMES = mapOf(
     ViewerFormSymbol.X to Res.string.edit_form_x,
     ViewerFormSymbol.CHECK to Res.string.edit_form_check,
     ViewerFormSymbol.DASH to Res.string.edit_form_dash,
-    ViewerFormSymbol.DOT to Res.string.edit_form_dot
+    ViewerFormSymbol.DOT to Res.string.edit_form_dot,
+    ViewerFormSymbol.SQUARE to Res.string.edit_form_square
 )
 private val STYLE_SAMPLE_WIDTH = 40.dp
 private val STYLE_SAMPLE_LETTER = 32.dp

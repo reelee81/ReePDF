@@ -91,7 +91,7 @@ class PdfMarkContentTest {
     }
 
     @Test
-    fun formMarksAreOpaqueStrokesAndTheDotAnOpaqueFillReadBackAsTheirKinds() {
+    fun formMarksAreOpaqueStrokesAndTheDotAndTheSquareOpaqueFillsReadBackAsTheirKinds() {
         val cross = PdfMark(
             "bx7", PdfMarkKind.BOX_X, 0x000000, 0.5f,
             PdfMarkPath.Builder().moveTo(1f, 11f).curveTo(3f, 8f, 6f, 5f, 9f, 1f).moveTo(10f, 11f).curveTo(7f, 9f, 4f, 5f, 2f, 1f).build()
@@ -109,8 +109,12 @@ class PdfMarkContentTest {
             PdfMarkPath.Builder().moveTo(9f, 6f).curveTo(9f, 7.5f, 7.5f, 9f, 6f, 9f).curveTo(4.5f, 9f, 3f, 7.5f, 3f, 6f)
                 .curveTo(3f, 4.5f, 4.5f, 3f, 6f, 3f).curveTo(7.5f, 3f, 9f, 4.5f, 9f, 6f).close().build()
         )
+        val square = PdfMark(
+            "bq11", PdfMarkKind.BOX_SQUARE, 0x202FB0, 0f,
+            PdfMarkPath.Builder().moveTo(1f, 11f).lineTo(21.5f, 11f).lineTo(21.5f, 4f).lineTo(1f, 4f).close().build()
+        )
 
-        val content = PdfMarkContent.write(listOf(cross, check, dash, dot), null)
+        val content = PdfMarkContent.write(listOf(cross, check, dash, dot, square), null)
         val read = PdfMarkContent.read(content)
 
         assertEquals(
@@ -118,10 +122,12 @@ class PdfMarkContentTest {
                 "/ReePDF <</Id(bc8)/K/BoxCheck>> BDC\nq\n0.8667 0 0 RG\n1 w 1 J 1 j\n1 5 m\n2 4.5 4 3 5 1 c\n6 4 8 8 11 11 c\nS\nQ\nEMC\n" +
                 "/ReePDF <</Id(bd9)/K/BoxDash>> BDC\nq\n0.1255 0.1843 0.6902 RG\n2 w 1 J 1 j\n1 6 m\n11 6 l\nS\nQ\nEMC\n" +
                 "/ReePDF <</Id(bp10)/K/BoxDot>> BDC\nq\n0 0.5216 0.298 rg\n9 6 m\n9 7.5 7.5 9 6 9 c\n4.5 9 3 7.5 3 6 c\n" +
-                "3 4.5 4.5 3 6 3 c\n7.5 3 9 4.5 9 6 c\nh\nf\nQ\nEMC\n",
+                "3 4.5 4.5 3 6 3 c\n7.5 3 9 4.5 9 6 c\nh\nf\nQ\nEMC\n" +
+                "/ReePDF <</Id(bq11)/K/BoxSquare>> BDC\nq\n0.1255 0.1843 0.6902 rg\n1 11 m\n21.5 11 l\n21.5 4 l\n1 4 l\nh\nf\nQ\nEMC\n",
             String(content, Charsets.ISO_8859_1)
         )
-        for ((stored, expected) in read.zip(listOf(cross, check, dash, dot))) assertSameMark(expected, stored.mark)
+        assertEquals(5, read.size)
+        for ((stored, expected) in read.zip(listOf(cross, check, dash, dot, square))) assertSameMark(expected, stored.mark)
     }
 
     @Test
@@ -271,6 +277,62 @@ class PdfMarkContentTest {
         assertTrue(text, text.contains("\n0 w 1 J 1 j\n0 12345678 m\n0.1 -2.5 l\n"))
         assertTrue(text, text.contains("\n0 0 0 RG\n"))
     }
+
+    @Test
+    fun aCutMarkIsWrittenInsideItsAreaAndReadBackWithItAndItsFrameLeavesNothingBehind() {
+        val line = PdfMarkPath.Builder().moveTo(0f, 10f).lineTo(90f, 10f).build()
+        val cut = PdfMark("c1", PdfMarkKind.PEN, 0x000000, 2f, line, clip = doubleArrayOf(10.0, 5.0, 60.0, 25.5))
+        val whole = PdfMark("c2", PdfMarkKind.PEN, 0x000000, 2f, line)
+
+        val content = PdfMarkContent.write(listOf(cut, whole), null)
+        val read = PdfMarkContent.read(content)
+
+        assertEquals(
+            "q\n10 5 50 20.5 re W n\n/ReePDF <</Id(c1)/K/Pen>> BDC\nq\n0 0 0 RG\n2 w 1 J 1 j\n0 10 m\n90 10 l\nS\nQ\nEMC\nQ\n" +
+                "/ReePDF <</Id(c2)/K/Pen>> BDC\nq\n0 0 0 RG\n2 w 1 J 1 j\n0 10 m\n90 10 l\nS\nQ\nEMC\n",
+            String(content, Charsets.ISO_8859_1)
+        )
+        assertSameMark(cut, read[0].mark)
+        assertArrayEquals(cut.clip, read[0].clip, 1e-9)
+        assertSameMark(whole, read[1].mark)
+        assertNull(read[1].clip)
+        assertFalse(PdfMarkContent.hasOtherContent(content, read))
+        assertTrue(PdfMarkContent.isBlank(PdfMarkContent.without(content, setOf("c1", "c2"))))
+        assertArrayEquals(doubleArrayOf(74.5, 10.0, 95.0, 60.0), cut.transformed(doubleArrayOf(0.0, 1.0, -1.0, 0.0, 100.0, 0.0)).clip, 1e-9)
+    }
+
+    @Test
+    fun marksTakenOutOfTheirFramesStandWhereTheyStoodAndNeighborsShareOneFrame() {
+        fun segment(id: String) = String(PdfMarkContent.write(listOf(line(id)), null), Charsets.ISO_8859_1).trimEnd()
+        val cell = "q\n2 0 0 2 10.25 20 cm\n0 0 50 40 re W n\n"
+        val content = (
+            cell + segment("a1") + "\n\nq\nQ\n" + segment("a2") + "\nQ\n" +
+                cell + "q\n5 5 10 10 re W n\n" + segment("a3") + "\nQ\nq\n60 50 5 5 re W n\n" + segment("a4") + "\nQ\nQ\n" +
+                segment("a5") + "\nq\n1 0 0 1 3 4 cm\n" + segment("a6") + "\nQ\n"
+            ).toByteArray(Charsets.ISO_8859_1)
+        val stored = PdfMarkContent.read(content)
+        assertEquals(listOf("a1", "a2", "a3", "a4", "a5", "a6"), stored.map { it.mark.id })
+
+        val framed = PdfMarkContent.framed(content, stored)
+
+        assertEquals(
+            "q\n10.25 20 100 80 re W n\n2 0 0 2 10.25 20 cm\n" + segment("a1") + "\n" + segment("a2") + "\nQ\n" +
+                "q\n20.25 30 20 20 re W n\n2 0 0 2 10.25 20 cm\n" + segment("a3") + "\nQ\n" +
+                "q\n" + segment("a5") + "\nQ\nq\n1 0 0 1 3 4 cm\n" + segment("a6") + "\nQ\n",
+            String(framed, Charsets.ISO_8859_1)
+        )
+        val again = PdfMarkContent.read(framed)
+        for ((expected, actual) in stored.filter { it.mark.id != "a4" }.zip(again)) {
+            assertSameMark(expected.mark, actual.mark)
+            assertArrayEquals(expected.clip, actual.clip, 1e-9)
+            assertArrayEquals(expected.ctm, actual.ctm, 0.0)
+        }
+        assertEquals(5, again.size)
+        assertArrayEquals(framed, PdfMarkContent.framed(framed, again))
+        assertEquals(0, PdfMarkContent.framed(content, emptyList()).size)
+    }
+
+    private fun line(id: String) = PdfMark(id, PdfMarkKind.PEN, 0x000000, 2f, PdfMarkPath.Builder().moveTo(0f, 10f).lineTo(20f, 10.5f).build())
 
     private fun assertSameMark(expected: PdfMark, actual: PdfMark) {
         assertEquals(expected.id, actual.id)

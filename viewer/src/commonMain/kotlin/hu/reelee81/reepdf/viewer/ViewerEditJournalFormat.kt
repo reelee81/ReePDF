@@ -209,6 +209,7 @@ object ViewerEditJournalFormat {
         ViewerMarkKind.BOX_CHECK -> 8
         ViewerMarkKind.BOX_DASH -> 9
         ViewerMarkKind.BOX_DOT -> 10
+        ViewerMarkKind.BOX_SQUARE -> 11
     }
 
     private fun kind(code: Int): ViewerMarkKind = when (code) {
@@ -223,6 +224,7 @@ object ViewerEditJournalFormat {
         8 -> ViewerMarkKind.BOX_CHECK
         9 -> ViewerMarkKind.BOX_DASH
         10 -> ViewerMarkKind.BOX_DOT
+        11 -> ViewerMarkKind.BOX_SQUARE
         else -> throw IllegalArgumentException("Unknown mark kind $code")
     }
 
