@@ -75,8 +75,8 @@ object ViewerFormMarks {
         pageHeight: Float
     ): ViewerMark {
         val side = minOf(size, pageWidth, pageHeight)
-        val left = within(point.x - side / 2, 0f, pageWidth - side)
-        val top = within(point.y - side / 2, 0f, pageHeight - side)
+        val left = (point.x - side / 2).coerceIn(0f, pageWidth - side)
+        val top = (point.y - side / 2).coerceIn(0f, pageHeight - side)
         return mark(page, symbol, color, width, ViewerFormPlacement(side, 0f, left, top))
     }
 
@@ -116,7 +116,7 @@ object ViewerFormMarks {
         if (width <= 0f || height <= 0f || side <= 0f) return mark
         val wanted = ((corner.x - left) * width + (corner.y - top) * height) / (width * width + height * height)
         val smallest = if (mark.kind.stretches) MIN_SIDE else MIN_SIZE
-        val factor = within(wanted, smallest / side, minOf((pageWidth - left) / width, (pageHeight - top) / height))
+        val factor = ViewerSignaturePlacement.factorWithin(wanted, smallest / side, minOf((pageWidth - left) / width, (pageHeight - top) / height))
         return ViewerSignaturePlacement.scaled(mark, left, top, factor)
     }
 
@@ -133,8 +133,8 @@ object ViewerFormMarks {
         val width = box[2] - left
         val height = box[3] - top
         if (width <= 0f || height <= 0f) return mark
-        val wider = within(corner.x - left, MIN_SIDE, pageWidth - left) / width
-        val taller = within(corner.y - top, MIN_SIDE, pageHeight - top) / height
+        val wider = ViewerSignaturePlacement.factorWithin((corner.x - left) / width, MIN_SIDE / width, (pageWidth - left) / width)
+        val taller = ViewerSignaturePlacement.factorWithin((corner.y - top) / height, MIN_SIDE / height, (pageHeight - top) / height)
         val points = mark.path.points
         val stretched = FloatArray(points.size) {
             when {
@@ -234,6 +234,4 @@ object ViewerFormMarks {
             c + k, c - r, c + r, c - k, c + r, c
         )
     }
-
-    private fun within(value: Float, low: Float, high: Float): Float = if (high < low) low else value.coerceIn(low, high)
 }

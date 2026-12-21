@@ -102,6 +102,24 @@ internal object ViewerSignaturePlacement {
     fun moved(mark: ViewerMark, box: FloatArray, dx: Float, dy: Float, pageWidth: Float, pageHeight: Float): ViewerMark =
         shifted(mark, within(dx, -box[0], pageWidth - box[2]), within(dy, -box[1], pageHeight - box[3]))
 
+    fun intoPage(mark: ViewerMark, body: FloatArray, at: ViewerTextPoint, pageWidth: Float, pageHeight: Float): ViewerMark {
+        val width = body[2] - body[0]
+        val height = body[3] - body[1]
+        if (width <= pageWidth + ViewerMarkPath.SAME_PLACE && height <= pageHeight + ViewerMarkPath.SAME_PLACE) return mark
+        val least = when {
+            mark.kind.stretches -> 0f
+            mark.kind.formMark -> ViewerFormMarks.MIN_SIZE / ViewerFormMarks.size(mark)
+            else -> MIN_SIDE / maxOf(width, height)
+        }
+        val factor = maxOf(minOf(pageWidth / width, pageHeight / height), least)
+        if (factor >= 1f) return mark
+        val shrunk = FloatArray(body.size) { index ->
+            val center = if (index % 2 == 0) at.x else at.y
+            center + (body[index] - center) * factor
+        }
+        return moved(scaled(mark, at.x, at.y, factor), shrunk, 0f, 0f, pageWidth, pageHeight)
+    }
+
     private fun shifted(mark: ViewerMark, dx: Float, dy: Float): ViewerMark {
         val points = mark.path.points
         val shifted = FloatArray(points.size) { if (it % 2 == 0) points[it] + dx else points[it] + dy }
@@ -117,9 +135,12 @@ internal object ViewerSignaturePlacement {
         val height = box[3] - top
         if (width <= 0f || height <= 0f) return mark
         val wanted = ((point.x - left) * width + (point.y - top) * height) / (width * width + height * height)
-        val factor = within(wanted, MIN_SIDE / maxOf(width, height), minOf((pageWidth - left) / width, (pageHeight - top) / height))
+        val factor = factorWithin(wanted, MIN_SIDE / maxOf(width, height), minOf((pageWidth - left) / width, (pageHeight - top) / height))
         return scaled(mark, left, top, factor)
     }
+
+    fun factorWithin(wanted: Float, smallest: Float, largest: Float): Float =
+        if (largest < smallest) minOf(smallest, maxOf(largest, 1f)) else wanted.coerceIn(smallest, largest)
 
     fun scaled(mark: ViewerMark, left: Float, top: Float, factor: Float): ViewerMark {
         val points = mark.path.points

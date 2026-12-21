@@ -563,18 +563,19 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
     fun dragFramed(point: ViewerTextPoint, pageWidth: Float, pageHeight: Float) {
         val drag = framedDrag ?: return
         val base = drag.framed
-        val body = base.body
+        val mark = ViewerSignaturePlacement.intoPage(base.mark, base.body, drag.start, pageWidth, pageHeight)
+        val body = if (mark === base.mark) base.body else ViewerFramedMark(mark, emptySet()).body
         val corner = ViewerTextPoint(body[2] + point.x - drag.start.x, body[3] + point.y - drag.start.y)
         movedFramed = when (drag.grip) {
             ViewerFrameGrip.MOVE ->
-                ViewerSignaturePlacement.moved(base.mark, body, point.x - drag.start.x, point.y - drag.start.y, pageWidth, pageHeight)
-            ViewerFrameGrip.CORNER -> if (base.mark.kind.formMark) {
-                ViewerFormMarks.resized(base.mark, body, corner, pageWidth, pageHeight)
+                ViewerSignaturePlacement.moved(mark, body, point.x - drag.start.x, point.y - drag.start.y, pageWidth, pageHeight)
+            ViewerFrameGrip.CORNER -> if (mark.kind.formMark) {
+                ViewerFormMarks.resized(mark, body, corner, pageWidth, pageHeight)
             } else {
-                ViewerSignaturePlacement.resized(base.mark, body, corner, pageWidth, pageHeight)
+                ViewerSignaturePlacement.resized(mark, body, corner, pageWidth, pageHeight)
             }
             ViewerFrameGrip.WIDTH, ViewerFrameGrip.HEIGHT ->
-                ViewerFormMarks.stretched(base.mark, body, drag.grip, corner, pageWidth, pageHeight)
+                ViewerFormMarks.stretched(mark, body, drag.grip, corner, pageWidth, pageHeight)
         }
         raise()
     }
@@ -871,15 +872,16 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
         val drag = textDrag ?: return
         val fonts = textFonts ?: return
         val base = drag.draft
-        val text = base.mark.text ?: return
-        val font = fonts.font(text.weight)
+        val font = fonts.font(base.mark.text?.weight ?: return)
+        val mark = ViewerTypedPlacement.intoPage(base.mark, font, drag.start, base.pageWidth, base.pageHeight)
+        val text = mark.text ?: return
         val dx = point.x - drag.start.x
         val dy = point.y - drag.start.y
         draggedText = if (drag.resize) {
             val frame = ViewerTypedPlacement.shown(text, font, base.pageWidth, base.pageHeight)
-            ViewerTypedPlacement.resized(base.mark, font, ViewerTextPoint(frame[2] + dx, frame[3] + dy), base.pageWidth, base.pageHeight)
+            ViewerTypedPlacement.resized(mark, font, ViewerTextPoint(frame[2] + dx, frame[3] + dy), base.pageWidth, base.pageHeight)
         } else {
-            ViewerTypedPlacement.moved(base.mark, font, dx, dy, base.pageWidth, base.pageHeight)
+            ViewerTypedPlacement.moved(mark, font, dx, dy, base.pageWidth, base.pageHeight)
         }
     }
 

@@ -386,7 +386,8 @@ internal object ViewerTypedPlacement {
         val width = box[2] - box[0]
         val height = box[3] - box[1]
         val shrink = min(if (width > pageWidth) pageWidth / width else 1f, if (height > pageHeight) pageHeight / height else 1f)
-        if (shrink < 1f) current = scaled(current, box[0], box[1], max(shrink, ViewerMarkText.MIN_SIZE / current.size))
+        val factor = min(max(shrink, ViewerMarkText.MIN_SIZE / current.size), 1f)
+        if (factor < 1f) current = scaled(current, box[0], box[1], factor)
         val fitted = frame(current, font)
         val dx = within(fitted[0], 0f, pageWidth - (fitted[2] - fitted[0])) - fitted[0]
         val dy = within(fitted[1], 0f, pageHeight - (fitted[3] - fitted[1])) - fitted[1]
@@ -399,6 +400,17 @@ internal object ViewerTypedPlacement {
         val x = within(dx, -box[0], pageWidth - box[2])
         val y = within(dy, -box[1], pageHeight - box[3])
         return mark(mark.page, mark.color, shifted(text, x, y), font)
+    }
+
+    fun intoPage(mark: ViewerMark, font: ViewerTextFont, at: ViewerTextPoint, pageWidth: Float, pageHeight: Float): ViewerMark {
+        val text = mark.text ?: return mark
+        val box = frame(text, font)
+        val width = box[2] - box[0]
+        val height = box[3] - box[1]
+        if (width <= pageWidth + ViewerMarkPath.SAME_PLACE && height <= pageHeight + ViewerMarkPath.SAME_PLACE) return mark
+        val factor = max(min(pageWidth / width, pageHeight / height), ViewerMarkText.MIN_SIZE / text.size)
+        if (factor >= 1f) return mark
+        return moved(mark(mark.page, mark.color, scaled(text, at.x, at.y, factor), font), font, 0f, 0f, pageWidth, pageHeight)
     }
 
     fun resized(mark: ViewerMark, font: ViewerTextFont, corner: ViewerTextPoint, pageWidth: Float, pageHeight: Float): ViewerMark {
@@ -415,7 +427,7 @@ internal object ViewerTypedPlacement {
             min(if (right > 0f) (pageWidth - left) / right else Float.MAX_VALUE, if (bottom > 0f) (pageHeight - top) / bottom else Float.MAX_VALUE),
             ViewerMarkText.MAX_SIZE / text.size
         )
-        val factor = within(wanted, ViewerMarkText.MIN_SIZE / text.size, largest)
+        val factor = ViewerSignaturePlacement.factorWithin(wanted, ViewerMarkText.MIN_SIZE / text.size, largest)
         return mark(mark.page, mark.color, scaled(text, left, top, factor), font)
     }
 
