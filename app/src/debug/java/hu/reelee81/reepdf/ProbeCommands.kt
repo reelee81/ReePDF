@@ -54,6 +54,7 @@ class ProbeCommands(private val screen: MainActivity) {
             "icon" -> iconInfo(first)
             "saveXml" -> file(first, screen::writeSettingsXml)
             "loadXml" -> file(first, screen::readSettingsXml)
+            "share" -> ProbeShare(screen).run(intent)
             in ProbeDialogs.COMMANDS -> ProbeDialogs(screen).run(intent)
             else -> "error=command"
         }

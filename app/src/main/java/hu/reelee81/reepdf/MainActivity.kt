@@ -21,6 +21,7 @@ import android.os.Build.VERSION_CODES
 import android.os.Bundle
 import android.os.LocaleList
 import android.os.Looper
+import android.os.Parcelable
 import android.os.StrictMode
 import android.os.SystemClock
 import android.print.PrintAttributes
@@ -47,6 +48,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntRect
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
 import androidx.core.content.edit
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
@@ -1005,21 +1007,21 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             Intent.ACTION_SEND -> {
-                addCandidate(intent.getParcelableCompat(Intent.EXTRA_STREAM))
+                addCandidate(sharedStream(intent))
                 intent.clipData?.let { cd ->
                     for (i in 0 until cd.itemCount) addCandidate(cd.getItemAt(i)?.uri)
                 }
             }
             Intent.ACTION_SEND_MULTIPLE -> {
-                val list = intent.getParcelableArrayListCompat(Intent.EXTRA_STREAM)
-                if (!list.isNullOrEmpty()) {
+                val list = sharedStreams(intent)
+                if (list.isNotEmpty()) {
                     for (u in list) addCandidate(u)
                 } else {
                     val cd = intent.clipData
                     if (cd != null && cd.itemCount > 0) {
                         for (i in 0 until cd.itemCount) addCandidate(cd.getItemAt(i)?.uri)
                     } else {
-                        addCandidate(intent.getParcelableCompat(Intent.EXTRA_STREAM))
+                        addCandidate(sharedStream(intent))
                     }
                 }
             }
@@ -1027,7 +1029,7 @@ class MainActivity : AppCompatActivity() {
 
         val single = when (action) {
             Intent.ACTION_VIEW -> intent.data
-            Intent.ACTION_SEND -> intent.getParcelableCompat(Intent.EXTRA_STREAM)
+            Intent.ACTION_SEND -> sharedStream(intent)
             else -> null
         }
 
@@ -1043,6 +1045,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+
+    private fun sharedStream(intent: Intent): Uri? =
+        IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+
+    private fun sharedStreams(intent: Intent): List<Uri> =
+        IntentCompat.getParcelableArrayListExtra<Parcelable>(intent, Intent.EXTRA_STREAM, Uri::class.java)
+            .orEmpty()
+            .filterIsInstance<Uri>()
 
     private suspend fun readIncoming(work: MainWork, uris: List<Uri>) {
         val decor = window?.decorView
@@ -2320,13 +2330,3 @@ class MainActivity : AppCompatActivity() {
         }
     }
 }
-
-@Suppress("DEPRECATION")
-fun Intent.getParcelableCompat(name: String): Uri? =
-    if (Build.VERSION.SDK_INT >= VERSION_CODES.TIRAMISU) getParcelableExtra(name, Uri::class.java)
-    else getParcelableExtra(name)
-
-@Suppress("DEPRECATION")
-fun Intent.getParcelableArrayListCompat(name: String): ArrayList<Uri>? =
-    if (Build.VERSION.SDK_INT >= VERSION_CODES.TIRAMISU) getParcelableArrayListExtra(name, Uri::class.java)
-    else getParcelableArrayListExtra(name)
