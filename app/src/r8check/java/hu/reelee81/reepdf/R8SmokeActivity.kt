@@ -78,6 +78,7 @@ import hu.reelee81.reepdf.pdf.PdfViewerEditOperation
 import hu.reelee81.reepdf.pdf.PdfViewerPageSizes
 import hu.reelee81.reepdf.pdf.ProgressTracker
 import hu.reelee81.reepdf.pdf.SignedPageRenderer
+import hu.reelee81.reepdf.viewer.RobotoFonts
 import hu.reelee81.reepdf.viewer.ViewerFormMarks
 import hu.reelee81.reepdf.viewer.ViewerFormSymbol
 import hu.reelee81.reepdf.viewer.ViewerMark
@@ -1489,7 +1490,7 @@ class R8SmokeActivity : Activity() {
         try {
             val page = document.startPage(AndroidPdfDocument.PageInfo.Builder(A4_WIDTH_PT.toInt(), A4_HEIGHT_PT.toInt(), 1).create())
             val paint = Paint().apply {
-                typeface = ResourcesCompat.getFont(this@R8SmokeActivity, R.font.roboto_regular)
+                typeface = ResourcesCompat.getFont(this@R8SmokeActivity, RobotoFonts.file(400))
                 textSize = TEXT_SIZE_PT
                 color = Color.BLACK
                 isAntiAlias = true

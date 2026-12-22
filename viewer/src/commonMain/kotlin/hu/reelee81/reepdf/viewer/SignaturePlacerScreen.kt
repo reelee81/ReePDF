@@ -33,17 +33,16 @@ interface SignaturePlacerActions {
 @Composable
 fun SignaturePlacerScreen(state: SignaturePlacerState, actions: SignaturePlacerActions, fontFamily: FontFamily, mainPanelWidth: Dp) {
     val dark = isSystemInDarkTheme()
-    val colors = if (dark) ReeColors.dark else ReeColors.light
     val palette = if (dark) ReePalette.dark else ReePalette.light
-    val viewerColors = if (dark) ViewerColors.dark else ViewerColors.light
+    val colors = if (dark) ViewerColors.dark else ViewerColors.light
     val density = LocalDensity.current
     val slop = with(density) { ViewerSelectionHandles.TOUCH_SLOP.toPx() }
     val edge = with(density) { AUTO_SCROLL_EDGE.toPx() }
     val edgeStep = with(density) { AUTO_SCROLL_STEP.toPx() }
     val motion = remember { ViewerMotion() }
     val clock = rememberCoroutineScope()
-    ViewerTooltipHost(viewerColors, fontFamily, SCREEN_SIDE) {
-        Box(Modifier.fillMaxSize().background(colors.pdfViewerSbBgColor.default)) {
+    ViewerTooltipHost(colors, fontFamily, SCREEN_SIDE) {
+        Box(Modifier.fillMaxSize().background(colors.background)) {
             Column(Modifier.fillMaxSize()) {
                 val save = ViewerBarAction(ViewerIcons.save, stringResource(Res.string.viewer_save)) {
                     if (state.isReady) actions.onSave()
@@ -51,14 +50,14 @@ fun SignaturePlacerScreen(state: SignaturePlacerState, actions: SignaturePlacerA
                 ViewerTopBar(
                     title = stringResource(Res.string.signature_position),
                     actions = listOf(save),
-                    colors = viewerColors,
-                    background = colors.pdfViewerSbBgColor.default,
+                    colors = colors,
+                    background = colors.background,
                     fontFamily = fontFamily,
                     onBack = actions::onBack
                 )
                 ViewerSurfaceView(
                     surface = state.surface,
-                    colors = viewerColors,
+                    colors = colors,
                     fontFamily = fontFamily,
                     motion = motion,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -76,7 +75,6 @@ fun SignaturePlacerScreen(state: SignaturePlacerState, actions: SignaturePlacerA
                 ViewerSaveQuestion(
                     text = stringResource(Res.string.signature_position_question),
                     colors = colors,
-                    viewerColors = viewerColors,
                     overlayColor = palette.dialogOverlayBackgroundColor,
                     fontFamily = fontFamily,
                     mainPanelWidth = mainPanelWidth,

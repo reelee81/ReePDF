@@ -311,7 +311,7 @@ internal fun MainBottomPanel(
     val density = LocalDensity.current
     val fileType = remember(style, density) {
         TextStyle(
-            color = style.colors.normalTextColor.default,
+            color = style.colors.text,
             fontSize = with(density) { FILE_TYPE_TEXT.toSp() },
             fontFamily = style.fontFamily,
             letterSpacing = FILE_TYPE_SPACING.em
@@ -321,7 +321,7 @@ internal fun MainBottomPanel(
         Row(Modifier.fillMaxWidth().height(NAME_ROW), verticalAlignment = Alignment.CenterVertically) {
             val passwordLabel = stringResource(Res.string.password_out_text)
             MainPanelIcon(
-                ViewerIcons.password, passwordLabel, style.viewerColors.panelLabel, MainIconSide.START,
+                ViewerIcons.password, passwordLabel, style.colors.panelLabel, MainIconSide.START,
                 Modifier.size(ICON).testTag(MainPanelTags.PASSWORD_ICON)
             )
             Spacer(Modifier.width(NAME_ICON_GAP))
@@ -330,7 +330,7 @@ internal fun MainBottomPanel(
             )
             Spacer(Modifier.width(NAME_ICON_GAP))
             MainPanelIcon(
-                ViewerIcons.add, stringResource(Res.string.add_timestamp), style.viewerColors.panelAddIcon, MainIconSide.START,
+                ViewerIcons.add, stringResource(Res.string.add_timestamp), style.colors.panelAddIcon, MainIconSide.START,
                 Modifier.size(ICON).testTag(MainPanelTags.TIMESTAMP)
             ) { screen.dialogs.openTimestamp() }
             PanelField(screen, places, inView, MainField.NAME, MainFieldKind.NAME, fields.hint, style, Modifier.weight(1f))
@@ -364,7 +364,7 @@ private fun RowScope.PanelButton(icon: ImageVector, label: String, enabled: Bool
 
 @Composable
 private fun RowScope.PanelIcon(icon: ImageVector, label: String, side: MainIconSide, style: MainPanelStyle, tag: String) {
-    MainPanelIcon(icon, label, style.viewerColors.panelLabel, side, Modifier.weight(1f).height(ICON).testTag(tag))
+    MainPanelIcon(icon, label, style.colors.panelLabel, side, Modifier.weight(1f).height(ICON).testTag(tag))
 }
 
 @Composable

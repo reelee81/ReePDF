@@ -41,7 +41,7 @@ fun MainPanelIcon(
 
 @Composable
 fun MainPanelCheck(checked: Boolean, label: String, style: MainPanelStyle, onToggle: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = style.viewerColors.check
+    val colors = style.colors.check
     Image(
         rememberVectorPainter(if (checked) ViewerIcons.checkOn else ViewerIcons.checkOff),
         null,

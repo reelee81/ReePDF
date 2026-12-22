@@ -21,7 +21,7 @@ class ViewerMarkPiecesTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val document = LabelSheet()
     private val journal = MemoryJournal()
-    private val fonts = ViewerTextFonts { weight -> File("../app/src/main/res/font/roboto_${FILES.getValue(weight)}.ttf").readBytes() }
+    private val fonts = ViewerTextFonts { weight -> File("src/androidMain/res/font/roboto_${FILES.getValue(weight)}.ttf").readBytes() }
     private val editor = editor(journal)
     private val first = ViewerLabel(floatArrayOf(10f, 10f, 90f, 90f), floatArrayOf(5f, 5f, 95f, 95f))
     private val second = ViewerLabel(floatArrayOf(130f, 10f, 190f, 90f), floatArrayOf(110f, 5f, 195f, 95f))

@@ -16,9 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.dimensionResource
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -31,28 +29,9 @@ fun viewerView(
     context: Context,
     state: ViewerState,
     actions: ViewerActions,
-    thinFont: Int,
-    extraLightFont: Int,
-    lightFont: Int,
-    regularFont: Int,
-    mediumFont: Int,
-    semiBoldFont: Int,
-    boldFont: Int,
-    extraBoldFont: Int,
-    blackFont: Int,
     mainPanelWidth: Int
 ): View {
-    val fontFamily = FontFamily(
-        Font(thinFont, FontWeight.Thin),
-        Font(extraLightFont, FontWeight.ExtraLight),
-        Font(lightFont, FontWeight.Light),
-        Font(regularFont, FontWeight.Normal),
-        Font(mediumFont, FontWeight.Medium),
-        Font(semiBoldFont, FontWeight.SemiBold),
-        Font(boldFont, FontWeight.Bold),
-        Font(extraBoldFont, FontWeight.ExtraBold),
-        Font(blackFont, FontWeight.Black)
-    )
+    val fontFamily = RobotoFonts.family(*ViewerMarkText.WEIGHTS)
     val pageFonts = fontsWithoutBoldText(context)
     return ComposeView(context).apply {
         setScreen {
@@ -65,11 +44,9 @@ fun signaturePlacerView(
     context: Context,
     state: SignaturePlacerState,
     actions: SignaturePlacerActions,
-    regularFont: Int,
-    mediumFont: Int,
     mainPanelWidth: Int
 ): View {
-    val fontFamily = fontFamily(regularFont, mediumFont)
+    val fontFamily = screenFonts()
     return ComposeView(context).apply {
         setScreen { SignaturePlacerScreen(state, actions, fontFamily, dimensionResource(mainPanelWidth)) }
     }
@@ -79,11 +56,9 @@ fun pageCropperView(
     context: Context,
     state: PageCropperState,
     actions: PageCropperActions,
-    regularFont: Int,
-    mediumFont: Int,
     mainPanelWidth: Int
 ): View {
-    val fontFamily = fontFamily(regularFont, mediumFont)
+    val fontFamily = screenFonts()
     return ComposeView(context).apply {
         val view = this
         setScreen {
@@ -106,12 +81,10 @@ fun mainScreenView(
     places: MainPanelPlaces,
     listActions: MainListActions,
     panelActions: MainPanelActions,
-    regularFont: Int,
-    mediumFont: Int,
     mainPanelWidth: Int,
     gap: Int
 ): View {
-    val fontFamily = fontFamily(regularFont, mediumFont)
+    val fontFamily = screenFonts()
     return ComposeView(context).apply {
         setScreen {
             AutofillEndsWithTheScreen(screen.dialogs)
@@ -156,5 +129,4 @@ private fun AutofillEndsWithTheScreen(dialogs: MainScreenDialogs) {
     }
 }
 
-private fun fontFamily(regularFont: Int, mediumFont: Int) =
-    FontFamily(Font(regularFont, FontWeight.Normal), Font(mediumFont, FontWeight.Medium))
+private fun screenFonts(): FontFamily = RobotoFonts.family(400, 500)

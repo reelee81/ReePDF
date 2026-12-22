@@ -100,7 +100,7 @@ internal fun MainPanelField(
     val focused = focus.focused
     val text = remember(density, style, kind) {
         TextStyle(
-            color = style.viewerColors.fieldText.default,
+            color = style.colors.fieldText.default,
             fontSize = with(density) { (if (kind == MainFieldKind.NAME) NAME_TEXT else NUMBER_TEXT).toSp() },
             fontFamily = style.fontFamily,
             letterSpacing = TEXT_SPACING.em,
@@ -110,10 +110,10 @@ internal fun MainPanelField(
     val framed = kind == MainFieldKind.FRAMED
     val labelLayout = if (framed) framedLabel(label.orEmpty(), style) else null
     val labelSpace = (labelLayout?.size?.height ?: 0) / 2f
-    val line = if (focused) style.viewerColors.fieldLine.of(ReeColorState.FOCUSED) else style.viewerColors.fieldLine.default
+    val line = if (focused) style.colors.fieldLine.of(ReeColorState.FOCUSED) else style.colors.fieldLine.default
     val selection = TextSelectionColors(
-        handleColor = style.viewerColors.textCursor,
-        backgroundColor = style.viewerColors.textSelection
+        handleColor = style.colors.textCursor,
+        backgroundColor = style.colors.textSelection
     )
     val errorIcon = rememberVectorPainter(ViewerIcons.error)
     Box(
@@ -141,7 +141,7 @@ internal fun MainPanelField(
                 onKeyboardAction = { input.onClose() },
                 lineLimits = if (kind.lines > 1) TextFieldLineLimits.MultiLine(maxHeightInLines = kind.lines) else TextFieldLineLimits.SingleLine,
                 interactionSource = input.interactionSource,
-                cursorBrush = SolidColor(style.viewerColors.textCursor),
+                cursorBrush = SolidColor(style.colors.textCursor),
                 decorator = { field ->
                     Box(Modifier.fillMaxSize().padding(if (framed) FRAMED_PADDING else UNDERLINED_PADDING)) {
                         Box(
@@ -149,13 +149,13 @@ internal fun MainPanelField(
                             contentAlignment = if (framed) Alignment.Center else Alignment.BottomCenter
                         ) {
                             if (input.state.text.isEmpty()) {
-                                BasicText(hint, style = text.copy(color = style.viewerColors.fieldHint), maxLines = kind.lines)
+                                BasicText(hint, style = text.copy(color = style.colors.fieldHint), maxLines = kind.lines)
                             }
                             Box(Modifier.fillMaxWidth().onGloballyPositioned(onTextPlaced), propagateMinConstraints = true) { field() }
                         }
                         if (errorText != null) {
                             Box(Modifier.align(Alignment.CenterEnd).offset(x = ERROR_ICON_MARGIN).requiredSize(ERROR_ICON)) {
-                                Image(errorIcon, null, Modifier.matchParentSize(), colorFilter = ColorFilter.tint(style.viewerColors.fieldErrorIcon))
+                                Image(errorIcon, null, Modifier.matchParentSize(), colorFilter = ColorFilter.tint(style.colors.fieldErrorIcon))
                                 if (focused && errorBubble()) MainErrorBubblePopup(errorText, box::placed, style)
                             }
                         }

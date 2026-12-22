@@ -109,23 +109,7 @@ class PdfViewer : AppCompatActivity(), ViewerActions {
 
         val frame = FrameLayout(this).apply {
             fitsSystemWindows = true
-            addView(
-                viewerView(
-                    this@PdfViewer,
-                    state,
-                    this@PdfViewer,
-                    R.font.roboto_thin,
-                    R.font.roboto_extralight,
-                    R.font.roboto_light,
-                    R.font.roboto_regular,
-                    R.font.roboto_medium,
-                    R.font.roboto_semibold,
-                    R.font.roboto_bold,
-                    R.font.roboto_extrabold,
-                    R.font.roboto_black,
-                    R.dimen.dp_9999_main
-                )
-            )
+            addView(viewerView(this@PdfViewer, state, this@PdfViewer, R.dimen.dp_9999_main))
         }
         ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
             val applied = ViewCompat.onApplyWindowInsets(view, insets)

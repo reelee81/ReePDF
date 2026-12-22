@@ -225,7 +225,7 @@ class PdfSharingFlowTest {
     }
 
     private fun roboto(): ByteArray =
-        listOf(File("../app/src/main/res/font/roboto_regular.ttf"), File("app/src/main/res/font/roboto_regular.ttf"))
+        listOf(File("../viewer/src/androidMain/res/font/roboto_regular.ttf"), File("viewer/src/androidMain/res/font/roboto_regular.ttf"))
             .first { it.isFile }
             .readBytes()
 

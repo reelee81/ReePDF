@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ViewerTypedSelectionTest {
-    private val regular = ViewerTextFonts { File("../app/src/main/res/font/roboto_regular.ttf").readBytes() }.font(400)
+    private val regular = ViewerTextFonts { File("src/androidMain/res/font/roboto_regular.ttf").readBytes() }.font(400)
 
     @Test
     fun aPressIsATapAMoveALongPressOrAPinch() {

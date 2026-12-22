@@ -53,9 +53,8 @@ fun PageCropperScreen(
     excludeGestures: (List<Rect>) -> Unit = {}
 ) {
     val dark = isSystemInDarkTheme()
-    val colors = if (dark) ReeColors.dark else ReeColors.light
     val palette = if (dark) ReePalette.dark else ReePalette.light
-    val viewerColors = if (dark) ViewerColors.dark else ViewerColors.light
+    val colors = if (dark) ViewerColors.dark else ViewerColors.light
     val density = LocalDensity.current
     val markLength = with(density) { MARK_LENGTH.toPx() }
     val markSlop = with(density) { MARK_SLOP.toPx() }
@@ -70,8 +69,8 @@ fun PageCropperScreen(
         snapshotFlow { if (state.asking) emptyList() else state.sideMarkZones(markSlop).map { it.translate(origin) } }
             .collect { currentExclude(it) }
     }
-    ViewerTooltipHost(viewerColors, fontFamily, SCREEN_SIDE) {
-        Box(Modifier.fillMaxSize().background(colors.pdfViewerSbBgColor.default)) {
+    ViewerTooltipHost(colors, fontFamily, SCREEN_SIDE) {
+        Box(Modifier.fillMaxSize().background(colors.background)) {
             Column(Modifier.fillMaxSize()) {
                 val allPages = ViewerBarAction(
                     icon = if (state.allPages) ViewerIcons.allPagesOn else ViewerIcons.allPagesOff,
@@ -89,14 +88,14 @@ fun PageCropperScreen(
                 ViewerTopBar(
                     title = stringResource(Res.string.crop_title),
                     actions = listOf(save, allPages, reset),
-                    colors = viewerColors,
-                    background = colors.pdfViewerSbBgColor.default,
+                    colors = colors,
+                    background = colors.background,
                     fontFamily = fontFamily,
                     onBack = actions::onBack
                 )
                 ViewerSurfaceView(
                     surface = state.surface,
-                    colors = viewerColors,
+                    colors = colors,
                     fontFamily = fontFamily,
                     motion = motion,
                     modifier = Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { origin = it.positionInRoot() },
@@ -108,14 +107,13 @@ fun PageCropperScreen(
                             null
                         }
                     },
-                    drawOver = { drawCropFrame(state, viewerColors, markLength) }
+                    drawOver = { drawCropFrame(state, colors, markLength) }
                 )
             }
             if (state.asking) {
                 ViewerSaveQuestion(
                     text = stringResource(Res.string.crop_question),
                     colors = colors,
-                    viewerColors = viewerColors,
                     overlayColor = palette.dialogOverlayBackgroundColor,
                     fontFamily = fontFamily,
                     mainPanelWidth = mainPanelWidth,

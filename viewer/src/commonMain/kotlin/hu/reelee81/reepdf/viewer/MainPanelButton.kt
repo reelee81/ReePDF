@@ -31,7 +31,7 @@ fun MainPanelButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectPressedLookAsState()
-    val colors = style.viewerColors
+    val colors = style.colors
     val fill = when {
         !enabled -> colors.panelButton.of(ReeColorState.DISABLED)
         pressed -> colors.panelButton.of(ReeColorState.PRESSED)

@@ -157,14 +157,13 @@ fun MainDialogLayer(
 ) {
     val dark = isSystemInDarkTheme()
     val style = MainDialogStyle(
-        colors = if (dark) ReeColors.dark else ReeColors.light,
-        viewerColors = if (dark) ViewerColors.dark else ViewerColors.light,
+        colors = if (dark) ViewerColors.dark else ViewerColors.light,
         palette = if (dark) ReePalette.dark else ReePalette.light,
         fontFamily = fontFamily,
         mainPanelWidth = mainPanelWidth
     )
     MainDialogWarmUp(fontFamily)
-    ViewerTooltipHost(style.viewerColors, fontFamily) {
+    ViewerTooltipHost(style.colors, fontFamily) {
         val work = works.current
         var blocked = false
         for (dialog in dialogs.shown) {
@@ -175,7 +174,7 @@ fun MainDialogLayer(
             key(dialog) {
                 when (dialog) {
                     is MainScreenDialog.SignatureChooser -> SignatureChooser(dialog, dialogs, signatures, style)
-                    MainScreenDialog.Menu -> MainMenu(menu, style.viewerColors, style.fontFamily)
+                    MainScreenDialog.Menu -> MainMenu(menu, style.colors, style.fontFamily)
                     MainScreenDialog.ExitApp -> ExitQuestion(dialogs, style)
                     is MainScreenDialog.MaxCoordinates -> MaxCoordinates(dialog, dialogs, style)
                     is MainScreenDialog.ImportWarnings -> ImportWarnings(dialog, dialogs, style)
@@ -201,7 +200,7 @@ private fun OperationWindow(window: MainProgressWindow, operations: MainScreenOp
         ViewerProgressContent(
             caption = window.text,
             button = ViewerDialogButton(ViewerIcons.popupCancel, stringResource(Res.string.cancel_text), operations::cancelPressed, window.cancelEnabled),
-            colors = style.viewerColors,
+            colors = style.colors,
             fontFamily = style.fontFamily,
             percent = window.percent
         )
@@ -219,7 +218,7 @@ private fun WorkWindow(work: MainWork, works: MainScreenWorks, style: MainDialog
         ViewerProgressContent(
             caption = stringResource(workText(work.kind)),
             button = ViewerDialogButton(ViewerIcons.popupCancel, stringResource(Res.string.cancel_text), works::cancelPressed, work.cancelEnabled),
-            colors = style.viewerColors,
+            colors = style.colors,
             fontFamily = style.fontFamily,
             percent = MainOperations.PROGRESS_INDETERMINATE
         )
@@ -238,7 +237,7 @@ private fun workText(kind: MainWorkKind): StringResource = when (kind) {
 
 @Composable
 private fun UpdateWindow(window: MainProgressWindow, style: MainDialogStyle) {
-    val colors = style.viewerColors
+    val colors = style.colors
     ProgressFrame(style, PROGRESS_PADDING) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(CIRCLE_SIZE), contentAlignment = Alignment.Center) {
@@ -262,7 +261,7 @@ private fun UpdateWindow(window: MainProgressWindow, style: MainDialogStyle) {
 @Composable
 private fun ProgressFrame(style: MainDialogStyle, padding: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
     ViewerDialog(
-        viewerColors = style.viewerColors,
+        colors = style.colors,
         overlayColor = style.palette.dialogOverlayBackgroundColor,
         mainPanelWidth = style.mainPanelWidth,
         onOutside = null,
@@ -283,8 +282,7 @@ private fun MainDialogWarmUp(fontFamily: FontFamily) {
 }
 
 private class MainDialogStyle(
-    val colors: ReeColors,
-    val viewerColors: ViewerColors,
+    val colors: ViewerColors,
     val palette: ReePalette,
     val fontFamily: FontFamily,
     val mainPanelWidth: Dp
@@ -298,7 +296,7 @@ private fun MainDialogFrame(
     content: @Composable ColumnScope.() -> Unit
 ) {
     ViewerDialog(
-        viewerColors = style.viewerColors,
+        colors = style.colors,
         overlayColor = style.palette.dialogOverlayBackgroundColor,
         mainPanelWidth = style.mainPanelWidth,
         onOutside = { dialogs.close(kind) },
@@ -308,12 +306,12 @@ private fun MainDialogFrame(
 
 @Composable
 private fun ColumnScope.MainText(text: String, size: Dp, style: MainDialogStyle, padding: PaddingValues, margin: PaddingValues) {
-    ViewerDialogText(text, size, style.colors.normalTextColor.default, style.fontFamily, padding, margin)
+    ViewerDialogText(text, size, style.colors.text, style.fontFamily, padding, margin)
 }
 
 @Composable
 private fun MainButtons(style: MainDialogStyle, vararg buttons: ViewerDialogButton) {
-    ViewerDialogButtons(buttons.toList(), style.viewerColors)
+    ViewerDialogButtons(buttons.toList(), style.colors)
 }
 
 @Composable
@@ -332,26 +330,26 @@ private fun SignatureChooser(
     SideEffect { dialog.shownSettings = settings }
     val placeLabel = stringResource(Res.string.signature_position)
     val row = ChooserRowStyle(
-        text = dialogTextStyle(BODY_SIZE, style.viewerColors.listText, style.fontFamily).copy(textAlign = TextAlign.Start),
-        line = style.viewerColors.chooserLine,
-        check = style.viewerColors.check,
+        text = dialogTextStyle(BODY_SIZE, style.colors.listText, style.fontFamily).copy(textAlign = TextAlign.Start),
+        line = style.colors.chooserLine,
+        check = style.colors.check,
         radioOn = rememberVectorPainter(ViewerIcons.radioOn),
         radioOff = rememberVectorPainter(ViewerIcons.radioOff),
         checkOn = rememberVectorPainter(ViewerIcons.checkOn),
         checkOff = rememberVectorPainter(ViewerIcons.checkOff)
     )
     val edit = rememberVectorPainter(ViewerIcons.edit)
-    val placeColor = style.viewerColors.placeSignature
+    val placeColor = style.colors.placeSignature
     val scroll = rememberDialogScroll()
     LaunchedEffect(dialog.listed) {
         if (dialog.listed > 0) scroll.state.scrollTo(0)
     }
     MainDialogFrame(MainDialog.SIGNATURE_CHOOSER, dialogs, style) {
-        ViewerDialogTitle(stringResource(Res.string.choose_text), style.viewerColors.dialogTitle, style.fontFamily)
+        ViewerDialogTitle(stringResource(Res.string.choose_text), style.colors.dialogTitle, style.fontFamily)
         Column(
             Modifier.weight(1f, fill = false)
                 .padding(top = CHOOSER_LIST_TOP, start = CHOOSER_LIST_SIDE, end = CHOOSER_LIST_SIDE)
-                .dialogScroll(scroll, style.colors.normalTextColor.default)
+                .dialogScroll(scroll, style.colors.text)
         ) {
             for (dpi in MainScreenDialog.SignatureChooser.DPI_ROWS) {
                 val selected = dialog.dpi == dpi
@@ -490,7 +488,7 @@ private fun ImportWarnings(dialog: MainScreenDialog.ImportWarnings, dialogs: Mai
         }
     }
     MainDialogFrame(MainDialog.IMPORT_WARNINGS, dialogs, style) {
-        ViewerDialogTitle(stringResource(Res.string.import_warnings_title), style.viewerColors.dialogTitle, style.fontFamily)
+        ViewerDialogTitle(stringResource(Res.string.import_warnings_title), style.colors.dialogTitle, style.fontFamily)
         MainText(lines.joinToString("\n\n"), BODY_SIZE, style, BODY_PADDING, BODY_MARGIN)
         MainButtons(style, ViewerDialogButton(ViewerIcons.popupOk, stringResource(Res.string.close_text), { dialogs.close(MainDialog.IMPORT_WARNINGS) }))
     }
@@ -499,7 +497,7 @@ private fun ImportWarnings(dialog: MainScreenDialog.ImportWarnings, dialogs: Mai
 @Composable
 private fun BatteryOptimization(dialogs: MainScreenDialogs, style: MainDialogStyle) {
     MainDialogFrame(MainDialog.BATTERY_OPTIMIZATION, dialogs, style) {
-        ViewerDialogTitle(stringResource(Res.string.battery_optimization), style.viewerColors.dialogTitle, style.fontFamily)
+        ViewerDialogTitle(stringResource(Res.string.battery_optimization), style.colors.dialogTitle, style.fontFamily)
         MainText(stringResource(Res.string.battery_optimization_text), BODY_SIZE, style, BODY_PADDING, BODY_MARGIN)
         MainButtons(
             style,
@@ -512,7 +510,7 @@ private fun BatteryOptimization(dialogs: MainScreenDialogs, style: MainDialogSty
 @Composable
 private fun Notifications(dialogs: MainScreenDialogs, style: MainDialogStyle) {
     MainDialogFrame(MainDialog.NOTIFICATIONS, dialogs, style) {
-        ViewerDialogTitle(stringResource(Res.string.allow_notifications), style.viewerColors.dialogTitle, style.fontFamily)
+        ViewerDialogTitle(stringResource(Res.string.allow_notifications), style.colors.dialogTitle, style.fontFamily)
         MainText(stringResource(Res.string.allow_notifications_text), BODY_SIZE, style, BODY_PADDING, BODY_MARGIN)
         MainButtons(
             style,
@@ -524,15 +522,15 @@ private fun Notifications(dialogs: MainScreenDialogs, style: MainDialogStyle) {
 
 @Composable
 private fun About(dialogs: MainScreenDialogs, style: MainDialogStyle) {
-    val text = dialogTextStyle(BODY_SIZE, style.colors.normalTextColor.default, style.fontFamily)
-    val link = style.viewerColors.aboutLink
+    val text = dialogTextStyle(BODY_SIZE, style.colors.text, style.fontFamily)
+    val link = style.colors.aboutLink
     MainDialogFrame(MainDialog.ABOUT, dialogs, style) {
-        ViewerDialogTitle("${stringResource(Res.string.app_name)} ${dialogs.version}", style.viewerColors.dialogTitle, style.fontFamily)
+        ViewerDialogTitle("${stringResource(Res.string.app_name)} ${dialogs.version}", style.colors.dialogTitle, style.fontFamily)
         BasicText(AUTHOR, Modifier.fillMaxWidth().padding(top = AUTHOR_TOP), style = text)
         Column(
             Modifier.weight(1f, fill = false)
                 .padding(top = LINKS_TOP)
-                .dialogScroll(rememberDialogScroll(), style.colors.normalTextColor.default, LINKS_PADDING)
+                .dialogScroll(rememberDialogScroll(), style.colors.text, LINKS_PADDING)
                 .padding(LINKS_PADDING)
         ) {
             for ((label, url) in ABOUT_LINKS) {
@@ -551,11 +549,11 @@ private fun Position(dialog: MainScreenDialog.Position, dialogs: MainScreenDialo
     val names = POSITION_CELLS.map { stringResource(it) }
     MainDialogFrame(MainDialog.POSITION, dialogs, style) {
         val title = if (dialog.fromMainWindow) Res.string.position_selected_pages else Res.string.position_on_page
-        ViewerDialogTitle(stringResource(title), style.viewerColors.dialogTitle, style.fontFamily)
+        ViewerDialogTitle(stringResource(title), style.colors.dialogTitle, style.fontFamily)
         Box(
             Modifier.weight(1f, fill = false)
                 .padding(top = GRID_TOP)
-                .dialogScroll(rememberDialogScroll(), style.colors.normalTextColor.default)
+                .dialogScroll(rememberDialogScroll(), style.colors.text)
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
@@ -564,7 +562,7 @@ private fun Position(dialog: MainScreenDialog.Position, dialogs: MainScreenDialo
                     rememberVectorPainter(ViewerIcons.position(dialog.mark)),
                     null,
                     Modifier.matchParentSize(),
-                    colorFilter = ColorFilter.tint(style.viewerColors.check.default)
+                    colorFilter = ColorFilter.tint(style.colors.check.default)
                 )
                 Column(Modifier.matchParentSize()) {
                     for (row in 0 until GRID_LINES) {
@@ -593,16 +591,16 @@ private fun Position(dialog: MainScreenDialog.Position, dialogs: MainScreenDialo
 
 @Composable
 private fun Timestamp(dialog: MainScreenDialog.Timestamp, dialogs: MainScreenDialogs, style: MainDialogStyle) {
-    val text = dialogTextStyle(BODY_SIZE, style.viewerColors.listText, style.fontFamily).copy(textAlign = TextAlign.Start)
-    val check = style.viewerColors.check
+    val text = dialogTextStyle(BODY_SIZE, style.colors.listText, style.fontFamily).copy(textAlign = TextAlign.Start)
+    val check = style.colors.check
     val checkedIcon = rememberVectorPainter(ViewerIcons.checkOn)
     val uncheckedIcon = rememberVectorPainter(ViewerIcons.checkOff)
     MainDialogFrame(MainDialog.TIMESTAMP, dialogs, style) {
-        ViewerDialogTitle(stringResource(Res.string.add_timestamp), style.viewerColors.dialogTitle, style.fontFamily)
+        ViewerDialogTitle(stringResource(Res.string.add_timestamp), style.colors.dialogTitle, style.fontFamily)
         Column(
             Modifier.weight(1f, fill = false)
                 .padding(top = TIME_LIST_TOP, start = TIME_LIST_SIDE, end = TIME_LIST_SIDE)
-                .dialogScroll(rememberDialogScroll(), style.colors.normalTextColor.default)
+                .dialogScroll(rememberDialogScroll(), style.colors.text)
         ) {
             TIME_ROWS.forEachIndexed { row, label ->
                 if (row > 0) Spacer(Modifier.height(TIME_ROW_GAP))
@@ -653,12 +651,12 @@ private fun Password(dialog: MainScreenDialog.Password, dialogs: MainScreenDialo
         snapshotFlow { dialog.input.text.isNotEmpty() }.collect { dialogs.passwordChanged() }
     }
     MainDialogFrame(MainDialog.PASSWORD, dialogs, style) {
-        ViewerDialogTitle(title, style.viewerColors.dialogTitle, style.fontFamily)
+        ViewerDialogTitle(title, style.colors.dialogTitle, style.fontFamily)
         dialog.fileName?.let { name ->
             BasicText(
                 name,
                 Modifier.fillMaxWidth().padding(start = SIDE, top = FILE_TOP, end = SIDE),
-                style = dialogTextStyle(FILE_SIZE, style.viewerColors.dialogTitle, style.fontFamily),
+                style = dialogTextStyle(FILE_SIZE, style.colors.dialogTitle, style.fontFamily),
                 onTextLayout = { layout ->
                     dialog.fileLines = layout.lineCount
                     dialog.fileCut = layout.isLineEllipsized(layout.lineCount - 1)
@@ -687,16 +685,16 @@ private fun PasswordField(dialog: MainScreenDialog.Password, dialogs: MainScreen
     val hiddenIcon = rememberVectorPainter(ViewerIcons.visibilityOff)
     val shownIcon = rememberVectorPainter(ViewerIcons.visibilityOn)
     val text = TextStyle(
-        color = style.viewerColors.fieldText.default,
+        color = style.colors.fieldText.default,
         fontSize = with(density) { FIELD_TEXT_SIZE.toSp() },
         fontFamily = style.fontFamily,
         textAlign = TextAlign.Center
     )
-    val hintColor = if (dialog.error == null) style.viewerColors.passwordHint else style.viewerColors.passwordError
-    val line = style.viewerColors.fieldLine
+    val hintColor = if (dialog.error == null) style.colors.passwordHint else style.colors.passwordError
+    val line = style.colors.fieldLine
     val selection = TextSelectionColors(
-        handleColor = style.viewerColors.textCursor,
-        backgroundColor = style.viewerColors.textSelection
+        handleColor = style.colors.textCursor,
+        backgroundColor = style.colors.textSelection
     )
     val finger = remember { ViewerFieldFinger() }
     val tab = rememberFieldTab(null)
@@ -754,7 +752,7 @@ private fun PasswordField(dialog: MainScreenDialog.Password, dialogs: MainScreen
                         showKeyboardOnFocus = false
                     ),
                     onKeyboardAction = { dialogs.acceptPassword() },
-                    cursorBrush = SolidColor(style.viewerColors.textCursor),
+                    cursorBrush = SolidColor(style.colors.textCursor),
                     decorator = { field ->
                         Box(Modifier.padding(FIELD_INSETS).fillMaxWidth().heightIn(min = FIELD_HEIGHT), contentAlignment = Alignment.BottomCenter) {
                             if (dialog.input.text.isEmpty()) {
@@ -780,7 +778,7 @@ private fun PasswordField(dialog: MainScreenDialog.Password, dialogs: MainScreen
                 if (dialog.visible) shownIcon else hiddenIcon,
                 null,
                 Modifier.matchParentSize(),
-                colorFilter = ColorFilter.tint(if (dialog.visible) style.viewerColors.visibilityOn else style.viewerColors.visibilityOff)
+                colorFilter = ColorFilter.tint(if (dialog.visible) style.colors.visibilityOn else style.colors.visibilityOff)
             )
         }
     }

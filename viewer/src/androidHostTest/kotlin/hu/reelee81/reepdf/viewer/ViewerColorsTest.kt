@@ -204,6 +204,14 @@ class ViewerColorsTest {
     }
 
     @Test
+    fun theTextAndBackgroundColorsKeepTheOldValues() {
+        assertEquals(
+            listOf("#FF000000", "#FFE5E5E5", "#FFFFFFFF", "#FF000000"),
+            listOf(ViewerColors.light, ViewerColors.dark).flatMap { listOf(it.text, it.background) }.map(::hex)
+        )
+    }
+
+    @Test
     fun theTopBarAndMenuColorsKeepTheOldValues() {
         assertEquals(
             listOf("#FF000000", "#FF000000", "#FFFF5C00", "#FFFFFFFF", "#FFFFFFFF", "#FFFF5C00"),

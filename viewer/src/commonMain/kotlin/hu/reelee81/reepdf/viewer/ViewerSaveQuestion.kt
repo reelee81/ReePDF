@@ -15,8 +15,7 @@ import org.jetbrains.compose.resources.StringResource
 @Composable
 internal fun ViewerSaveQuestion(
     text: String,
-    colors: ReeColors,
-    viewerColors: ViewerColors,
+    colors: ViewerColors,
     overlayColor: Color,
     fontFamily: FontFamily,
     mainPanelWidth: Dp,
@@ -26,14 +25,14 @@ internal fun ViewerSaveQuestion(
     modifier: Modifier = Modifier,
     secondButton: StringResource = Res.string.viewer_save
 ) {
-    ViewerDialog(viewerColors, overlayColor, mainPanelWidth, onOutside = onDismiss, modifier = modifier) {
-        ViewerDialogText(text, TEXT_SIZE, colors.normalTextColor.default, fontFamily, TEXT_PADDING)
+    ViewerDialog(colors, overlayColor, mainPanelWidth, onOutside = onDismiss, modifier = modifier) {
+        ViewerDialogText(text, TEXT_SIZE, colors.text, fontFamily, TEXT_PADDING)
         ViewerDialogButtons(
             listOf(
                 ViewerDialogButton(ViewerIcons.popupCancel, stringResource(Res.string.no_text), onDiscard),
                 ViewerDialogButton(ViewerIcons.popupOk, stringResource(secondButton), onSave)
             ),
-            viewerColors
+            colors
         )
     }
 }

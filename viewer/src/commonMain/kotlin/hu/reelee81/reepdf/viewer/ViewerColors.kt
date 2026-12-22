@@ -5,6 +5,8 @@ import androidx.compose.ui.graphics.lerp
 class ViewerColors private constructor(night: Boolean) {
     private val p = if (night) ReePalette.dark else ReePalette.light
 
+    val text = if (night) p.darkLight100 else p.darkLight000
+    val background = if (night) p.darkLight000 else p.darkLight090
     val toolbarIcon = if (night) p.darkLight100 else p.darkLight000
     val toolbarTitle = if (night) p.darkLight100 else p.darkLight000
     val scroller = if (night) p.darkLight020 else p.darkLight080

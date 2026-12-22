@@ -61,8 +61,7 @@ import org.jetbrains.compose.resources.StringResource
 @Composable
 internal fun ViewerEditBar(
     editor: ViewerEditor,
-    colors: ReeColors,
-    viewerColors: ViewerColors,
+    colors: ViewerColors,
     scroll: ScrollState,
     onBack: () -> Unit,
     onEraseVisible: () -> Unit,
@@ -71,8 +70,8 @@ internal fun ViewerEditBar(
     modifier: Modifier = Modifier
 ) {
     val settings = editor.settings
-    val iconColor = viewerColors.toolbarIcon
-    BoxWithConstraints(modifier.fillMaxWidth().height(BAR_HEIGHT).background(colors.pdfViewerSbBgColor.default)) {
+    val iconColor = colors.toolbarIcon
+    BoxWithConstraints(modifier.fillMaxWidth().height(BAR_HEIGHT).background(colors.background)) {
         val width = maxWidth.value
         LaunchedEffect(width) { scroll.scrollTo(0) }
         ViewerBarRow(Modifier.fillMaxSize()) {
@@ -87,7 +86,7 @@ internal fun ViewerEditBar(
                 val swatchEnabled = settings.tool.palette != null
                 BarItem(ViewerEditBarLayout.SWATCH, width, scroll, Res.string.edit_color_picker, enabled = swatchEnabled, onClick = editor::tapSwatch) {
                     val color = Color(OPAQUE or editor.shownColor(settings.swatchTool))
-                    val outline = viewerColors.colorOutline
+                    val outline = colors.colorOutline
                     Canvas(Modifier.size(ICON_SIZE)) {
                         val radius = SWATCH_SIZE.toPx() / 2
                         drawCircle(color, radius)
@@ -100,7 +99,7 @@ internal fun ViewerEditBar(
                 val open = editor.rowOpen
                 BarItem(ViewerEditBarLayout.GROUP, width, scroll, toolLabel(groupTool), selected = groupActive, onClick = editor::tapGroup) {
                     if (open) {
-                        val tab = viewerColors.activeTool
+                        val tab = colors.activeTool
                         Canvas(Modifier.fillMaxSize()) {
                             val radius = ACTIVE_SIZE.toPx() / 2
                             val x = size.width / 2
@@ -113,15 +112,15 @@ internal fun ViewerEditBar(
                             )
                         }
                     } else if (groupActive) {
-                        Box(Modifier.size(ACTIVE_SIZE).background(viewerColors.activeTool, CircleShape))
+                        Box(Modifier.size(ACTIVE_SIZE).background(colors.activeTool, CircleShape))
                     }
-                    BarIcon(toolIcon(groupTool, editor), if (open || groupActive) viewerColors.activeToolIcon else iconColor)
+                    BarIcon(toolIcon(groupTool, editor), if (open || groupActive) colors.activeToolIcon else iconColor)
                 }
                 val eraser = ViewerEditTool.ERASER
                 val erasing = settings.tool == eraser
                 BarItem(ViewerEditBarLayout.ERASER, width, scroll, toolLabel(eraser), selected = erasing, onClick = { editor.tapTool(eraser) }) {
-                    if (erasing) Box(Modifier.size(ACTIVE_SIZE).background(viewerColors.activeTool, CircleShape))
-                    BarIcon(toolIcon(eraser, editor), if (erasing) viewerColors.activeToolIcon else iconColor)
+                    if (erasing) Box(Modifier.size(ACTIVE_SIZE).background(colors.activeTool, CircleShape))
+                    BarIcon(toolIcon(eraser, editor), if (erasing) colors.activeToolIcon else iconColor)
                 }
                 BarItem(ViewerEditBarLayout.UNDO, width, scroll, Res.string.edit_undo, enabled = editor.canUndo, onClick = {
                     editor.closePanel()
@@ -139,7 +138,7 @@ internal fun ViewerEditBar(
 }
 
 @Composable
-internal fun ViewerToolRow(editor: ViewerEditor, colors: ReeColors, viewerColors: ViewerColors, width: Dp, scroll: ScrollState) {
+internal fun ViewerToolRow(editor: ViewerEditor, colors: ViewerColors, width: Dp, scroll: ScrollState) {
     val settings = editor.settings
     val density = LocalDensity.current
     val rowWidth = width.value
@@ -148,10 +147,10 @@ internal fun ViewerToolRow(editor: ViewerEditor, colors: ReeColors, viewerColors
     ViewerBarRow(
         Modifier.fillMaxWidth()
             .height(BAR_HEIGHT)
-            .background(viewerColors.activeTool)
+            .background(colors.activeTool)
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
-        ScrollStrip(strip, ViewerEditBarLayout.EDGE, ViewerEditBarLayout.stripEnd(rowWidth), ViewerEditBarLayout.length(GROUP_TOOLS.size), ViewerEditBarLayout.ROW_PAD, scroll, viewerColors.activeToolIcon) {
+        ScrollStrip(strip, ViewerEditBarLayout.EDGE, ViewerEditBarLayout.stripEnd(rowWidth), ViewerEditBarLayout.length(GROUP_TOOLS.size), ViewerEditBarLayout.ROW_PAD, scroll, colors.activeToolIcon) {
             val shown = if (settings.tool in GROUP_TOOLS) settings.tool else settings.drawingTool
             for (tool in GROUP_TOOLS) {
                 val chosen = tool == shown
@@ -178,8 +177,8 @@ internal fun ViewerToolRow(editor: ViewerEditor, colors: ReeColors, viewerColors
                         }
                         .alpha(if (tool.enabled) 1f else DISABLED_ALPHA)
                 ) {
-                    if (chosen) Box(Modifier.size(ACTIVE_SIZE).background(colors.pdfViewerSbBgColor.default, CircleShape))
-                    BarIcon(toolIcon(tool, editor), if (chosen) viewerColors.toolbarIcon else viewerColors.activeToolIcon)
+                    if (chosen) Box(Modifier.size(ACTIVE_SIZE).background(colors.background, CircleShape))
+                    BarIcon(toolIcon(tool, editor), if (chosen) colors.toolbarIcon else colors.activeToolIcon)
                 }
             }
         }

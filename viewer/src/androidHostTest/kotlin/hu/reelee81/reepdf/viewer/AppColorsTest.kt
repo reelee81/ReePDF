@@ -8,21 +8,20 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.w3c.dom.Element
 
-class ReeColorsTest {
+class AppColorsTest {
     @Test
     fun theAppHasOnlyTheLightColorsAndroidNeeds() {
-        assertEquals(sharedColors(ReePalette.light, ReeColors.light), appColors("values"))
+        assertEquals(sharedColors(ReePalette.light, ViewerColors.light), appColors("values"))
     }
 
     @Test
     fun theAppHasOnlyTheDarkColorsAndroidNeeds() {
-        assertEquals(sharedColors(ReePalette.dark, ReeColors.dark), appColors("values-night"))
+        assertEquals(sharedColors(ReePalette.dark, ViewerColors.dark), appColors("values-night"))
     }
 
-    private fun sharedColors(palette: ReePalette, colors: ReeColors): Map<String, String> = mapOf(
+    private fun sharedColors(palette: ReePalette, colors: ViewerColors): Map<String, String> = mapOf(
         "app_background_color" to hex(palette.appBackgroundColor),
-        "normal_text_color" to hex(colors.normalTextColor.default),
-        "pdf_viewer_sb_bg_color" to hex(colors.pdfViewerSbBgColor.default)
+        "pdf_viewer_sb_bg_color" to hex(colors.background)
     )
 
     private fun appColors(folder: String): Map<String, String> {

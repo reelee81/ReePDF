@@ -7,7 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.text.font.FontFamily
 
 @Immutable
-class MainPanelStyle(val night: Boolean, val colors: ReeColors, val viewerColors: ViewerColors, val fontFamily: FontFamily)
+class MainPanelStyle(val night: Boolean, val colors: ViewerColors, val fontFamily: FontFamily)
 
 @Composable
 fun rememberMainPanelStyle(fontFamily: FontFamily): MainPanelStyle {
@@ -15,8 +15,7 @@ fun rememberMainPanelStyle(fontFamily: FontFamily): MainPanelStyle {
     return remember(dark, fontFamily) {
         MainPanelStyle(
             night = dark,
-            colors = if (dark) ReeColors.dark else ReeColors.light,
-            viewerColors = if (dark) ViewerColors.dark else ViewerColors.light,
+            colors = if (dark) ViewerColors.dark else ViewerColors.light,
             fontFamily = fontFamily
         )
     }

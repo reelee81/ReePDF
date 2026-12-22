@@ -60,8 +60,7 @@ import hu.reelee81.reepdf.viewer.resources.viewer_search
 internal fun ViewerSearchBar(
     search: ViewerSearch,
     currentPage: () -> Int,
-    colors: ReeColors,
-    viewerColors: ViewerColors,
+    colors: ViewerColors,
     fontFamily: FontFamily,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -77,9 +76,9 @@ internal fun ViewerSearchBar(
         }
     }
     val density = LocalDensity.current
-    val iconTint = ColorFilter.tint(viewerColors.toolbarIcon)
+    val iconTint = ColorFilter.tint(colors.toolbarIcon)
     val textStyle = TextStyle(
-        color = viewerColors.searchText,
+        color = colors.searchText,
         fontSize = with(density) { TEXT_SIZE.toSp() },
         fontFamily = fontFamily,
         fontWeight = FontWeight.Normal
@@ -92,8 +91,8 @@ internal fun ViewerSearchBar(
         else -> null
     }
     val selectionColors = TextSelectionColors(
-        handleColor = viewerColors.textCursor,
-        backgroundColor = viewerColors.textSelection
+        handleColor = colors.textCursor,
+        backgroundColor = colors.textSelection
     )
 
     val field = search.input
@@ -114,7 +113,7 @@ internal fun ViewerSearchBar(
         snapshotFlow { field.text.toString() }.collect { search.setQuery(it, page()) }
     }
 
-    ViewerBarRow(modifier.fillMaxWidth().height(BAR_HEIGHT).background(colors.pdfViewerSbBgColor.default)) {
+    ViewerBarRow(modifier.fillMaxWidth().height(BAR_HEIGHT).background(colors.background)) {
         ViewerBarCell(
             ((NAVIGATION_SIZE - ICON_SIZE) / 2).value,
             ICON_SIZE.value,
@@ -131,7 +130,7 @@ internal fun ViewerSearchBar(
                 modifier = Modifier.barSpan(fill = false) { width -> BOX_START.value..width - BOX_END.value }
                     .fillMaxWidth()
                     .height(BOX_HEIGHT)
-                    .background(viewerColors.searchBox, RoundedCornerShape(BOX_RADIUS))
+                    .background(colors.searchBox, RoundedCornerShape(BOX_RADIUS))
                     .focusRequester(focusRequester)
                     .fieldKeys(closeField)
                     .fieldFinger(finger),
@@ -140,7 +139,7 @@ internal fun ViewerSearchBar(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 onKeyboardAction = { closeField() },
                 lineLimits = TextFieldLineLimits.SingleLine,
-                cursorBrush = SolidColor(viewerColors.textCursor),
+                cursorBrush = SolidColor(colors.textCursor),
                 decorator = { innerField ->
                     Row(
                         Modifier.fillMaxSize().padding(start = TEXT_START, end = STATUS_END),
@@ -148,7 +147,7 @@ internal fun ViewerSearchBar(
                     ) {
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                             if (field.text.isEmpty()) {
-                                BasicText(hint, style = textStyle.copy(color = viewerColors.searchHint), maxLines = 1)
+                                BasicText(hint, style = textStyle.copy(color = colors.searchHint), maxLines = 1)
                             }
                             Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { innerField() }
                         }

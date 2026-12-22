@@ -1,6 +1,8 @@
 package hu.reelee81.reepdf
 
 import hu.reelee81.reepdf.pdf.PdfMarkText
+import hu.reelee81.reepdf.viewer.R
+import hu.reelee81.reepdf.viewer.RobotoFonts
 import hu.reelee81.reepdf.viewer.ViewerMarkText
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -21,7 +23,7 @@ class AndroidTextFontsTest {
             R.font.roboto_black
         )
 
-        assertEquals(files, ViewerMarkText.WEIGHTS.map(AndroidTextFonts::resource))
+        assertEquals(files, ViewerMarkText.WEIGHTS.map(RobotoFonts::file))
         assertArrayEquals(ViewerMarkText.WEIGHTS, PdfMarkText.WEIGHTS)
     }
 }

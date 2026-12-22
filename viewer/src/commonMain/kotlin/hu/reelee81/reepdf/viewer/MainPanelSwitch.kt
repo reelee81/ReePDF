@@ -285,10 +285,10 @@ internal class MainSwitchGeometry(private val scale: Float, val last: Int) {
 }
 
 private fun DrawScope.drawSwitch(geometry: MainSwitchGeometry, offset: Float, position: Int, icon: VectorPainter, style: MainPanelStyle) {
-    val colors = style.viewerColors
+    val colors = style.colors
     val on = position > 0
     translate(0f, geometry.centerY - geometry.icon / 2) {
-        with(icon) { draw(Size(geometry.icon, geometry.icon), colorFilter = ColorFilter.tint(style.viewerColors.panelLabel)) }
+        with(icon) { draw(Size(geometry.icon, geometry.icon), colorFilter = ColorFilter.tint(style.colors.panelLabel)) }
     }
     val checkedTrack = colors.switchTrack.of(ReeColorState.CHECKED)
     val uncheckedTrack = colors.switchTrack.default
@@ -298,7 +298,7 @@ private fun DrawScope.drawSwitch(geometry: MainSwitchGeometry, offset: Float, po
         val thumbCenter = geometry.thumbCenterX(offset)
         drawTrackPart(geometry, if (on) thumbCenter else geometry.pillLeft, geometry.pillRight, uncheckedTrack)
         if (on) drawTrackPart(geometry, geometry.pillLeft, thumbCenter, checkedTrack)
-        val mark = style.viewerColors.switchMark
+        val mark = style.colors.switchMark
         drawCircle(
             if (on && thumbCenter >= geometry.markX()) mark.of(ReeColorState.CHECKED) else mark.default,
             geometry.markRadius,

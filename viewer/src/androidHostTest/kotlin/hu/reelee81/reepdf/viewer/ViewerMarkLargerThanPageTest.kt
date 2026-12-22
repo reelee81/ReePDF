@@ -22,7 +22,7 @@ class ViewerMarkLargerThanPageTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val document = OneLabelPages()
     private val journal = MemoryJournal()
-    private val fonts = ViewerTextFonts { weight -> File("../app/src/main/res/font/roboto_${FILES.getValue(weight)}.ttf").readBytes() }
+    private val fonts = ViewerTextFonts { weight -> File("src/androidMain/res/font/roboto_${FILES.getValue(weight)}.ttf").readBytes() }
     private val regular = fonts.font(400)
     private val editor = editor(journal)
 

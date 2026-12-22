@@ -35,7 +35,7 @@ class ViewerTypedEditorTest {
     private val journal = MemoryJournal()
     private var fieldHasFocus = true
     private var windowHasFocus by mutableStateOf(false)
-    private val fonts = ViewerTextFonts { weight -> File("../app/src/main/res/font/roboto_${FILES.getValue(weight)}.ttf").readBytes() }
+    private val fonts = ViewerTextFonts { weight -> File("src/androidMain/res/font/roboto_${FILES.getValue(weight)}.ttf").readBytes() }
     private val editor = editor(journal)
 
     private fun weight(value: Int): Int = ViewerMarkText.WEIGHTS.indexOf(value)

@@ -10,15 +10,12 @@ For the full license texts, please refer to the linked pages.
 
 ## Core runtime libraries (Apache License 2.0)
 
-These libraries are part of AndroidX / Material and are covered by
+These libraries are part of AndroidX and are covered by
 the **Apache License 2.0**:
 
 - `androidx.core:core-ktx:1.20.0`
 - `androidx.appcompat:appcompat:1.8.0`
-- `com.google.android.material:material:1.14.0`
 - `androidx.activity:activity:1.13.1`
-- `androidx.constraintlayout:constraintlayout:2.2.2`
-- `androidx.recyclerview:recyclerview:1.2.1`
 - `androidx.fragment:fragment:1.9.2`
 - `androidx.window:window:1.5.1`
 - `androidx.lifecycle:lifecycle-runtime:2.11.1`
@@ -34,8 +31,8 @@ References (examples):
 
 ## Compose Multiplatform (Apache License 2.0)
 
-The app's own PDF viewer and editor, the signature placement screen and the
-crop screen (module `:viewer`) are built with
+The app's screens (the main screen, the PDF viewer and editor, the signature
+placement screen and the crop screen; module `:viewer`) are built with
 **Compose Multiplatform 1.13.0** by JetBrains:
 
 - `org.jetbrains.compose.runtime:runtime:1.13.0`
@@ -135,6 +132,22 @@ References:
 - <https://www.gnu.org/licenses/agpl-3.0.html>
 
 
+## Roboto (SIL Open Font License 1.1)
+
+The app shows its texts in **Roboto 3.009** and bundles nine weights of it, from
+Thin to Black (`viewer/src/androidMain/res/font`). When text is typed on a page
+in the PDF editor, the saved PDF embeds the characters used, in the weights used.
+
+- Roboto – Copyright 2011 The Roboto Project Authors
+
+The font is licensed under the **SIL Open Font License, Version 1.1**. The
+license does not extend to documents made with the font.
+
+References:
+- <https://github.com/googlefonts/roboto-classic>
+- <https://openfontlicense.org>
+
+
 ## Core library desugaring (OpenJDK / GPLv2 with Classpath Exception)
 
 - `com.android.tools:desugar_jdk_libs_nio:2.1.5`
@@ -152,17 +165,12 @@ References:
 
 ## Test libraries
 
-These are used only in unit or instrumented tests:
+These are used only in unit tests:
 
 - `junit:junit:4.13.2` – Eclipse Public License 1.0  
   <https://junit.org/junit4/>
 
-- `androidx.test.ext:junit:1.3.0` – Apache License 2.0
-- `androidx.test.espresso:espresso-core:3.7.0` – Apache License 2.0
 - `org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0` – Apache License 2.0
-
-AndroidX test components are generally licensed under Apache 2.0:
-<https://developer.android.com/testing>
 
 
 ---

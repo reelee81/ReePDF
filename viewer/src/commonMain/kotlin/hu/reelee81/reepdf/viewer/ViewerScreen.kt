@@ -46,9 +46,8 @@ import hu.reelee81.reepdf.viewer.resources.yes_text
 @Composable
 fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFamily, pageFonts: FontFamily.Resolver, mainPanelWidth: Dp) {
     val dark = isSystemInDarkTheme()
-    val colors = if (dark) ReeColors.dark else ReeColors.light
     val palette = if (dark) ReePalette.dark else ReePalette.light
-    val viewerColors = if (dark) ViewerColors.dark else ViewerColors.light
+    val colors = if (dark) ViewerColors.dark else ViewerColors.light
     val waiting = state.isWaiting
     val focusManager = LocalFocusManager.current
     val hideKeyboard = rememberKeyboardHide()
@@ -57,14 +56,13 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
     val chosen = remember(scope, state, actions) { ViewerSelectionActions(scope, state, actions) }
     val editBarScroll = remember(state.editor.isActive) { ScrollState(0) }
     TextAppsWatch(state, actions)
-    ViewerTooltipHost(viewerColors, fontFamily, SCREEN_SIDE) {
-        Box(Modifier.fillMaxSize().background(colors.pdfViewerSbBgColor.default)) {
+    ViewerTooltipHost(colors, fontFamily, SCREEN_SIDE) {
+        Box(Modifier.fillMaxSize().background(colors.background)) {
             Column(Modifier.fillMaxSize().then(if (waiting) Modifier.clearAndSetSemantics {} else Modifier)) {
                 if (state.editor.isActive) {
                     ViewerEditBar(
                         editor = state.editor,
                         colors = colors,
-                        viewerColors = viewerColors,
                         scroll = editBarScroll,
                         onBack = {
                             state.editor.commitTyping()
@@ -85,7 +83,6 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                         search = state.search,
                         currentPage = { state.currentPage },
                         colors = colors,
-                        viewerColors = viewerColors,
                         fontFamily = fontFamily,
                         onBack = {
                             state.search.input.deselect()
@@ -102,8 +99,8 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                     ViewerTopBar(
                         title = state.title,
                         actions = bar,
-                        colors = viewerColors,
-                        background = colors.pdfViewerSbBgColor.default,
+                        colors = colors,
+                        background = colors.background,
                         fontFamily = fontFamily,
                         onBack = actions::onBack
                     )
@@ -111,10 +108,9 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     ViewerPages(
                         state = state,
-                        colors = viewerColors,
+                        colors = colors,
                         fontFamily = fontFamily,
                         pageFonts = pageFonts,
-                        background = colors.pdfViewerSbBgColor.default,
                         actions = actions,
                         onTap = {
                             hideKeyboard()
@@ -126,7 +122,7 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                         modifier = Modifier.fillMaxSize()
                     )
                     if (state.editor.isActive) {
-                        ViewerEditPanels(state, colors, viewerColors, fontFamily, pageFonts, editBarScroll)
+                        ViewerEditPanels(state, colors, fontFamily, pageFonts, editBarScroll)
                     }
                 }
                 if (state.bottomGap) Spacer(Modifier.fillMaxWidth().height(BOTTOM_SPACE))
@@ -135,7 +131,6 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                 ViewerEditQuestion.EXIT -> ViewerSaveQuestion(
                     text = stringResource(Res.string.edit_question),
                     colors = colors,
-                    viewerColors = viewerColors,
                     overlayColor = palette.dialogOverlayBackgroundColor,
                     fontFamily = fontFamily,
                     mainPanelWidth = mainPanelWidth,
@@ -146,7 +141,6 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                 ViewerEditQuestion.ERASE_ALL -> ViewerSaveQuestion(
                     text = stringResource(Res.string.edit_erase_all_question),
                     colors = colors,
-                    viewerColors = viewerColors,
                     overlayColor = palette.dialogOverlayBackgroundColor,
                     fontFamily = fontFamily,
                     mainPanelWidth = mainPanelWidth,
@@ -161,13 +155,12 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                 null -> Unit
             }
             state.editor.signatures.pad?.let { pad ->
-                ViewerSignaturePadDialog(state.editor, pad, colors, viewerColors, palette.dialogOverlayBackgroundColor, fontFamily, mainPanelWidth)
+                ViewerSignaturePadDialog(state.editor, pad, colors, palette.dialogOverlayBackgroundColor, fontFamily, mainPanelWidth)
             }
             state.editor.signatures.deleting?.let { slot ->
                 ViewerSaveQuestion(
                     text = stringResource(if (slot == 0) Res.string.edit_signature_1_delete_question else Res.string.edit_signature_2_delete_question),
                     colors = colors,
-                    viewerColors = viewerColors,
                     overlayColor = palette.dialogOverlayBackgroundColor,
                     fontFamily = fontFamily,
                     mainPanelWidth = mainPanelWidth,
@@ -196,7 +189,7 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                             stringResource(if (leaves) Res.string.back_to_main_screen else Res.string.cancel_text),
                             if (saving) state::cancelSave else actions::onCancelWait
                         ),
-                        viewerColors = viewerColors,
+                        colors = colors,
                         overlayColor = palette.dialogOverlayBackgroundColor,
                         fontFamily = fontFamily,
                         mainPanelWidth = mainPanelWidth

@@ -29,14 +29,14 @@ import hu.reelee81.reepdf.viewer.resources.progress_percent
 internal fun ViewerWaitDialog(
     caption: String,
     button: ViewerDialogButton,
-    viewerColors: ViewerColors,
+    colors: ViewerColors,
     overlayColor: Color,
     fontFamily: FontFamily,
     mainPanelWidth: Dp,
     modifier: Modifier = Modifier
 ) {
     ViewerDialog(
-        viewerColors = viewerColors,
+        colors = colors,
         overlayColor = overlayColor,
         mainPanelWidth = mainPanelWidth,
         onOutside = null,
@@ -44,7 +44,7 @@ internal fun ViewerWaitDialog(
         padding = PROGRESS_BUTTON_PADDING,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        ViewerProgressContent(caption, button, viewerColors, fontFamily)
+        ViewerProgressContent(caption, button, colors, fontFamily)
     }
 }
 

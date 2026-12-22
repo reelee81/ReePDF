@@ -96,8 +96,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun ViewerEditPanels(
     state: ViewerState,
-    colors: ReeColors,
-    viewerColors: ViewerColors,
+    colors: ViewerColors,
     fontFamily: FontFamily,
     pageFonts: FontFamily.Resolver,
     barScroll: ScrollState,
@@ -111,7 +110,7 @@ internal fun ViewerEditPanels(
     BoxWithConstraints(modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().pointerInput(editor) { closeOnTouch(editor::closePanel) })
         val rowScroll = remember(row, maxWidth) { ScrollState(0) }
-        if (row) ViewerToolRow(editor, colors, viewerColors, maxWidth, rowScroll)
+        if (row) ViewerToolRow(editor, colors, maxWidth, rowScroll)
         if (panel == null) return@BoxWithConstraints
         val palette = tool.palette ?: return@BoxWithConstraints
         val cell = minOf(CELL, (maxWidth - PANEL_EDGE * 2 - PANEL_PADDING * 2) / COLUMNS)
@@ -147,7 +146,7 @@ internal fun ViewerEditPanels(
                 underIcon = panel == ViewerEditPanel.STYLE
             )
         }
-        val background = viewerColors.popupBackground
+        val background = colors.popupBackground
         Layout(
             content = {
                 Box(Modifier.size(TAIL_HEIGHT * 2, TAIL_HEIGHT).viewerShadow(TailShape, ViewerShadow.WIDE))
@@ -162,15 +161,15 @@ internal fun ViewerEditPanels(
                         .padding(start = PANEL_PADDING, top = PANEL_PADDING + TAIL_HEIGHT, end = PANEL_PADDING, bottom = PANEL_PADDING)
                 ) {
                     when (panel) {
-                        ViewerEditPanel.COLORS -> Palette(editor, tool, palette, colors, viewerColors, cell)
+                        ViewerEditPanel.COLORS -> Palette(editor, tool, palette, colors, cell)
                         ViewerEditPanel.WIDTH -> if (tool == ViewerEditTool.TEXT) {
-                            Weights(editor, tool, palette, colors, viewerColors, fontFamily, pageFonts, cell * COLUMNS)
+                            Weights(editor, tool, palette, colors, fontFamily, pageFonts, cell * COLUMNS)
                         } else {
-                            Widths(state, tool, palette, colors, viewerColors, fontFamily, cell * COLUMNS)
+                            Widths(state, tool, palette, colors, fontFamily, cell * COLUMNS)
                         }
-                        ViewerEditPanel.STYLE -> Styles(editor, colors, viewerColors)
-                        ViewerEditPanel.SIGNATURES -> Signatures(editor, colors, viewerColors, cell * COLUMNS)
-                        ViewerEditPanel.MARKS -> FormMarks(state, palette, colors, viewerColors, fontFamily, cell * COLUMNS)
+                        ViewerEditPanel.STYLE -> Styles(editor, colors)
+                        ViewerEditPanel.SIGNATURES -> Signatures(editor, colors, cell * COLUMNS)
+                        ViewerEditPanel.MARKS -> FormMarks(state, palette, colors, fontFamily, cell * COLUMNS)
                     }
                 }
             },
@@ -253,12 +252,11 @@ private fun Palette(
     editor: ViewerEditor,
     tool: ViewerEditTool,
     palette: ViewerEditPalette,
-    colors: ReeColors,
-    viewerColors: ViewerColors,
+    colors: ViewerColors,
     cell: Dp
 ) {
     val chosen = editor.shownColorIndex(tool)
-    val ring = colors.normalTextColor.default
+    val ring = colors.text
     Column {
         for (row in 0 until (palette.size + COLUMNS - 1) / COLUMNS) {
             Row {
@@ -283,7 +281,7 @@ private fun Palette(
                         val radius = CIRCLE.toPx() / 2
                         val outline = OUTLINE_WIDTH.toPx()
                         drawCircle(color, radius)
-                        drawCircle(viewerColors.colorOutline, radius - outline / 2, style = Stroke(outline))
+                        drawCircle(colors.colorOutline, radius - outline / 2, style = Stroke(outline))
                         if (selected) {
                             val width = RING_WIDTH.toPx()
                             drawCircle(ring, radius + RING_GAP.toPx() + width / 2, style = Stroke(width))
@@ -300,15 +298,14 @@ private fun Widths(
     state: ViewerState,
     tool: ViewerEditTool,
     palette: ViewerEditPalette,
-    colors: ReeColors,
-    viewerColors: ViewerColors,
+    colors: ViewerColors,
     fontFamily: FontFamily,
     width: Dp
 ) {
     val editor = state.editor
     val window = LocalWindowInfo.current.containerSize
     val fitZoom = fitZoom(state, minOf(window.width, window.height))
-    ViewerWidthSlider(palette.widths, editor.settings.widthIndex(tool), { it * fitZoom }, colors, viewerColors, fontFamily, editor::chooseWidth, Modifier.width(width))
+    ViewerWidthSlider(palette.widths, editor.settings.widthIndex(tool), { it * fitZoom }, colors, fontFamily, editor::chooseWidth, Modifier.width(width))
 }
 
 @Composable
@@ -316,8 +313,7 @@ private fun Weights(
     editor: ViewerEditor,
     tool: ViewerEditTool,
     palette: ViewerEditPalette,
-    colors: ReeColors,
-    viewerColors: ViewerColors,
+    colors: ViewerColors,
     fontFamily: FontFamily,
     pageFonts: FontFamily.Resolver,
     width: Dp
@@ -327,7 +323,7 @@ private fun Weights(
     val weight = palette.widths[index].roundToInt()
     val name = ViewerMarkText.weightName(weight)
     val style = TextStyle(
-        color = colors.normalTextColor.default,
+        color = colors.text,
         fontSize = with(density) { WEIGHT_NAME_SIZE.toSp() },
         fontFamily = fontFamily,
         fontWeight = FontWeight(weight),
@@ -342,7 +338,7 @@ private fun Weights(
             index,
             stringResource(Res.string.edit_text_weight),
             name,
-            viewerColors,
+            colors,
             editor::chooseWidth,
             Modifier.fillMaxWidth(),
             onStart = editor::beginWidthChoice,
@@ -355,15 +351,14 @@ private fun Weights(
 private fun FormMarks(
     state: ViewerState,
     palette: ViewerEditPalette,
-    colors: ReeColors,
-    viewerColors: ViewerColors,
+    colors: ViewerColors,
     fontFamily: FontFamily,
     width: Dp
 ) {
     val editor = state.editor
     val chosen = editor.shownFormSymbol
-    val ink = colors.normalTextColor.default
-    val ring = viewerColors.signatureCheck
+    val ink = colors.text
+    val ring = colors.signatureCheck
     val window = LocalWindowInfo.current.containerSize
     val fitZoom = fitZoom(state, minOf(window.width, window.height))
     Column(Modifier.width(width)) {
@@ -397,7 +392,6 @@ private fun FormMarks(
             index = editor.shownWidthIndex(ViewerEditTool.FORM_MARK),
             thickness = { it * fitZoom },
             colors = colors,
-            viewerColors = viewerColors,
             fontFamily = fontFamily,
             onChoose = editor::chooseWidth,
             modifier = Modifier.fillMaxWidth(),
@@ -412,8 +406,7 @@ internal fun ViewerWidthSlider(
     values: FloatArray,
     index: Int,
     thickness: (Float) -> Float,
-    colors: ReeColors,
-    viewerColors: ViewerColors,
+    colors: ViewerColors,
     fontFamily: FontFamily,
     onChoose: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -425,9 +418,9 @@ internal fun ViewerWidthSlider(
     val separator = stringResource(Res.string.decimal_separator)
     val text = widthText(value, separator)
     val label = stringResource(Res.string.edit_line_width)
-    val sample = colors.normalTextColor.default
+    val sample = colors.text
     val valueStyle = TextStyle(
-        color = colors.normalTextColor.default,
+        color = colors.text,
         fontSize = with(density) { VALUE_TEXT_SIZE.toSp() },
         fontFamily = fontFamily,
         textAlign = TextAlign.End
@@ -442,7 +435,7 @@ internal fun ViewerWidthSlider(
             val inset = SIDE_INSET.toPx()
             drawLine(sample, Offset(inset, size.height / 2), Offset(size.width - inset, size.height / 2), line, StrokeCap.Butt)
         }
-        StopSlider(values.size, index, label, text, viewerColors, onChoose, Modifier.weight(1f), onStart = onStart, onEnd = onEnd)
+        StopSlider(values.size, index, label, text, colors, onChoose, Modifier.weight(1f), onStart = onStart, onEnd = onEnd)
         BasicText(
             text = text,
             modifier = Modifier.padding(horizontal = SIDE_INSET).width(valueWidth),
@@ -458,15 +451,15 @@ private fun StopSlider(
     index: Int,
     label: String,
     stateText: String?,
-    viewerColors: ViewerColors,
+    colors: ViewerColors,
     onChoose: (Int) -> Unit,
     modifier: Modifier = Modifier,
     onStart: () -> Unit = {},
     onEnd: () -> Unit = {}
 ) {
-    val thumb = viewerColors.switchThumb.of(ReeColorState.CHECKED)
-    val filled = viewerColors.switchTrack.of(ReeColorState.CHECKED)
-    val empty = viewerColors.switchTrack.default
+    val thumb = colors.switchThumb.of(ReeColorState.CHECKED)
+    val filled = colors.switchTrack.of(ReeColorState.CHECKED)
+    val empty = colors.switchTrack.default
     Canvas(
         modifier
             .height(ROW_HEIGHT)
@@ -502,10 +495,10 @@ private fun StopSlider(
 }
 
 @Composable
-private fun Styles(editor: ViewerEditor, colors: ReeColors, viewerColors: ViewerColors) {
+private fun Styles(editor: ViewerEditor, colors: ViewerColors) {
     val chosen = editor.settings.underlineStyle
-    val sample = colors.normalTextColor.default
-    val check = viewerColors.check
+    val sample = colors.text
+    val check = colors.check
     Row(Modifier.height(ROW_HEIGHT).padding(horizontal = SIDE_INSET), verticalAlignment = Alignment.CenterVertically) {
         for ((index, entry) in UNDERLINE_STYLES.withIndex()) {
             val (option, label) = entry
@@ -540,7 +533,7 @@ private fun Styles(editor: ViewerEditor, colors: ReeColors, viewerColors: Viewer
 }
 
 @Composable
-private fun Signatures(editor: ViewerEditor, colors: ReeColors, viewerColors: ViewerColors, width: Dp) {
+private fun Signatures(editor: ViewerEditor, colors: ViewerColors, width: Dp) {
     val saved = editor.signatures.saved
     val chosen = editor.chosenSignature
     val frameWidth = width - SIGNATURE_ICON_WIDTH * 3 - SIGNATURE_GAP * 2
@@ -559,7 +552,6 @@ private fun Signatures(editor: ViewerEditor, colors: ReeColors, viewerColors: Vi
                     selected = slot == chosen,
                     name = name,
                     colors = colors,
-                    viewerColors = viewerColors,
                     onClick = { editor.chooseSignature(slot) },
                     modifier = Modifier.size(frameWidth, CELL)
                 )
@@ -576,7 +568,7 @@ private fun Signatures(editor: ViewerEditor, colors: ReeColors, viewerColors: Vi
 }
 
 @Composable
-private fun SignatureIcon(icon: ImageVector, description: String, enabled: Boolean, colors: ReeColors, onClick: () -> Unit) {
+private fun SignatureIcon(icon: ImageVector, description: String, enabled: Boolean, colors: ViewerColors, onClick: () -> Unit) {
     Box(
         Modifier.size(SIGNATURE_ICON_WIDTH, CELL)
             .viewerTooltip(description)
@@ -588,7 +580,7 @@ private fun SignatureIcon(icon: ImageVector, description: String, enabled: Boole
             .alpha(if (enabled) 1f else DISABLED_ALPHA),
         contentAlignment = Alignment.Center
     ) {
-        Image(rememberVectorPainter(icon), null, Modifier.size(CHECK_SIZE), colorFilter = ColorFilter.tint(colors.normalTextColor.default))
+        Image(rememberVectorPainter(icon), null, Modifier.size(CHECK_SIZE), colorFilter = ColorFilter.tint(colors.text))
     }
 }
 
@@ -597,15 +589,14 @@ private fun SignatureFrame(
     signature: ViewerSignature?,
     selected: Boolean,
     name: String,
-    colors: ReeColors,
-    viewerColors: ViewerColors,
+    colors: ViewerColors,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val empty = stringResource(Res.string.edit_signature_empty)
-    val ink = colors.normalTextColor.default
+    val ink = colors.text
     Box(
-        modifier.border(OUTLINE_WIDTH, viewerColors.colorOutline)
+        modifier.border(OUTLINE_WIDTH, colors.colorOutline)
             .clickable(enabled = signature != null, interactionSource = null, indication = null, role = Role.RadioButton, onClick = onClick)
             .semantics {
                 contentDescription = name
@@ -626,7 +617,7 @@ private fun SignatureFrame(
                 rememberVectorPainter(ViewerIcons.check),
                 null,
                 Modifier.padding(end = SIGNATURE_INSET).size(CHECK_SIZE),
-                colorFilter = ColorFilter.tint(viewerColors.signatureCheck)
+                colorFilter = ColorFilter.tint(colors.signatureCheck)
             )
         }
     }

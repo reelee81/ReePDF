@@ -80,7 +80,7 @@ class ViewerStateEditTest {
     @Test
     fun backTakesTheSelectionInTheTextBoxAwayBeforeItClosesTheBox() {
         val editor = state.editor
-        editor.textFonts = ViewerTextFonts { File("../app/src/main/res/font/roboto_regular.ttf").readBytes() }
+        editor.textFonts = ViewerTextFonts { File("src/androidMain/res/font/roboto_regular.ttf").readBytes() }
         opened()
         state.startEditing()
         editor.selectTool(ViewerEditTool.TEXT)
@@ -219,7 +219,7 @@ class ViewerStateEditTest {
     }
 
     private fun typeSomething(text: String) {
-        state.editor.textFonts = ViewerTextFonts { weight -> File("../app/src/main/res/font/roboto_${FONT_FILES.getValue(weight)}.ttf").readBytes() }
+        state.editor.textFonts = ViewerTextFonts { weight -> File("src/androidMain/res/font/roboto_${FONT_FILES.getValue(weight)}.ttf").readBytes() }
         state.editor.selectTool(ViewerEditTool.TEXT)
         state.editor.tapText(0, ViewerTextPoint(50f, 100f), PAGE_WIDTH, PAGE_HEIGHT, 2f)
         state.editor.typeText(text, text.length)

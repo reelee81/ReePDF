@@ -43,7 +43,7 @@ class ViewerTextGestureTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined + frames)
     private val state = ViewerState("test.pdf", true, scope)
     private val editor = state.editor
-    private val fonts = ViewerTextFonts { File("../app/src/main/res/font/roboto_regular.ttf").readBytes() }
+    private val fonts = ViewerTextFonts { File("src/androidMain/res/font/roboto_regular.ttf").readBytes() }
     private val reach = ViewerTouch(
         handleRadius = 24f,
         handleSlop = 24f,

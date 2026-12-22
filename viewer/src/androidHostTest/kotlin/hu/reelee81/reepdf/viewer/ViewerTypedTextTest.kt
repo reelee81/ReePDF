@@ -16,7 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ViewerTypedTextTest {
-    private val fonts = ViewerTextFonts { weight -> File("../app/src/main/res/font/roboto_${FILES.getValue(weight)}.ttf").readBytes() }
+    private val fonts = ViewerTextFonts { weight -> File("src/androidMain/res/font/roboto_${FILES.getValue(weight)}.ttf").readBytes() }
     private val regular = fonts.font(400)
 
     @Test
@@ -715,7 +715,7 @@ class ViewerTypedTextTest {
     @Test
     fun theWeightPanelShowsEachFontsOwnFullName() {
         for (weight in ViewerMarkText.WEIGHTS) {
-            val file = File("../app/src/main/res/font/roboto_${FILES.getValue(weight)}.ttf").readBytes()
+            val file = File("src/androidMain/res/font/roboto_${FILES.getValue(weight)}.ttf").readBytes()
 
             assertEquals(fullName(file), ViewerMarkText.weightName(weight))
         }

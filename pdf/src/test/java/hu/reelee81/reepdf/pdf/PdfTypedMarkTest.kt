@@ -424,7 +424,7 @@ class PdfTypedMarkTest {
 
     private fun fontBytes(weight: Int): ByteArray {
         val name = "roboto_${fontFiles.getValue(weight)}.ttf"
-        return listOf(File("../app/src/main/res/font/$name"), File("app/src/main/res/font/$name")).first { it.isFile }.readBytes()
+        return listOf(File("../viewer/src/androidMain/res/font/$name"), File("viewer/src/androidMain/res/font/$name")).first { it.isFile }.readBytes()
     }
 
     private fun typed(id: String, text: String, weight: Int, size: Float, left: Double, top: Double, color: Int = 0) =

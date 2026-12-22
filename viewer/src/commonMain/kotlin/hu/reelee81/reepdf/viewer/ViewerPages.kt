@@ -84,7 +84,6 @@ internal fun ViewerPages(
     colors: ViewerColors,
     fontFamily: FontFamily,
     pageFonts: FontFamily.Resolver,
-    background: Color,
     actions: ViewerActions,
     onTap: () -> Unit,
     onCopy: () -> Unit,
@@ -223,7 +222,7 @@ internal fun ViewerPages(
         if (editing && typing != null) ViewerTypingField(state.editor, focusRequests, fontFamily)
     }
     if (magnifier != null) {
-        ViewerGlass(magnifier, glassArea, background) { area ->
+        ViewerGlass(magnifier, glassArea, colors.background) { area ->
             drawSurface(state.surface, colors, { page, x, y, zoom -> drawPage(page, x, y, zoom, area) })
             if (caretShown) drawTypingCaret(state, caretColor)
         }

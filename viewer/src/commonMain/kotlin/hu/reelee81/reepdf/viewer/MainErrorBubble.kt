@@ -45,7 +45,7 @@ fun rememberMainErrorBubbleText(text: String, areaWidth: Float, style: MainPanel
         measurer.measure(
             text,
             TextStyle(
-                color = style.viewerColors.errorBubbleText,
+                color = style.colors.errorBubbleText,
                 fontSize = with(density) { TEXT_SIZE.toSp() },
                 fontFamily = style.fontFamily
             ),
@@ -186,7 +186,7 @@ private fun DrawScope.drawErrorBubble(
     shadow: DropShadowPainter,
     style: MainPanelStyle
 ) {
-    val colors = style.viewerColors
+    val colors = style.colors
     val dark = style.night
     val unit = geometry.unit
     val height = size.height.toInt()

@@ -42,7 +42,7 @@ class ViewerMagnifierTest {
     fun setUp() {
         state.open(ViewerWait.Reason.OPENING, 0) { Page(text) }
         state.onSize(1_080, 2_000, 16.0)
-        editor.textFonts = ViewerTextFonts { File("../app/src/main/res/font/roboto_regular.ttf").readBytes() }
+        editor.textFonts = ViewerTextFonts { File("src/androidMain/res/font/roboto_regular.ttf").readBytes() }
         scope.launch { magnifier.follow() }
     }
 

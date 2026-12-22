@@ -747,8 +747,7 @@ class MainActivity : AppCompatActivity() {
             fitsSystemWindows = true
             addView(
                 mainScreenView(
-                    this@MainActivity, screen, mainRoot, listView, panelPlaces, listActions, panelActions, R.font.roboto_regular, R.font.roboto_medium,
-                    R.dimen.dp_9999_main, R.dimen.dp_9999_main_gap
+                    this@MainActivity, screen, mainRoot, listView, panelPlaces, listActions, panelActions, R.dimen.dp_9999_main, R.dimen.dp_9999_main_gap
                 )
             )
         }

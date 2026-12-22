@@ -48,8 +48,7 @@ import hu.reelee81.reepdf.viewer.resources.ok_text
 internal fun ViewerSignaturePadDialog(
     editor: ViewerEditor,
     pad: ViewerSignaturePad,
-    colors: ReeColors,
-    viewerColors: ViewerColors,
+    colors: ViewerColors,
     overlayColor: Color,
     fontFamily: FontFamily,
     mainPanelWidth: Dp
@@ -65,20 +64,20 @@ internal fun ViewerSignaturePadDialog(
             val padWidth = minOf(panelWidth - SIDE_PADDING * 2, byHeight).coerceAtLeast(MIN_PAD_WIDTH)
             val padPixels = with(density) { padWidth.toPx() }
             ViewerDialogPanel(
-                viewerColors = viewerColors,
+                colors = colors,
                 mainPanelWidth = mainPanelWidth,
                 padding = PaddingValues(start = SIDE_PADDING, top = TOP_PADDING, end = SIDE_PADDING),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Column(
-                    Modifier.weight(1f, fill = false).dialogScroll(rememberDialogScroll(), colors.normalTextColor.default),
+                    Modifier.weight(1f, fill = false).dialogScroll(rememberDialogScroll(), colors.text),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(Modifier.fillMaxWidth().height(TITLE_HEIGHT), contentAlignment = Alignment.Center) {
                         BasicText(
                             text = title,
                             style = TextStyle(
-                                color = colors.normalTextColor.default,
+                                color = colors.text,
                                 fontSize = with(density) { TITLE_SIZE.toSp() },
                                 fontFamily = fontFamily,
                                 textAlign = TextAlign.Center
@@ -91,7 +90,6 @@ internal fun ViewerSignaturePadDialog(
                         index = pad.widthIndex,
                         thickness = { it * padPixels / ViewerSignature.PAD_WIDTH_ON_PAGE },
                         colors = colors,
-                        viewerColors = viewerColors,
                         fontFamily = fontFamily,
                         onChoose = editor::chooseSignatureWidth,
                         modifier = Modifier.fillMaxWidth()
@@ -100,8 +98,7 @@ internal fun ViewerSignaturePadDialog(
                         pad = pad,
                         drawing = drawing,
                         description = title,
-                        ink = colors.normalTextColor.default,
-                        viewerColors = viewerColors,
+                        colors = colors,
                         modifier = Modifier.size(padWidth, padWidth * ViewerSignature.HEIGHT)
                     )
                     Spacer(Modifier.height(PAD_GAP))
@@ -112,7 +109,7 @@ internal fun ViewerSignaturePadDialog(
                         ViewerDialogButton(ViewerIcons.popupDelete, stringResource(Res.string.clear_drawing), pad::clear, enabled = !pad.isEmpty),
                         ViewerDialogButton(ViewerIcons.popupOk, stringResource(Res.string.ok_text), editor::confirmSignaturePad, enabled = !pad.isEmpty)
                     ),
-                    viewerColors
+                    colors
                 )
             }
         }
@@ -124,13 +121,13 @@ private fun SignaturePad(
     pad: ViewerSignaturePad,
     drawing: MutableState<PointerId?>,
     description: String,
-    ink: Color,
-    viewerColors: ViewerColors,
+    colors: ViewerColors,
     modifier: Modifier = Modifier
 ) {
     val step = with(LocalDensity.current) { STROKE_STEP.toPx() }
+    val ink = colors.text
     Box(
-        modifier.border(OUTLINE_WIDTH, viewerColors.colorOutline)
+        modifier.border(OUTLINE_WIDTH, colors.colorOutline)
             .semantics { contentDescription = description }
             .pointerInput(pad) {
                 awaitEachGesture {

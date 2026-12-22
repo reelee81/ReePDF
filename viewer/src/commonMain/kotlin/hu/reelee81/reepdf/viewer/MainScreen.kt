@@ -62,7 +62,7 @@ fun MainScreen(
 ) {
     val style = rememberMainPanelStyle(fontFamily)
     Box(Modifier.fillMaxSize().testTag(MainScreenTags.MAIN)) {
-        ViewerTooltipHost(style.viewerColors, fontFamily) {
+        ViewerTooltipHost(style.colors, fontFamily) {
             MainContent(screen, root, list, places, listActions, panelActions, fontFamily, columnWidth, gap, relayout)
         }
         Box(Modifier.fillMaxSize().touchesPassUnless { screen.layerShown })
