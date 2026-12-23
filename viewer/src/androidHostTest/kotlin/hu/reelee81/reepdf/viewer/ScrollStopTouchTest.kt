@@ -12,12 +12,12 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
-import hu.reelee81.reepdf.core.EditorTransfer
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainValues
 import hu.reelee81.reepdf.core.SettingsProfile
 import hu.reelee81.reepdf.core.SettingsStore
+import hu.reelee81.reepdf.core.SettingsValue
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
@@ -217,7 +217,11 @@ class ScrollStopTouchTest {
 
         override suspend fun read(profile: SettingsProfile): MainValues = throw UnsupportedOperationException()
 
-        override suspend fun save(values: Map<String, EditorTransfer.Value>) = Unit
+        override suspend fun save(values: Map<String, SettingsValue>) = Unit
+
+        override suspend fun toFile(): Map<String, SettingsValue> = emptyMap()
+
+        override suspend fun fromFile(values: Map<String, SettingsValue>) = Unit
     }
 
     private companion object {

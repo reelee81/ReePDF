@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.UiModeManager
 import android.content.ComponentName
 import android.content.Intent
-import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -49,7 +48,6 @@ import androidx.compose.ui.unit.IntRect
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
-import androidx.core.content.edit
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
@@ -65,7 +63,7 @@ import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.WriterProperties
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
-import hu.reelee81.reepdf.core.EditorTransfer
+import hu.reelee81.reepdf.core.AppSettings
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.IncomingFileKind
 import hu.reelee81.reepdf.core.IncomingFileKind.isSupportedImageFileName
@@ -81,7 +79,6 @@ import hu.reelee81.reepdf.core.MainProgressText
 import hu.reelee81.reepdf.core.MainScreenSaved
 import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.MainTheme
-import hu.reelee81.reepdf.core.MainValues
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.OutputFileName
 import hu.reelee81.reepdf.core.PageArrays
@@ -92,11 +89,11 @@ import hu.reelee81.reepdf.core.PdfOperationKind
 import hu.reelee81.reepdf.core.PdfOperationResult
 import hu.reelee81.reepdf.core.PdfOperationRunner
 import hu.reelee81.reepdf.core.PdfOperationState
-import hu.reelee81.reepdf.core.PrefsXmlFile
 import hu.reelee81.reepdf.core.ProgressMath
-import hu.reelee81.reepdf.core.SettingsProfile
+import hu.reelee81.reepdf.core.SettingsFileRead
+import hu.reelee81.reepdf.core.SettingsFormat
 import hu.reelee81.reepdf.core.SettingsStore
-import hu.reelee81.reepdf.core.SettingsXml
+import hu.reelee81.reepdf.core.SettingsValue
 import hu.reelee81.reepdf.core.SignatureGeometry.refPxForSignatureDpi
 import hu.reelee81.reepdf.core.WorkFileBackup
 import hu.reelee81.reepdf.core.WorkspacePresence
@@ -113,6 +110,7 @@ import hu.reelee81.reepdf.pdf.PdfSourceParts
 import hu.reelee81.reepdf.pdf.PdfViewerEditOperation
 import hu.reelee81.reepdf.pdf.ProgressTracker
 import hu.reelee81.reepdf.pdf.SignedPageRenderer
+import hu.reelee81.reepdf.viewer.ChosenSettingsFile
 import hu.reelee81.reepdf.viewer.MainApplied
 import hu.reelee81.reepdf.viewer.MainArraysRead
 import hu.reelee81.reepdf.viewer.MainChange
@@ -128,7 +126,6 @@ import hu.reelee81.reepdf.viewer.MainPlacerRequest
 import hu.reelee81.reepdf.viewer.MainReload
 import hu.reelee81.reepdf.viewer.MainRootView
 import hu.reelee81.reepdf.viewer.MainScreenMessage
-import hu.reelee81.reepdf.viewer.MainScreenProfiles
 import hu.reelee81.reepdf.viewer.MainScreenRunner
 import hu.reelee81.reepdf.viewer.MainScreenSettings
 import hu.reelee81.reepdf.viewer.MainScreenShell
@@ -143,11 +140,9 @@ import hu.reelee81.reepdf.viewer.MainTick
 import hu.reelee81.reepdf.viewer.MainWork
 import hu.reelee81.reepdf.viewer.MainWorkKind
 import hu.reelee81.reepdf.viewer.MainWorkspaceRead
-import hu.reelee81.reepdf.viewer.ViewerEditSettings
-import hu.reelee81.reepdf.viewer.ViewerEditSettingsFormat
-import hu.reelee81.reepdf.viewer.ViewerSignatureFormat
 import hu.reelee81.reepdf.viewer.MainPanelActions
 import hu.reelee81.reepdf.viewer.MainPanelPlaces
+import hu.reelee81.reepdf.viewer.SettingsProfiles
 import hu.reelee81.reepdf.viewer.mainScreenView
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -173,13 +168,12 @@ import kotlinx.coroutines.withContext
 class MainActivity : AppCompatActivity() {
 
     private companion object {
-        const val PREFS_NAME_FRAGMENT = EditorProfiles.APP_PREFS
-
         private const val SOURCE_TEMP_NAME = "source_temp"
         private const val NUP_TEMP_NAME = "nup_temp.pdf"
         private const val SOURCE_TEMP_COPY_NAME = "source_temp_copy"
         private const val NUP_TEMP_COPY_NAME = "nup_temp_copy.pdf"
         private const val OUTPUT_DIR_NAME = "output"
+        private const val EMPTY_THEN_WRITE = "wt"
         private const val MAX_IMG_W = 8411
         private const val MAX_IMG_H = 8411
         private const val PROGRESS_TICK_MS = 500L
@@ -202,8 +196,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val cacheRoot: File by lazy { File(applicationInfo.dataDir, "cache") }
-    private val appPrefs: SharedPreferences by lazy { applicationContext.getSharedPreferences(PREFS_NAME_FRAGMENT, MODE_PRIVATE) }
-    private val settings by lazy { PrefsSettingsStore(appPrefs) }
+    private val settings: AppSettings by lazy { AndroidSettings.of(this) }
     private var session = 0
 
     private lateinit var frame: FrameLayout
@@ -242,31 +235,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val prefsBackupLock = Any()
     private val pendingIncomingIntentRetry = Runnable { processPendingIncomingIntents() }
     private val workspaceFilesCheck = Runnable { screen.startup.checkWorkspace() }
 
     private val screenSettings: MainScreenSettings = object : MainScreenSettings {
-        override fun <T> locked(block: (SettingsStore) -> T): T = synchronized(prefsBackupLock) { block(settings) }
-    }
-
-    private val screenProfiles: MainScreenProfiles = object : MainScreenProfiles {
-        override suspend fun loadEditor() {
-            EditorProfiles.of(this@MainActivity).loadProfile()
-        }
-
-        override suspend fun read(profile: SettingsProfile): MainValues =
-            EditorProfiles.of(this@MainActivity).readProfiles {
-                localizeDefaultFileNameTemplatesInPrefs()
-                val templates = fileNameTemplates()
-                synchronized(prefsBackupLock) {
-                    MainSettings.readProfile(settings, profile, templates)
-                }
-            }
-
-        override suspend fun save(values: Map<String, EditorTransfer.Value>) {
-            EditorProfiles.of(this@MainActivity).saveProfile(values)
-        }
+        override fun <T> locked(block: (SettingsStore) -> T): T = settings.locked(block)
     }
 
     private val screenShell: MainScreenShell = object : MainScreenShell {
@@ -295,6 +268,14 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_save_failed, message.reason), Toast.LENGTH_LONG).show()
                 is MainScreenMessage.ProfileLoadFailed ->
                     Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_load_failed, message.reason), Toast.LENGTH_LONG).show()
+                MainScreenMessage.SettingsFileSaved ->
+                    Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_saved_success), Toast.LENGTH_LONG).show()
+                MainScreenMessage.SettingsFileLoaded ->
+                    Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_loaded_success), Toast.LENGTH_LONG).show()
+                MainScreenMessage.SettingsFileForeign -> settingsRefused(getString(R.string.error_invalid_prefs_file))
+                MainScreenMessage.SettingsFileDamaged -> settingsRefused(getString(R.string.error_damaged_prefs_file))
+                MainScreenMessage.SettingsFileTooLarge -> settingsRefused(getString(R.string.error_prefs_file_too_large))
+                is MainScreenMessage.SettingsFileWrongValue -> settingsRefused(getString(R.string.error_invalid_prefs_value, message.key))
                 MainScreenMessage.SelectAPage ->
                     Toast.makeText(this@MainActivity, getString(R.string.select_a_page), Toast.LENGTH_SHORT).show()
                 is MainScreenMessage.OperationFailed ->
@@ -315,7 +296,12 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this@MainActivity, getString(R.string.failed_to_delete_signature), Toast.LENGTH_SHORT).show()
             }
         }
+
+        private fun settingsRefused(reason: String) =
+            Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_load_failed, reason), Toast.LENGTH_LONG).show()
     }
+
+    private val screenProfiles = SettingsProfiles({ settings }, screenShell)
 
     private val screenRunner: MainScreenRunner = object : MainScreenRunner {
         private val runner: PdfOperationRunner
@@ -528,9 +514,9 @@ class MainActivity : AppCompatActivity() {
 
         override fun applyTheme(theme: MainTheme) = showTheme(theme)
 
-        override fun chooseSettingsTarget() = launchSaveSharedPreferences()
+        override fun chooseSettingsTarget() = launchSaveSettings()
 
-        override fun chooseSettingsFile() = launchLoadSharedPreferences()
+        override fun chooseSettingsFile() = launchLoadSettings()
     }
 
     private val screenSignatures: MainSignatureShell = object : MainSignatureShell {
@@ -627,28 +613,24 @@ class MainActivity : AppCompatActivity() {
 
     private val savePrefsLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK && result.data?.data != null) {
-            writeSettingsXml(result.data!!.data!!)
+            screen.settingsFile.save(chosenSettings(result.data!!.data!!))
         }
     }
 
-    internal fun writeSettingsXml(uri: Uri) {
-        val resolver = contentResolver
-        screen.works.startWhenFree(MainWorkKind.SETTINGS_SAVE) {
-            try {
-                cancellableIo {
-                    val xml = exportAllSharedPreferencesXml(EditorProfiles.of(this@MainActivity).saved())
-                    resolver.openOutputStream(uri)?.use { out ->
-                        out.write(xml.toByteArray(Charsets.UTF_8))
-                        out.flush()
-                    } ?: throw IOException(getString(R.string.output_stream_is_null))
-                }
-                Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_saved_success), Toast.LENGTH_LONG).show()
-            } catch (e: CancellationException) {
-                withContext(NonCancellable + Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(resolver, uri) } }
-                throw e
-            } catch (e: Exception) {
-                Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_save_failed, e.message), Toast.LENGTH_LONG).show()
-            }
+    internal fun chosenSettings(uri: Uri): ChosenSettingsFile = object : ChosenSettingsFile {
+        private val resolver = contentResolver
+
+        override suspend fun read(): SettingsFileRead = cancellableIo {
+            resolver.openInputStream(uri)?.use(SettingsFormat::read) ?: throw IOException(getString(R.string.input_stream_is_null))
+        }
+
+        override suspend fun write(values: Map<String, SettingsValue>) = cancellableIo {
+            val bytes = SettingsFormat.encode(values)
+            resolver.openOutputStream(uri, EMPTY_THEN_WRITE)?.use { it.write(bytes) } ?: throw IOException(getString(R.string.output_stream_is_null))
+        }
+
+        override suspend fun delete() {
+            withContext(Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(resolver, uri) } }
         }
     }
 
@@ -662,41 +644,7 @@ class MainActivity : AppCompatActivity() {
 
     private val loadPrefsLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK && result.data?.data != null) {
-            readSettingsXml(result.data!!.data!!)
-        }
-    }
-
-    internal fun readSettingsXml(uri: Uri) {
-        val resolver = contentResolver
-        screen.works.startWhenFree(MainWorkKind.SETTINGS_LOAD) { work ->
-            try {
-                val imported = cancellableIo {
-                    val xml = resolver.openInputStream(uri)?.use { inp ->
-                        val bytes = PrefsXmlFile.read(inp) ?: throw IOException(getString(R.string.error_prefs_file_too_large))
-                        bytes.toString(Charsets.UTF_8)
-                    } ?: throw IOException(getString(R.string.input_stream_is_null))
-                    parseSettingsXml(xml)
-                }
-                work.cancellable(false)
-                cancellableIo {
-                    EditorProfiles.of(this@MainActivity).importProfiles(
-                        imported.values,
-                        imported.editor?.let { EditorProfiles.Profile(it, imported.signatures) }
-                    )
-                }
-
-                val profile = synchronized(prefsBackupLock) {
-                    settings.text(MainSettings.LAST_LOADED_PROFILE) ?: ""
-                }
-
-                SettingsProfile.of(profile)?.let { screen.fields.loadProfile(it, work) }
-
-                Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_loaded_success), Toast.LENGTH_LONG).show()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Toast.makeText(this@MainActivity, getString(R.string.msg_prefs_load_failed, e.message), Toast.LENGTH_LONG).show()
-            }
+            screen.settingsFile.load(chosenSettings(result.data!!.data!!))
         }
     }
 
@@ -712,7 +660,7 @@ class MainActivity : AppCompatActivity() {
             screen.operations.freshStart()
         }
 
-        showTheme(synchronized(prefsBackupLock) { MainSettings.theme(settings) })
+        showTheme(settings.locked(MainSettings::theme))
 
         super.onCreate(savedInstanceState)
         FrameAfterReturn.follow(this)
@@ -767,7 +715,7 @@ class MainActivity : AppCompatActivity() {
 
         signaturesDir = File(File(applicationInfo.dataDir, "files"), "Signatures")
 
-        localizeDefaultFileNameTemplatesInPrefs()
+        screenProfiles.localizeTemplates()
         screen.fields.loadCurrent()
 
         timeStamp = System.currentTimeMillis().toString()
@@ -833,7 +781,6 @@ class MainActivity : AppCompatActivity() {
         }
         setIntent(Intent())
 
-        if (savedInstanceState == null) removeObsoleteSettings()
         savedInstanceState?.let(::adoptOrientationLock)
         screen.startup.restore(savedInstanceState?.mainScreen())
 
@@ -868,17 +815,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun pageArrays(): PageArraysFile = PageArraysFile(cacheRoot)
 
-    private fun removeObsoleteSettings() {
-        val prefs = appPrefs
-        lifecycleScope.launch(Dispatchers.IO) {
-            synchronized(prefsBackupLock) {
-                if (MainSettings.OBSOLETE_KEYS.any(prefs::contains)) {
-                    prefs.edit(commit = true) { MainSettings.OBSOLETE_KEYS.forEach(::remove) }
-                }
-            }
-        }
-    }
-
     private fun workFileBackup(): WorkFileBackup =
         WorkFileBackup(cacheRoot, SOURCE_TEMP_NAME, NUP_TEMP_NAME, SOURCE_TEMP_COPY_NAME, NUP_TEMP_COPY_NAME, pageArrays()) { f ->
             synchronized(pendingIncomingFiles) { f.name in pendingIncomingFiles }
@@ -893,7 +829,7 @@ class MainActivity : AppCompatActivity() {
         locales = current
         PdfProcessingNotifications.createChannelIfNeeded(this)
         screen.fields.languageChanged()
-        lifecycleScope.launch { EditorProfiles.of(this@MainActivity).readProfiles { localizeDefaultFileNameTemplatesInPrefs() } }
+        lifecycleScope.launch { settings.inBackground { screenProfiles.localizeTemplates() } }
     }
 
     private fun applySystemBars() = SystemBarsCompat.applyBars(this, R.color.app_background_color) {
@@ -1292,27 +1228,11 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private fun snapshotInitialPrefsIfNeeded() {
-        val templates = fileNameTemplates()
-        synchronized(prefsBackupLock) {
-            MainSettings.initialize(settings, templates)
-        }
-    }
-
     private fun defaultFileNameTemplatesOfAllLanguages(): List<FileNameTemplates> =
         listOf(Locale.ENGLISH, Locale.forLanguageTag("hu")).map { locale ->
             val localized = createConfigurationContext(Configuration(resources.configuration).apply { setLocale(locale) })
             FileNameTemplates(localized.getString(R.string.default_tmpl_reeprofile1), localized.getString(R.string.default_tmpl_reeprofile2))
         }
-
-    private fun localizeDefaultFileNameTemplatesInPrefs() {
-        val languages = defaultFileNameTemplatesOfAllLanguages()
-        val current = fileNameTemplates()
-        synchronized(prefsBackupLock) {
-            val changes = MainSettings.localizedTemplates(settings, languages, current)
-            if (changes.isNotEmpty()) settings.write(changes)
-        }
-    }
 
     private fun hideUpdatePanel() {
         PdfProcessingForegroundService.stop(this)
@@ -2119,7 +2039,7 @@ class MainActivity : AppCompatActivity() {
                     try {
                         if (source == null || !source.exists()) throw IllegalStateException(notFound)
 
-                        resolver.openOutputStream(uri)?.use { out ->
+                        resolver.openOutputStream(uri, EMPTY_THEN_WRITE)?.use { out ->
                             FileInputStream(source).use { inp ->
                                 val buffer = ByteArray(16 * 1024)
                                 var read: Int
@@ -2236,7 +2156,6 @@ class MainActivity : AppCompatActivity() {
         resumeProcessingService()
         screen.menu.notificationsTurned(PdfProcessingNotifications.areOn(this))
         screen.resumed()
-        runCatching { snapshotInitialPrefsIfNeeded() }
 
         if (pendingCacheCleanupAfterExternalReturn && didPauseForExternalAction) {
             pendingCacheCleanupAfterExternalReturn = false
@@ -2263,50 +2182,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun launchSaveSharedPreferences() {
-        val suggestedName = "ReePDF_settings.xml"
+    private fun launchSaveSettings() {
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "application/xml"
-            putExtra(Intent.EXTRA_TITLE, suggestedName)
+            type = "application/octet-stream"
+            putExtra(Intent.EXTRA_TITLE, "ReePDF_settings.reepdf")
         }
         savePrefsLauncher.launch(intent)
     }
 
-    private fun launchLoadSharedPreferences() {
+    private fun launchLoadSettings() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
-            putExtra(
-                Intent.EXTRA_MIME_TYPES,
-                arrayOf(
-                    "application/xml",
-                    "text/xml",
-                    "text/plain",
-                    "application/octet-stream"
-                )
-            )
         }
         loadPrefsLauncher.launch(intent)
-    }
-
-    private fun exportAllSharedPreferencesXml(saved: EditorProfiles.Saved): String {
-        val editor = saved.editor
-        return AndroidSettingsXml.write(SettingsXml.exported(saved.values, editor?.settings, editor?.signatures.orEmpty()))
-    }
-
-    private fun parseSettingsXml(xml: String): SettingsXml.Imported {
-        val import = SettingsXml.Import(
-            editorValid = { ViewerEditSettingsFormat.decode(it, ViewerEditSettings()).isValid },
-            signature = { text -> ViewerSignatureFormat.decode(text)?.let(ViewerSignatureFormat::encode) }
-        )
-        return try {
-            AndroidSettingsXml.read(xml, import)
-        } catch (e: SettingsXml.InvalidValue) {
-            throw IllegalArgumentException(getString(R.string.error_invalid_prefs_value, e.key))
-        } catch (_: SettingsXml.MissingMap) {
-            throw IllegalArgumentException(getString(R.string.error_invalid_prefs_file, PREFS_NAME_FRAGMENT))
-        }
     }
 
     internal fun showTheme(theme: MainTheme) {

@@ -1,6 +1,5 @@
 package hu.reelee81.reepdf.viewer
 
-import hu.reelee81.reepdf.core.EditorTransfer
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainField
@@ -11,6 +10,7 @@ import hu.reelee81.reepdf.core.MainValues
 import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.SettingsProfile
 import hu.reelee81.reepdf.core.SettingsStore
+import hu.reelee81.reepdf.core.SettingsValue
 import hu.reelee81.reepdf.core.SignatureGeometry
 import kotlin.math.floor
 import kotlinx.coroutines.CompletableDeferred
@@ -109,12 +109,12 @@ class MainScreenSignaturesTest {
         )
         opened()
         assertEquals(listOf(1, 1, 1), listOf(chooser().dpi, flag(chooser().scanEffect), flag(chooser().grayscale)))
-        store.write(mapOf(MainSettings.SIGNATURE_DPI.current to EditorTransfer.Value.Number(-2)))
+        store.write(mapOf(MainSettings.SIGNATURE_DPI.current to SettingsValue.Number(-2)))
         opened()
         assertEquals(0, chooser().dpi)
-        store.write(mapOf(MainSettings.SIGNATURE_DPI.current to EditorTransfer.Value.Number(5)))
+        store.write(mapOf(MainSettings.SIGNATURE_DPI.current to SettingsValue.Number(5)))
         opened()
-        assertEquals(1, chooser().dpi)
+        assertEquals(0, chooser().dpi)
         assertEquals(1, dialogs.shown.size)
     }
 
@@ -471,16 +471,16 @@ class MainScreenSignaturesTest {
     }
 
     private class FakeStore : SettingsStore {
-        private val values = HashMap<String, EditorTransfer.Value>()
+        private val values = HashMap<String, SettingsValue>()
         var writes = 0
 
-        override fun text(key: String): String? = (values[key] as? EditorTransfer.Value.Text)?.text
+        override fun text(key: String): String? = (values[key] as? SettingsValue.Text)?.text
 
-        override fun number(key: String): Int? = (values[key] as? EditorTransfer.Value.Number)?.number
+        override fun number(key: String): Int? = (values[key] as? SettingsValue.Number)?.number
 
-        override fun flag(key: String): Boolean? = (values[key] as? EditorTransfer.Value.Flag)?.flag
+        override fun flag(key: String): Boolean? = (values[key] as? SettingsValue.Flag)?.flag
 
-        override fun write(values: Map<String, EditorTransfer.Value>) {
+        override fun write(values: Map<String, SettingsValue>) {
             writes++
             this.values.putAll(values)
         }
@@ -495,7 +495,11 @@ class MainScreenSignaturesTest {
 
         override suspend fun read(profile: SettingsProfile): MainValues = throw UnsupportedOperationException()
 
-        override suspend fun save(values: Map<String, EditorTransfer.Value>) = Unit
+        override suspend fun save(values: Map<String, SettingsValue>) = Unit
+
+        override suspend fun toFile(): Map<String, SettingsValue> = emptyMap()
+
+        override suspend fun fromFile(values: Map<String, SettingsValue>) = Unit
     }
 
     private companion object {

@@ -1,0 +1,20 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <int name="form_mark_color" value="1" />
+    <string name="drawing_tool">TEXT</string>
+    <int name="pen_color" value="8" />
+    <string name="underline_style">STRAIGHT</string>
+    <int name="highlighter_width" value="2" />
+    <int name="underline_color" value="10" />
+    <int name="signature_slot" value="0" />
+    <string name="tool">TEXT</string>
+    <int name="pen_width" value="0" />
+    <int name="strikethrough_color" value="2" />
+    <int name="form_mark_width" value="1" />
+    <int name="text_weight" value="3" />
+    <int name="signature_color" value="1" />
+    <int name="text_color" value="0" />
+    <int name="highlighter_color" value="6" />
+    <int name="signature_width" value="1" />
+    <string name="form_mark_symbol">X</string>
+</map>

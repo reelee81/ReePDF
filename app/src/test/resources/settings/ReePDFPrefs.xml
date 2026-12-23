@@ -1,0 +1,62 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <int name="reeprofile1_position" value="2" />
+    <string name="sig_pos_portrait_x">155</string>
+    <string name="sig_pos_portrait_y">245</string>
+    <boolean name="fit" value="false" />
+    <string name="reeprofile1_margin">0</string>
+    <string name="reeprofile2_margin">2</string>
+    <boolean name="reeprofile1_scan_effect" value="false" />
+    <boolean name="reeprofile2_crop" value="false" />
+    <boolean name="key_last_scan_effect" value="false" />
+    <string name="reeprofile1_file_name_template">[YYYY].[MM].[DD]_Own_ő&amp;_()</string>
+    <boolean name="reeprofile1_password_out" value="false" />
+    <string name="margin">0</string>
+    <boolean name="reeprofile2_password_out" value="false" />
+    <boolean name="reeprofile2_orientation" value="true" />
+    <boolean name="key_last_inner_pdf_reader" value="true" />
+    <int name="reeprofile2_sig_dpi_index" value="0" />
+    <boolean name="reeprofile1_orientation" value="true" />
+    <boolean name="reeprofile2_scan_effect" value="false" />
+    <boolean name="reeprofile1_grayscale" value="false" />
+    <string name="reeprofile1_columns">1</string>
+    <int name="position" value="2" />
+    <boolean name="reeprofile1_crop" value="false" />
+    <string name="reeprofile2_sig_pos_portrait_y">245</string>
+    <boolean name="key_first_run_initialized" value="true" />
+    <boolean name="crop" value="false" />
+    <string name="reeprofile1_sig_pos_portrait_x">155</string>
+    <string name="reeprofile2_sig_pos_portrait_x">155</string>
+    <string name="reeprofile1_sig_pos_portrait_y">245</string>
+    <boolean name="reeprofile1_draw_frame" value="false" />
+    <boolean name="draw_frame" value="false" />
+    <string name="sig_pos_landscape_y">165</string>
+    <string name="reeprofile2_file_name_template">Profil_2_[YYYY][MM][DD][hh][mm][ss]</string>
+    <boolean name="reeprofile1_fit" value="false" />
+    <string name="sig_pos_landscape_x">235</string>
+    <string name="columns">1</string>
+    <int name="reeprofile1_sig_dpi_index" value="0" />
+    <int name="key_last_signature_dpi_index" value="0" />
+    <boolean name="scale" value="false" />
+    <boolean name="reeprofile1_scale" value="false" />
+    <string name="reeprofile1_sig_pos_landscape_y">165</string>
+    <string name="reeprofile1_sig_pos_landscape_x">235</string>
+    <string name="reeprofile_editor">ReePDF editor settings 1&#10;tool=TEXT&#10;drawing_tool=TEXT&#10;pen_color=#3D5FEC&#10;pen_width=1&#10;highlighter_color=#FFFF00&#10;highlighter_width=24&#10;underline_color=#35C369&#10;strikethrough_color=#DD0000&#10;underline_style=STRAIGHT&#10;signature_color=#202FB0&#10;signature_width=1&#10;signature_slot=1&#10;text_color=#000000&#10;text_weight=400&#10;form_mark_symbol=X&#10;form_mark_color=#202FB0&#10;form_mark_width=1&#10;    </string>
+    <string name="reeprofile2_rows">2</string>
+    <boolean name="reeprofile2_grayscale" value="false" />
+    <boolean name="reeprofile2_fit" value="false" />
+    <string name="theme_mode">system</string>
+    <string name="file_name_template">[YYYY].[MM].[DD]_Own_ő&amp;_()</string>
+    <boolean name="orientation" value="true" />
+    <string name="reeprofile2_sig_pos_landscape_x">235</string>
+    <string name="reeprofile1_rows">1</string>
+    <string name="reeprofile2_columns">2</string>
+    <string name="rows">1</string>
+    <string name="reeprofile2_sig_pos_landscape_y">165</string>
+    <boolean name="key_last_grayscale_page" value="false" />
+    <boolean name="reeprofile2_scale" value="true" />
+    <int name="reeprofile2_position" value="5" />
+    <string name="key_last_loaded_profile">reeprofile1</string>
+    <boolean name="password_out" value="false" />
+    <boolean name="reeprofile2_draw_frame" value="false" />
+</map>

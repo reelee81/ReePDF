@@ -14,12 +14,13 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.FileProvider
-import androidx.core.content.edit
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import hu.reelee81.reepdf.viewer.EditorSettings
+import hu.reelee81.reepdf.viewer.SettingsSignatures
 import hu.reelee81.reepdf.viewer.ViewerActions
 import hu.reelee81.reepdf.viewer.ViewerEditPanel
 import hu.reelee81.reepdf.viewer.ViewerEditPlan
@@ -96,16 +97,13 @@ class PdfViewer : AppCompatActivity(), ViewerActions {
         }
         val state = model.state ?: return
         model.outputUri?.let(::setEditedDocumentResult)
+        val settings = AndroidSettings.of(this)
         lifecycleScope.launch {
-            val profiles = EditorProfiles.of(this@PdfViewer)
-            val saved = if (created) profiles.liveSettings() else null
-            saved?.let(state.editor::restore)
-            state.editor.onSettingsChanged = { settings ->
-                profiles.liveSettingsPrefs.edit { EditSettingsPrefs.put(this, settings) }
-            }
+            if (created) state.editor.restore(settings.inBackground(EditorSettings::read))
+            state.editor.onSettingsChanged = { changed -> settings.locked { it.write(EditorSettings.values(changed)) } }
         }
         state.editSaver = ::saveEdits
-        state.editor.signatures.attach(AndroidSignatureStore(applicationContext))
+        state.editor.signatures.attach(SettingsSignatures(settings))
 
         val frame = FrameLayout(this).apply {
             fitsSystemWindows = true

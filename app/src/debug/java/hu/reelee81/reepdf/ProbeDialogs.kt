@@ -1,6 +1,5 @@
 package hu.reelee81.reepdf
 
-import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
 import android.view.KeyEvent
@@ -105,7 +104,7 @@ class ProbeDialogs(private val screen: MainActivity) {
 
     private fun theme(name: String?): String {
         val theme = MainTheme.entries.firstOrNull { it.stored == name } ?: return "error=theme"
-        PrefsSettingsStore(screen.getSharedPreferences(EditorProfiles.APP_PREFS, Context.MODE_PRIVATE)).write(MainSettings.themeValue(theme))
+        AndroidSettings.of(screen).locked { it.write(MainSettings.themeValue(theme)) }
         screen.showTheme(theme)
         return "ok=1"
     }

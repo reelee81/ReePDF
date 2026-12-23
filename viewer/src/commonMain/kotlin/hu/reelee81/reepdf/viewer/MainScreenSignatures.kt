@@ -92,7 +92,7 @@ class MainScreenSignatures internal constructor(
         val chooser = settings.locked { store ->
             MainScreenDialog.SignatureChooser(
                 signatures = signatures,
-                dpi = MainSettings.readCurrent(store, MainSettings.SIGNATURE_DPI, templates).coerceIn(0, 1),
+                dpi = MainSettings.readCurrent(store, MainSettings.SIGNATURE_DPI, templates),
                 scanEffect = MainSettings.readCurrent(store, MainSettings.SCAN_EFFECT, templates),
                 grayscale = MainSettings.readCurrent(store, MainSettings.GRAYSCALE, templates),
                 selected = signatures.indexOfFirst { it.path == preselect }.takeIf { it >= 0 }

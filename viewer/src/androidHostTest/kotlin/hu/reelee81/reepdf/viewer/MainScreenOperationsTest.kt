@@ -1,7 +1,6 @@
 package hu.reelee81.reepdf.viewer
 
 import androidx.compose.runtime.snapshots.Snapshot
-import hu.reelee81.reepdf.core.EditorTransfer
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainField
@@ -17,6 +16,7 @@ import hu.reelee81.reepdf.core.PdfOperationState
 import hu.reelee81.reepdf.core.ProgressMath
 import hu.reelee81.reepdf.core.SettingsProfile
 import hu.reelee81.reepdf.core.SettingsStore
+import hu.reelee81.reepdf.core.SettingsValue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -864,15 +864,15 @@ class MainScreenOperationsTest {
     }
 
     private class FakeStore : SettingsStore {
-        private val values = HashMap<String, EditorTransfer.Value>()
+        private val values = HashMap<String, SettingsValue>()
 
-        override fun text(key: String): String? = (values[key] as? EditorTransfer.Value.Text)?.text
+        override fun text(key: String): String? = (values[key] as? SettingsValue.Text)?.text
 
-        override fun number(key: String): Int? = (values[key] as? EditorTransfer.Value.Number)?.number
+        override fun number(key: String): Int? = (values[key] as? SettingsValue.Number)?.number
 
-        override fun flag(key: String): Boolean? = (values[key] as? EditorTransfer.Value.Flag)?.flag
+        override fun flag(key: String): Boolean? = (values[key] as? SettingsValue.Flag)?.flag
 
-        override fun write(values: Map<String, EditorTransfer.Value>) {
+        override fun write(values: Map<String, SettingsValue>) {
             this.values.putAll(values)
         }
     }
@@ -893,7 +893,11 @@ class MainScreenOperationsTest {
         override suspend fun read(profile: SettingsProfile): MainValues =
             MainSettings.readProfile(FakeStore(), profile, FileNameTemplates("First_[YYYY]", "Second_[YYYY]"))
 
-        override suspend fun save(values: Map<String, EditorTransfer.Value>) = Unit
+        override suspend fun save(values: Map<String, SettingsValue>) = Unit
+
+        override suspend fun toFile(): Map<String, SettingsValue> = emptyMap()
+
+        override suspend fun fromFile(values: Map<String, SettingsValue>) = Unit
     }
 
     private companion object {

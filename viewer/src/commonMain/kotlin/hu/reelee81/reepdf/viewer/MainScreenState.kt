@@ -4,7 +4,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import hu.reelee81.reepdf.core.EditorTransfer
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainBack
 import hu.reelee81.reepdf.core.MainFailure
@@ -13,6 +12,7 @@ import hu.reelee81.reepdf.core.MainOperations
 import hu.reelee81.reepdf.core.MainValues
 import hu.reelee81.reepdf.core.SettingsProfile
 import hu.reelee81.reepdf.core.SettingsStore
+import hu.reelee81.reepdf.core.SettingsValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -24,13 +24,21 @@ interface MainScreenSettings {
 interface MainScreenProfiles {
     suspend fun loadEditor()
     suspend fun read(profile: SettingsProfile): MainValues
-    suspend fun save(values: Map<String, EditorTransfer.Value>)
+    suspend fun save(values: Map<String, SettingsValue>)
+    suspend fun toFile(): Map<String, SettingsValue>
+    suspend fun fromFile(values: Map<String, SettingsValue>)
 }
 
 sealed interface MainScreenMessage {
     data object ProfileSaved : MainScreenMessage
     data class ProfileSaveFailed(val reason: String?) : MainScreenMessage
     data class ProfileLoadFailed(val reason: String?) : MainScreenMessage
+    data object SettingsFileSaved : MainScreenMessage
+    data object SettingsFileLoaded : MainScreenMessage
+    data object SettingsFileForeign : MainScreenMessage
+    data object SettingsFileDamaged : MainScreenMessage
+    data object SettingsFileTooLarge : MainScreenMessage
+    data class SettingsFileWrongValue(val key: String) : MainScreenMessage
     data object SelectAPage : MainScreenMessage
     data class OperationFailed(val failure: MainFailure, val reason: String?) : MainScreenMessage
     data object PdfSaved : MainScreenMessage
@@ -104,6 +112,8 @@ class MainScreenState(
     val menu: MainScreenMenu = MainScreenMenu(settings, dialogShell, this)
 
     val signatures: MainScreenSignatures = MainScreenSignatures(settings, shell, signatureShell, this)
+
+    val settingsFile: MainScreenSettingsFile = MainScreenSettingsFile(settings, profiles, shell, this)
 
     val layerShown: Boolean
         get() = dialogs.shown.isNotEmpty() || operations.progressShown || works.isWorking

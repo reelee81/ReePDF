@@ -1,7 +1,6 @@
 package hu.reelee81.reepdf.core
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -10,61 +9,34 @@ class MainSettingsTest {
         val current: String,
         val first: String,
         val second: String,
-        val firstDefault: EditorTransfer.Value,
-        val secondDefault: EditorTransfer.Value,
-        val currentInXml: Boolean
+        val firstDefault: SettingsValue,
+        val secondDefault: SettingsValue
     )
 
     private val templates = FileNameTemplates("Sheet_1_[YYYY]", "Sheet_2_[YYYY]")
 
     private val existingTable = listOf(
-        Row("rows", "reeprofile1_rows", "reeprofile2_rows", t("1"), t("2"), false),
-        Row("columns", "reeprofile1_columns", "reeprofile2_columns", t("1"), t("2"), false),
-        Row("scale", "reeprofile1_scale", "reeprofile2_scale", f(false), f(true), false),
-        Row("fit", "reeprofile1_fit", "reeprofile2_fit", f(false), f(false), false),
-        Row("position", "reeprofile1_position", "reeprofile2_position", n(5), n(5), false),
-        Row("crop", "reeprofile1_crop", "reeprofile2_crop", f(false), f(false), false),
-        Row("margin", "reeprofile1_margin", "reeprofile2_margin", t("0"), t("2"), false),
-        Row("orientation", "reeprofile1_orientation", "reeprofile2_orientation", f(true), f(true), false),
-        Row("draw_frame", "reeprofile1_draw_frame", "reeprofile2_draw_frame", f(false), f(false), false),
-        Row("sig_pos_portrait_x", "reeprofile1_sig_pos_portrait_x", "reeprofile2_sig_pos_portrait_x", t("155"), t("155"), false),
-        Row("sig_pos_portrait_y", "reeprofile1_sig_pos_portrait_y", "reeprofile2_sig_pos_portrait_y", t("245"), t("245"), false),
-        Row("sig_pos_landscape_x", "reeprofile1_sig_pos_landscape_x", "reeprofile2_sig_pos_landscape_x", t("235"), t("235"), false),
-        Row("sig_pos_landscape_y", "reeprofile1_sig_pos_landscape_y", "reeprofile2_sig_pos_landscape_y", t("165"), t("165"), false),
-        Row("password_out", "reeprofile1_password_out", "reeprofile2_password_out", f(false), f(false), false),
+        Row("rows", "reeprofile1_rows", "reeprofile2_rows", t("1"), t("2")),
+        Row("columns", "reeprofile1_columns", "reeprofile2_columns", t("1"), t("2")),
+        Row("scale", "reeprofile1_scale", "reeprofile2_scale", f(false), f(true)),
+        Row("fit", "reeprofile1_fit", "reeprofile2_fit", f(false), f(false)),
+        Row("position", "reeprofile1_position", "reeprofile2_position", n(5), n(5)),
+        Row("crop", "reeprofile1_crop", "reeprofile2_crop", f(false), f(false)),
+        Row("margin", "reeprofile1_margin", "reeprofile2_margin", t("0"), t("2")),
+        Row("orientation", "reeprofile1_orientation", "reeprofile2_orientation", f(true), f(true)),
+        Row("draw_frame", "reeprofile1_draw_frame", "reeprofile2_draw_frame", f(false), f(false)),
+        Row("sig_pos_portrait_x", "reeprofile1_sig_pos_portrait_x", "reeprofile2_sig_pos_portrait_x", t("155"), t("155")),
+        Row("sig_pos_portrait_y", "reeprofile1_sig_pos_portrait_y", "reeprofile2_sig_pos_portrait_y", t("245"), t("245")),
+        Row("sig_pos_landscape_x", "reeprofile1_sig_pos_landscape_x", "reeprofile2_sig_pos_landscape_x", t("235"), t("235")),
+        Row("sig_pos_landscape_y", "reeprofile1_sig_pos_landscape_y", "reeprofile2_sig_pos_landscape_y", t("165"), t("165")),
+        Row("password_out", "reeprofile1_password_out", "reeprofile2_password_out", f(false), f(false)),
         Row(
             "file_name_template", "reeprofile1_file_name_template", "reeprofile2_file_name_template",
-            t("Sheet_1_[YYYY]"), t("Sheet_2_[YYYY]"), false
+            t("Sheet_1_[YYYY]"), t("Sheet_2_[YYYY]")
         ),
-        Row("key_last_signature_dpi_index", "reeprofile1_sig_dpi_index", "reeprofile2_sig_dpi_index", n(0), n(0), true),
-        Row("key_last_scan_effect", "reeprofile1_scan_effect", "reeprofile2_scan_effect", f(false), f(false), true),
-        Row("key_last_grayscale_page", "reeprofile1_grayscale", "reeprofile2_grayscale", f(false), f(false), true)
-    )
-
-    private val existingFirstRun = mapOf(
-        "rows" to t("1"), "reeprofile1_rows" to t("1"), "reeprofile2_rows" to t("2"),
-        "columns" to t("1"), "reeprofile1_columns" to t("1"), "reeprofile2_columns" to t("2"),
-        "scale" to f(false), "reeprofile1_scale" to f(false), "reeprofile2_scale" to f(true),
-        "fit" to f(false), "reeprofile1_fit" to f(false), "reeprofile2_fit" to f(false),
-        "position" to n(5), "reeprofile1_position" to n(5), "reeprofile2_position" to n(5),
-        "crop" to f(false), "reeprofile1_crop" to f(false), "reeprofile2_crop" to f(false),
-        "margin" to t("0"), "reeprofile1_margin" to t("0"), "reeprofile2_margin" to t("2"),
-        "orientation" to f(true), "reeprofile1_orientation" to f(true), "reeprofile2_orientation" to f(true),
-        "draw_frame" to f(false), "reeprofile1_draw_frame" to f(false), "reeprofile2_draw_frame" to f(false),
-        "sig_pos_portrait_x" to t("155"), "reeprofile1_sig_pos_portrait_x" to t("155"), "reeprofile2_sig_pos_portrait_x" to t("155"),
-        "sig_pos_portrait_y" to t("245"), "reeprofile1_sig_pos_portrait_y" to t("245"), "reeprofile2_sig_pos_portrait_y" to t("245"),
-        "sig_pos_landscape_x" to t("235"), "reeprofile1_sig_pos_landscape_x" to t("235"), "reeprofile2_sig_pos_landscape_x" to t("235"),
-        "sig_pos_landscape_y" to t("165"), "reeprofile1_sig_pos_landscape_y" to t("165"), "reeprofile2_sig_pos_landscape_y" to t("165"),
-        "password_out" to f(false), "reeprofile1_password_out" to f(false), "reeprofile2_password_out" to f(false),
-        "file_name_template" to t("Sheet_1_[YYYY]"),
-        "reeprofile1_file_name_template" to t("Sheet_1_[YYYY]"),
-        "reeprofile2_file_name_template" to t("Sheet_2_[YYYY]"),
-        "key_last_signature_dpi_index" to n(0), "reeprofile1_sig_dpi_index" to n(0), "reeprofile2_sig_dpi_index" to n(0),
-        "key_last_scan_effect" to f(false), "reeprofile1_scan_effect" to f(false), "reeprofile2_scan_effect" to f(false),
-        "key_last_grayscale_page" to f(false), "reeprofile1_grayscale" to f(false), "reeprofile2_grayscale" to f(false),
-        "key_last_loaded_profile" to t("reeprofile1"),
-        "theme_mode" to t("system"),
-        "key_first_run_initialized" to f(true)
+        Row("key_last_signature_dpi_index", "reeprofile1_sig_dpi_index", "reeprofile2_sig_dpi_index", n(0), n(0)),
+        Row("key_last_scan_effect", "reeprofile1_scan_effect", "reeprofile2_scan_effect", f(false), f(false)),
+        Row("key_last_grayscale_page", "reeprofile1_grayscale", "reeprofile2_grayscale", f(false), f(false))
     )
 
     @Test
@@ -75,8 +47,7 @@ class MainSettingsTest {
                 SettingsProfile.ONE.key(it),
                 SettingsProfile.TWO.key(it),
                 it.encodedDefault(SettingsProfile.ONE),
-                it.encodedDefault(SettingsProfile.TWO),
-                it.currentInXml
+                it.encodedDefault(SettingsProfile.TWO)
             )
         }
 
@@ -88,13 +59,7 @@ class MainSettingsTest {
         assertEquals(listOf("reeprofile1", "reeprofile2"), SettingsProfile.entries.map { it.id })
         assertEquals(SettingsProfile.TWO, SettingsProfile.of("reeprofile2"))
         assertEquals(null, SettingsProfile.of("reeprofile3"))
-        assertEquals(
-            listOf("ReePDFPrefs", "theme_mode", "key_last_loaded_profile", "key_first_run_initialized", "reeprofile_editor"),
-            listOf(
-                MainSettings.STORE_NAME, MainSettings.THEME_MODE, MainSettings.LAST_LOADED_PROFILE,
-                MainSettings.FIRST_RUN, MainSettings.EDITOR
-            )
-        )
+        assertEquals(listOf("theme_mode", "key_last_loaded_profile"), listOf(MainSettings.THEME_MODE, MainSettings.LAST_LOADED_PROFILE))
     }
 
     @Test
@@ -108,54 +73,6 @@ class MainSettingsTest {
         }
         assertEquals(MainTheme.SYSTEM, MainSettings.theme(MapStore()))
         assertEquals(MainTheme.SYSTEM, MainSettings.theme(MapStore("theme_mode" to "Dark")))
-    }
-
-    @Test
-    fun theObsoleteKeysAreTheFormerScreenNotesAndCancelBackups() {
-        assertEquals(
-            listOf(
-                "key_restore_lock_until_reload",
-                "key_theme_restore_first", "key_theme_restore_offset", "key_theme_restore_selected_csv", "key_theme_restore_nsv_y",
-                "key_theme_restore_rotation_csv", "key_theme_restore_position_csv", "key_theme_restore_crop",
-                "backup_selected", "backup_thumb_first", "backup_thumb_offset", "backup_rows", "backup_columns", "backup_margin",
-                "backup_orientation", "backup_draw_frame", "backup_scale", "backup_fit", "backup_rotation", "backup_position",
-                "backup_default_position", "backup_crop"
-            ),
-            MainSettings.OBSOLETE_KEYS
-        )
-        assertTrue(MainSettings.OBSOLETE_KEYS.none { it in MainSettings.xmlKeys })
-        assertTrue(MainSettings.OBSOLETE_KEYS.none { it in existingFirstRun })
-    }
-
-    @Test
-    fun aFreshStartWritesTheExistingFirstRunValues() {
-        val store = MapStore()
-
-        assertTrue(MainSettings.initialize(store, templates))
-
-        assertEquals(1, store.writes.size)
-        assertEquals(57, store.writes.single().size)
-        assertEquals(existingFirstRun, store.writes.single())
-    }
-
-    @Test
-    fun anInitializedStoreIsNotWrittenAgain() {
-        val store = MapStore("key_first_run_initialized" to true, "rows" to "7")
-
-        assertFalse(MainSettings.initialize(store, templates))
-
-        assertTrue(store.writes.isEmpty())
-        assertEquals("7", store.values["rows"])
-    }
-
-    @Test
-    fun aFalseFirstRunFlagStillInitializes() {
-        val store = MapStore("key_first_run_initialized" to false, "rows" to "7")
-
-        assertTrue(MainSettings.initialize(store, templates))
-
-        assertEquals("1", store.values["rows"])
-        assertEquals(true, store.values["key_first_run_initialized"])
     }
 
     @Test
@@ -249,6 +166,17 @@ class MainSettingsTest {
         assertEquals(false, stored[MainSettings.PORTRAIT])
         assertEquals(1, stored[MainSettings.SIGNATURE_DPI])
         assertEquals("1", stored[MainSettings.COLUMNS])
+    }
+
+    @Test
+    fun aStoredNumberOutOfItsRangeIsReadAsItsDefault() {
+        val store = MapStore("position" to 10, "key_last_signature_dpi_index" to 2, "reeprofile2_position" to 0, "reeprofile2_sig_dpi_index" to -1)
+
+        val current = MainSettings.readCurrent(store, templates)
+        val second = MainSettings.readProfile(store, SettingsProfile.TWO, templates)
+
+        assertEquals(listOf(5, 0), listOf(current[MainSettings.POSITION], current[MainSettings.SIGNATURE_DPI]))
+        assertEquals(listOf(5, 0), listOf(second[MainSettings.POSITION], second[MainSettings.SIGNATURE_DPI]))
     }
 
     @Test
@@ -367,30 +295,30 @@ class MainSettingsTest {
         this[MainSettings.GRAYSCALE] = true
     }
 
-    private fun <T : Any> MainSetting<T>.encodedDefault(profile: SettingsProfile): EditorTransfer.Value =
+    private fun <T : Any> MainSetting<T>.encodedDefault(profile: SettingsProfile): SettingsValue =
         encode(default(profile, templates))
 }
 
 internal class MapStore(vararg initial: Pair<String, Any>) : SettingsStore {
     val values = LinkedHashMap<String, Any>().apply { putAll(initial) }
-    val writes = mutableListOf<Map<String, EditorTransfer.Value>>()
+    val writes = mutableListOf<Map<String, SettingsValue>>()
 
     override fun text(key: String): String? = values[key] as String?
     override fun number(key: String): Int? = values[key] as Int?
     override fun flag(key: String): Boolean? = values[key] as Boolean?
 
-    override fun write(values: Map<String, EditorTransfer.Value>) {
+    override fun write(values: Map<String, SettingsValue>) {
         writes += values
         for ((key, value) in values) {
             this.values[key] = when (value) {
-                is EditorTransfer.Value.Text -> value.text
-                is EditorTransfer.Value.Number -> value.number
-                is EditorTransfer.Value.Flag -> value.flag
+                is SettingsValue.Text -> value.text
+                is SettingsValue.Number -> value.number
+                is SettingsValue.Flag -> value.flag
             }
         }
     }
 }
 
-private fun t(text: String): EditorTransfer.Value = EditorTransfer.Value.Text(text)
-private fun n(number: Int): EditorTransfer.Value = EditorTransfer.Value.Number(number)
-private fun f(flag: Boolean): EditorTransfer.Value = EditorTransfer.Value.Flag(flag)
+private fun t(text: String): SettingsValue = SettingsValue.Text(text)
+private fun n(number: Int): SettingsValue = SettingsValue.Number(number)
+private fun f(flag: Boolean): SettingsValue = SettingsValue.Flag(flag)

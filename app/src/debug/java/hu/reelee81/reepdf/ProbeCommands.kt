@@ -52,8 +52,8 @@ class ProbeCommands(private val screen: MainActivity) {
             "tooltip" -> ProbeMain(screen).tooltip()
             "menuClose" -> menuClose()
             "icon" -> iconInfo(first)
-            "saveXml" -> file(first, screen::writeSettingsXml)
-            "loadXml" -> file(first, screen::readSettingsXml)
+            "saveSettings" -> file(first) { screen.screen.settingsFile.save(screen.chosenSettings(it)) }
+            "loadSettings" -> file(first) { screen.screen.settingsFile.load(screen.chosenSettings(it)) }
             "share" -> ProbeShare(screen).run(intent)
             in ProbeDialogs.COMMANDS -> ProbeDialogs(screen).run(intent)
             else -> "error=command"

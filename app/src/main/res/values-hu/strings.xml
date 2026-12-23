@@ -58,7 +58,8 @@
     <string name="msg_prefs_save_failed">Mentés sikertelen: %1$s</string>
     <string name="msg_prefs_loaded_success">Profilbeállítások sikeresen betöltve.</string>
     <string name="msg_prefs_load_failed">Betöltés sikertelen: %1$s</string>
-    <string name="error_invalid_prefs_file">Érvénytelen fájl: hiányzik a &quot;%1$s&quot; beállítások térképe.</string>
+    <string name="error_invalid_prefs_file">Érvénytelen fájl: nem ReePDF-beállításfájl (.reepdf).</string>
+    <string name="error_damaged_prefs_file">Érvénytelen fájl: sérült vagy hiányos.</string>
     <string name="error_invalid_prefs_value">Érvénytelen fájl: hibás érték a(z) &quot;%1$s&quot; kulcsnál.</string>
     <string name="error_prefs_file_too_large">Érvénytelen fájl: nagyobb, mint 1 MB.</string>
     <string name="output_stream_is_null">OutputStream null-t adott</string>

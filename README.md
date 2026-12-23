@@ -132,7 +132,7 @@ We publish the source code so that others can use it, modify it and learn from i
   crop, signature position (separately for portrait and landscape), resolution and effects, password
   protection, file name template), saved and loaded with one tap; both profiles also save and load the editor
   settings and the two vector signatures (one shared copy)
-- Export the settings to an XML file and import them again, for example on another device; the file also
+- Export the settings to a `.reepdf` file and import them again, for example on another device; the file also
   holds the editor settings and the vector signatures saved with the profiles, so keep it safe
 - Light, dark or phone theme
 - English and Hungarian user interface

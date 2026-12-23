@@ -1,6 +1,5 @@
 package hu.reelee81.reepdf.viewer
 
-import hu.reelee81.reepdf.core.EditorTransfer
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainListButtons
@@ -12,6 +11,7 @@ import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PdfCropRect
 import hu.reelee81.reepdf.core.SettingsProfile
 import hu.reelee81.reepdf.core.SettingsStore
+import hu.reelee81.reepdf.core.SettingsValue
 import java.util.BitSet
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -470,7 +470,11 @@ class MainScreenListTest {
 
         override suspend fun read(profile: SettingsProfile): MainValues = throw UnsupportedOperationException()
 
-        override suspend fun save(values: Map<String, EditorTransfer.Value>) = Unit
+        override suspend fun save(values: Map<String, SettingsValue>) = Unit
+
+        override suspend fun toFile(): Map<String, SettingsValue> = emptyMap()
+
+        override suspend fun fromFile(values: Map<String, SettingsValue>) = Unit
     }
 
     private companion object {

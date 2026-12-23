@@ -2,7 +2,6 @@ package hu.reelee81.reepdf.viewer
 
 import androidx.compose.foundation.text.input.insert
 import androidx.compose.ui.text.TextRange
-import hu.reelee81.reepdf.core.EditorTransfer
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainFieldError
@@ -13,6 +12,7 @@ import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.ScaleMode
 import hu.reelee81.reepdf.core.SettingsProfile
 import hu.reelee81.reepdf.core.SettingsStore
+import hu.reelee81.reepdf.core.SettingsValue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -341,7 +341,7 @@ class MainScreenFieldsTest {
     @Test
     fun loadingAProfileShowsItRebuildsAndStoresWhatItShows() {
         current(MainSettings.ROWS, "3")
-        store.write(mapOf(SettingsProfile.ONE.key(MainSettings.SIGNATURE_PORTRAIT_X) to EditorTransfer.Value.Text("05")))
+        store.write(mapOf(SettingsProfile.ONE.key(MainSettings.SIGNATURE_PORTRAIT_X) to SettingsValue.Text("05")))
         startAlive()
         fields.loadProfile(SettingsProfile.ONE)
         assertText(MainField.ROWS, "1")
@@ -608,15 +608,15 @@ class MainScreenFieldsTest {
     private fun assertMessages(expected: List<MainScreenMessage>) = assertEquals(expected, shell.messages)
 
     private class FakeStore : SettingsStore {
-        private val values = HashMap<String, EditorTransfer.Value>()
+        private val values = HashMap<String, SettingsValue>()
 
-        override fun text(key: String): String? = (values[key] as? EditorTransfer.Value.Text)?.text
+        override fun text(key: String): String? = (values[key] as? SettingsValue.Text)?.text
 
-        override fun number(key: String): Int? = (values[key] as? EditorTransfer.Value.Number)?.number
+        override fun number(key: String): Int? = (values[key] as? SettingsValue.Number)?.number
 
-        override fun flag(key: String): Boolean? = (values[key] as? EditorTransfer.Value.Flag)?.flag
+        override fun flag(key: String): Boolean? = (values[key] as? SettingsValue.Flag)?.flag
 
-        override fun write(values: Map<String, EditorTransfer.Value>) {
+        override fun write(values: Map<String, SettingsValue>) {
             this.values.putAll(values)
         }
     }
@@ -643,12 +643,16 @@ class MainScreenFieldsTest {
             return values
         }
 
-        override suspend fun save(values: Map<String, EditorTransfer.Value>) {
+        override suspend fun save(values: Map<String, SettingsValue>) {
             calls += "profile save"
             saving?.await()
             saveFailure?.let { throw it }
             store.write(values)
         }
+
+        override suspend fun toFile(): Map<String, SettingsValue> = emptyMap()
+
+        override suspend fun fromFile(values: Map<String, SettingsValue>) = Unit
     }
 
     private class FakeShell : MainScreenShell {

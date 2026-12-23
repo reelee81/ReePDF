@@ -1,12 +1,5 @@
 package hu.reelee81.reepdf.core
 
-interface SettingsStore {
-    fun text(key: String): String?
-    fun number(key: String): Int?
-    fun flag(key: String): Boolean?
-    fun write(values: Map<String, EditorTransfer.Value>)
-}
-
 enum class SettingsProfile(val id: String) {
     ONE("reeprofile1"),
     TWO("reeprofile2");
@@ -22,19 +15,19 @@ class FileNameTemplates(val first: String, val second: String) {
     fun of(profile: SettingsProfile): String = if (profile == SettingsProfile.ONE) first else second
 }
 
-sealed class MainSetting<T : Any>(val current: String, val suffix: String, val currentInXml: Boolean) {
+sealed class MainSetting<T : Any>(val current: String, val suffix: String) {
     abstract fun default(profile: SettingsProfile, templates: FileNameTemplates): T
-    internal abstract fun encode(value: T): EditorTransfer.Value
-    internal abstract fun decode(value: EditorTransfer.Value): T
-    internal abstract fun read(store: SettingsStore, key: String): T?
-    internal abstract fun fromXml(type: String, text: String): EditorTransfer.Value?
+    internal abstract fun encode(value: T): SettingsValue
+    internal abstract fun decode(value: SettingsValue): T
+    internal abstract fun read(store: SettingsReader, key: String): T?
+    internal abstract fun accepts(value: SettingsValue): Boolean
 }
 
-sealed class TextSetting(current: String, suffix: String) : MainSetting<String>(current, suffix, false) {
-    override fun encode(value: String): EditorTransfer.Value = EditorTransfer.Value.Text(value)
-    override fun decode(value: EditorTransfer.Value): String = (value as EditorTransfer.Value.Text).text
-    override fun read(store: SettingsStore, key: String): String? = store.text(key)
-    override fun fromXml(type: String, text: String): EditorTransfer.Value? = textFromXml(type, text)
+sealed class TextSetting(current: String, suffix: String) : MainSetting<String>(current, suffix) {
+    override fun encode(value: String): SettingsValue = SettingsValue.Text(value)
+    override fun decode(value: SettingsValue): String = (value as SettingsValue.Text).text
+    override fun read(store: SettingsReader, key: String): String? = store.text(key)
+    override fun accepts(value: SettingsValue): Boolean = isText(value)
 }
 
 class PlainTextSetting(current: String, suffix: String, private val first: String, private val second: String) :
@@ -51,15 +44,14 @@ class FlagSetting(
     current: String,
     suffix: String,
     private val first: Boolean,
-    private val second: Boolean,
-    currentInXml: Boolean = false
-) : MainSetting<Boolean>(current, suffix, currentInXml) {
+    private val second: Boolean
+) : MainSetting<Boolean>(current, suffix) {
     override fun default(profile: SettingsProfile, templates: FileNameTemplates): Boolean =
         if (profile == SettingsProfile.ONE) first else second
-    override fun encode(value: Boolean): EditorTransfer.Value = EditorTransfer.Value.Flag(value)
-    override fun decode(value: EditorTransfer.Value): Boolean = (value as EditorTransfer.Value.Flag).flag
-    override fun read(store: SettingsStore, key: String): Boolean? = store.flag(key)
-    override fun fromXml(type: String, text: String): EditorTransfer.Value? = flagFromXml(type, text)
+    override fun encode(value: Boolean): SettingsValue = SettingsValue.Flag(value)
+    override fun decode(value: SettingsValue): Boolean = (value as SettingsValue.Flag).flag
+    override fun read(store: SettingsReader, key: String): Boolean? = store.flag(key)
+    override fun accepts(value: SettingsValue): Boolean = value is SettingsValue.Flag
 }
 
 class NumberSetting(
@@ -67,30 +59,20 @@ class NumberSetting(
     suffix: String,
     private val first: Int,
     private val second: Int,
-    private val valid: (Int) -> Boolean,
-    currentInXml: Boolean = false
-) : MainSetting<Int>(current, suffix, currentInXml) {
+    private val valid: (Int) -> Boolean
+) : MainSetting<Int>(current, suffix) {
     override fun default(profile: SettingsProfile, templates: FileNameTemplates): Int =
         if (profile == SettingsProfile.ONE) first else second
-    override fun encode(value: Int): EditorTransfer.Value = EditorTransfer.Value.Number(value)
-    override fun decode(value: EditorTransfer.Value): Int = (value as EditorTransfer.Value.Number).number
-    override fun read(store: SettingsStore, key: String): Int? = store.number(key)
-    override fun fromXml(type: String, text: String): EditorTransfer.Value? {
-        val value = text.toIntOrNull()
-        return if (type == SettingsXml.INT && value != null && valid(value)) EditorTransfer.Value.Number(value) else null
-    }
+    override fun encode(value: Int): SettingsValue = SettingsValue.Number(value)
+    override fun decode(value: SettingsValue): Int = (value as SettingsValue.Number).number
+    override fun read(store: SettingsReader, key: String): Int? = store.number(key)?.takeIf(valid)
+    override fun accepts(value: SettingsValue): Boolean = value is SettingsValue.Number && valid(value.number)
 }
 
-private fun textFromXml(type: String, text: String): EditorTransfer.Value? =
-    if (type == SettingsXml.STRING) EditorTransfer.Value.Text(text) else null
-
-private fun flagFromXml(type: String, text: String): EditorTransfer.Value? {
-    val value = text.lowercase().toBooleanStrictOrNull()
-    return if (type == SettingsXml.BOOLEAN && value != null) EditorTransfer.Value.Flag(value) else null
-}
+private fun isText(value: SettingsValue): Boolean = value is SettingsValue.Text
 
 class MainValues {
-    private val values = LinkedHashMap<MainSetting<*>, EditorTransfer.Value>()
+    private val values = LinkedHashMap<MainSetting<*>, SettingsValue>()
 
     val settings: Set<MainSetting<*>> get() = values.keys
 
@@ -104,15 +86,12 @@ class MainValues {
         for (setting in settings) values[setting] = from.value(setting)
     }
 
-    internal fun value(setting: MainSetting<*>): EditorTransfer.Value = values.getValue(setting)
+    internal fun value(setting: MainSetting<*>): SettingsValue = values.getValue(setting)
 }
 
 object MainSettings {
-    const val STORE_NAME = "ReePDFPrefs"
     const val THEME_MODE = "theme_mode"
     const val LAST_LOADED_PROFILE = "key_last_loaded_profile"
-    const val FIRST_RUN = "key_first_run_initialized"
-    const val EDITOR = "reeprofile_editor"
 
     val ROWS = PlainTextSetting("rows", "rows", "1", "2")
     val COLUMNS = PlainTextSetting("columns", "columns", "1", "2")
@@ -134,10 +113,10 @@ object MainSettings {
     val FILE_NAME_TEMPLATE = TemplateSetting("file_name_template", "file_name_template")
     val SIGNATURE_DPI = NumberSetting(
         "key_last_signature_dpi_index", "sig_dpi_index", 0, 0,
-        valid = { it in 0..1 }, currentInXml = true
+        valid = { it in 0..1 }
     )
-    val SCAN_EFFECT = FlagSetting("key_last_scan_effect", "scan_effect", first = false, second = false, currentInXml = true)
-    val GRAYSCALE = FlagSetting("key_last_grayscale_page", "grayscale", first = false, second = false, currentInXml = true)
+    val SCAN_EFFECT = FlagSetting("key_last_scan_effect", "scan_effect", first = false, second = false)
+    val GRAYSCALE = FlagSetting("key_last_grayscale_page", "grayscale", first = false, second = false)
 
     val ALL: List<MainSetting<*>> = listOf(
         ROWS, COLUMNS, SCALE, FIT, POSITION, CROP, MARGIN, PORTRAIT, DRAW_FRAME,
@@ -147,85 +126,78 @@ object MainSettings {
 
     val SIGNATURE_DIALOG: List<MainSetting<*>> = listOf(SIGNATURE_DPI, SCAN_EFFECT, GRAYSCALE)
 
-    val OBSOLETE_KEYS: List<String> = listOf(
-        "key_restore_lock_until_reload",
-        "key_theme_restore_first", "key_theme_restore_offset", "key_theme_restore_selected_csv", "key_theme_restore_nsv_y",
-        "key_theme_restore_rotation_csv", "key_theme_restore_position_csv", "key_theme_restore_crop",
-        "backup_selected", "backup_thumb_first", "backup_thumb_offset",
-        "backup_rows", "backup_columns", "backup_margin", "backup_orientation", "backup_draw_frame", "backup_scale", "backup_fit",
-        "backup_rotation", "backup_position", "backup_default_position", "backup_crop"
-    )
-
-    private val xmlRules: Map<String, (String, String) -> EditorTransfer.Value?> = buildMap {
+    private val rules: Map<String, (SettingsValue) -> Boolean> = buildMap {
         for (setting in ALL) {
-            for (profile in SettingsProfile.entries) put(profile.key(setting), setting::fromXml)
-            if (setting.currentInXml) put(setting.current, setting::fromXml)
+            put(setting.current, setting::accepts)
+            for (profile in SettingsProfile.entries) put(profile.key(setting), setting::accepts)
         }
-        put(LAST_LOADED_PROFILE, ::textFromXml)
-        put(FIRST_RUN, ::flagFromXml)
+        put(THEME_MODE, ::isText)
+        put(LAST_LOADED_PROFILE, ::isText)
     }
 
-    val xmlKeys: Set<String> get() = xmlRules.keys
+    private val fileKeys: Set<String> = buildSet {
+        for (setting in ALL) for (profile in SettingsProfile.entries) add(profile.key(setting))
+        for (setting in SIGNATURE_DIALOG) add(setting.current)
+        add(LAST_LOADED_PROFILE)
+    }
 
-    internal fun xmlRule(key: String): ((String, String) -> EditorTransfer.Value?)? = xmlRules[key]
+    fun known(values: Map<String, SettingsValue>): Map<String, SettingsValue> =
+        values.filter { (key, value) -> rules[key]?.invoke(value) == true }
+
+    fun toFile(store: SettingsReader, templates: FileNameTemplates): Map<String, SettingsValue> = buildMap {
+        for (profile in SettingsProfile.entries) putAll(profileValues(profile, readProfile(store, profile, templates)))
+        val current = readCurrent(store, templates)
+        for (setting in SIGNATURE_DIALOG) put(setting.current, current.value(setting))
+        put(LAST_LOADED_PROFILE, SettingsValue.Text(store.text(LAST_LOADED_PROFILE) ?: SettingsProfile.ONE.id))
+    }
+
+    fun fromFile(values: Map<String, SettingsValue>): Map<String, SettingsValue> {
+        val taken = values.filterKeys { it in fileKeys }
+        for ((key, value) in taken) if (!rules.getValue(key)(value)) throw InvalidSettingsValue(key)
+        return taken
+    }
 
     fun signaturePosition(landscape: Boolean): Pair<PlainTextSetting, PlainTextSetting> =
         if (landscape) SIGNATURE_LANDSCAPE_X to SIGNATURE_LANDSCAPE_Y else SIGNATURE_PORTRAIT_X to SIGNATURE_PORTRAIT_Y
 
-    fun firstRun(templates: FileNameTemplates): Map<String, EditorTransfer.Value> = buildMap {
-        for (setting in ALL) {
-            put(setting.current, setting.defaultValue(SettingsProfile.ONE, templates))
-            for (profile in SettingsProfile.entries) put(profile.key(setting), setting.defaultValue(profile, templates))
-        }
-        put(LAST_LOADED_PROFILE, EditorTransfer.Value.Text(SettingsProfile.ONE.id))
-        put(THEME_MODE, EditorTransfer.Value.Text(MainTheme.SYSTEM.stored))
-        put(FIRST_RUN, EditorTransfer.Value.Flag(true))
-    }
+    fun theme(store: SettingsReader): MainTheme = MainTheme.of(store.text(THEME_MODE))
 
-    fun initialize(store: SettingsStore, templates: FileNameTemplates): Boolean {
-        if (store.flag(FIRST_RUN) == true) return false
-        store.write(firstRun(templates))
-        return true
-    }
+    fun themeValue(theme: MainTheme): Map<String, SettingsValue> = mapOf(THEME_MODE to SettingsValue.Text(theme.stored))
 
-    fun theme(store: SettingsStore): MainTheme = MainTheme.of(store.text(THEME_MODE))
-
-    fun themeValue(theme: MainTheme): Map<String, EditorTransfer.Value> = mapOf(THEME_MODE to EditorTransfer.Value.Text(theme.stored))
-
-    fun readCurrent(store: SettingsStore, templates: FileNameTemplates): MainValues =
+    fun readCurrent(store: SettingsReader, templates: FileNameTemplates): MainValues =
         read(store, templates, SettingsProfile.ONE) { it.current }
 
-    fun <T : Any> readCurrent(store: SettingsStore, setting: MainSetting<T>, templates: FileNameTemplates): T =
+    fun <T : Any> readCurrent(store: SettingsReader, setting: MainSetting<T>, templates: FileNameTemplates): T =
         setting.read(store, setting.current) ?: setting.default(SettingsProfile.ONE, templates)
 
-    fun <T : Any> currentValue(setting: MainSetting<T>, value: T): Map<String, EditorTransfer.Value> =
+    fun <T : Any> currentValue(setting: MainSetting<T>, value: T): Map<String, SettingsValue> =
         mapOf(setting.current to setting.encode(value))
 
-    fun readProfile(store: SettingsStore, profile: SettingsProfile, templates: FileNameTemplates): MainValues =
+    fun readProfile(store: SettingsReader, profile: SettingsProfile, templates: FileNameTemplates): MainValues =
         read(store, templates, profile) { profile.key(it) }
 
-    fun currentValues(values: MainValues): Map<String, EditorTransfer.Value> =
+    fun currentValues(values: MainValues): Map<String, SettingsValue> =
         values.settings.associate { it.current to values.value(it) }
 
-    fun profileValues(profile: SettingsProfile, values: MainValues): Map<String, EditorTransfer.Value> =
+    fun profileValues(profile: SettingsProfile, values: MainValues): Map<String, SettingsValue> =
         ALL.associate { profile.key(it) to values.value(it) }
 
-    fun afterProfileLoad(profile: SettingsProfile, values: MainValues): Map<String, EditorTransfer.Value> =
+    fun afterProfileLoad(profile: SettingsProfile, values: MainValues): Map<String, SettingsValue> =
         buildMap {
             for (setting in AFTER_PROFILE_LOAD) put(setting.current, values.value(setting))
-            put(LAST_LOADED_PROFILE, EditorTransfer.Value.Text(profile.id))
+            put(LAST_LOADED_PROFILE, SettingsValue.Text(profile.id))
         }
 
     fun localizedTemplates(
-        store: SettingsStore,
+        store: SettingsReader,
         languages: List<FileNameTemplates>,
         current: FileNameTemplates
-    ): Map<String, EditorTransfer.Value> = buildMap {
+    ): Map<String, SettingsValue> = buildMap {
         val keys = listOf(FILE_NAME_TEMPLATE.current) + SettingsProfile.entries.map { it.key(FILE_NAME_TEMPLATE) }
         for (key in keys) {
             val value = store.text(key) ?: continue
             val localized = localizedTemplate(value, languages, current)
-            if (localized != value) put(key, EditorTransfer.Value.Text(localized))
+            if (localized != value) put(key, SettingsValue.Text(localized))
         }
     }
 
@@ -239,11 +211,8 @@ object MainSettings {
         FILE_NAME_TEMPLATE, SIGNATURE_PORTRAIT_X, SIGNATURE_PORTRAIT_Y, SIGNATURE_LANDSCAPE_X, SIGNATURE_LANDSCAPE_Y
     ) + SIGNATURE_DIALOG
 
-    private fun <T : Any> MainSetting<T>.defaultValue(profile: SettingsProfile, templates: FileNameTemplates): EditorTransfer.Value =
-        encode(default(profile, templates))
-
     private fun read(
-        store: SettingsStore,
+        store: SettingsReader,
         templates: FileNameTemplates,
         defaults: SettingsProfile,
         key: (MainSetting<*>) -> String
@@ -253,7 +222,7 @@ object MainSettings {
 
     private fun <T : Any> MainValues.readInto(
         setting: MainSetting<T>,
-        store: SettingsStore,
+        store: SettingsReader,
         key: String,
         defaults: SettingsProfile,
         templates: FileNameTemplates

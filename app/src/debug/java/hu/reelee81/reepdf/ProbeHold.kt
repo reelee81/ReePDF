@@ -27,7 +27,7 @@ object ProbeHold {
         val app = context.applicationContext
         scope.launch {
             try {
-                EditorProfiles.of(app).readProfiles {
+                AndroidSettings.of(app).inBackground {
                     held = true
                     latch.await(LIMIT_SECONDS, TimeUnit.SECONDS)
                 }
