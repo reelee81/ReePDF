@@ -1,11 +1,14 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Rect
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -123,6 +126,26 @@ class ViewerResumeTest {
             0.0001f
         )
         assertEquals(shown.contentTop, back.contentTop, 0.01)
+    }
+
+    @Test
+    fun aSharedFileIsDecidedOnlyWhenTheEditsOfAResumedViewerAreBack() {
+        for ((name, found) in listOf("edits" to restore(), "nothing" to null)) {
+            val state = viewer()
+            val journal = CompletableDeferred<ViewerEditJournalRead>()
+            var left = 0
+            state.open(ViewerWait.Reason.OPENING, 0, resume(editing = found != null), { journal.await() }) { PlainDocument() }
+            scope.launch { state.waitingFiles.follow(MutableStateFlow(1)) { left++ } }
+            Snapshot.sendApplyNotifications()
+            assertEquals(name, 0, left)
+            assertFalse(name, state.waitingFiles.isDue)
+
+            journal.complete(found?.let(ViewerEditJournalRead::Found) ?: ViewerEditJournalRead.None)
+            Snapshot.sendApplyNotifications()
+
+            assertEquals(name, if (found == null) 1 else 0, left)
+            assertEquals(name, found != null, state.waitingFiles.isDue)
+        }
     }
 
     @Test

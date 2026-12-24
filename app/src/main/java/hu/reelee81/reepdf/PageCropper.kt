@@ -88,6 +88,7 @@ class PageCropper : AppCompatActivity(), PageCropperActions {
             }
         })
 
+        AndroidInstances.follow(this, state.waitingFiles)
         lifecycleScope.launch {
             snapshotFlow { state.openError }.collect { error ->
                 if (error != null) {
@@ -157,6 +158,10 @@ class PageCropper : AppCompatActivity(), PageCropperActions {
 
     override fun onDiscard() {
         finish()
+    }
+
+    override fun onMessage(text: String) {
+        Toast.makeText(this, text, Toast.LENGTH_LONG).show()
     }
 
     private fun outcome(state: PageCropperState): Intent = Intent()

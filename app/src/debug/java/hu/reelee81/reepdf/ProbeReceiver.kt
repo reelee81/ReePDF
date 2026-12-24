@@ -20,6 +20,26 @@ class ProbeReceiver : BroadcastReceiver() {
             resultData = ProbeTouch.state()
             return
         }
+        if (command == "burst") {
+            ProbeBurst.start(intent, goAsync())
+            return
+        }
+        if (command == "iconTap") {
+            resultData = ProbeBurst.withIcon(intent)
+            return
+        }
+        if (command == "share") {
+            resultData = ProbeShare(context).run(intent)
+            return
+        }
+        if (command == "raiseLeft") {
+            resultData = ProbeShare(context).raiseLeft()
+            return
+        }
+        if (command == "waiting") {
+            resultData = "ok=1|count=${AndroidInstances.of(context).waiting.count.value}|entries=${ProbeScreens.entries}|returns=${ProbeScreens.returns}"
+            return
+        }
         if (command == "notifications") {
             resultData = notifications(context)
             return
@@ -79,7 +99,7 @@ class ProbeReceiver : BroadcastReceiver() {
             command.startsWith("cropper") -> ProbeScreens.cropper?.let { ProbeCropper(it).run(intent) } ?: "cropper=0"
             command.startsWith("placer") -> ProbeScreens.placer?.let { ProbePlacer(it).run(intent) } ?: "placer=0"
             command == "viewer" || command.startsWith("vw") -> ProbeScreens.viewer?.let { ProbeViewer(it).run(intent) } ?: "viewer=0"
-            command == "recreateMain" || command == "stateBehind" -> ProbeScreens.latestMain?.let { ProbeCommands(it).run(intent) } ?: "main=0"
+            command in BEHIND -> ProbeScreens.latestMain?.let { ProbeCommands(it).run(intent) } ?: "main=0"
             else -> ProbeScreens.main?.let { ProbeCommands(it).run(intent) } ?: "main=0"
         }
     }
@@ -104,5 +124,6 @@ class ProbeReceiver : BroadcastReceiver() {
 
     private companion object {
         const val FRAME_WAIT_MS = 500L
+        val BEHIND = setOf("recreateMain", "stateBehind", "queueRelease")
     }
 }

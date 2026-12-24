@@ -143,6 +143,12 @@ class ViewerEditor(private val scope: CoroutineScope, private val onPagesChanged
     val undoSteps: Int
         get() = session.position + if (typingStep) 1 else 0
 
+    internal val hasUnsaved: Boolean
+        get() = isActive && (state.hasChanges || typing != null || signatures.pad != null || hasGesture)
+
+    private val hasGesture: Boolean
+        get() = stroke != null || eraser != null || framedDrag != null || restyleBase != null
+
     val showsTypedHandles: Boolean
         get() = isActive && isWindowFocused && typing?.let { it.touch && it.hasSelection } == true
 

@@ -72,13 +72,14 @@ class MainBusy(
     val reloading: Boolean,
     val held: Boolean,
     val working: Boolean,
+    val away: Boolean,
     val operation: PdfOperationState
 ) {
     val takesIncoming: Boolean
-        get() = !(operationShown || updateShown || reloading || held || working || PdfOperationScreen.isPending(operation))
+        get() = !(operationShown || updateShown || reloading || held || working || away || PdfOperationScreen.isPending(operation))
 
     val isFree: Boolean
-        get() = operation is PdfOperationState.Idle && !blocked
+        get() = operation is PdfOperationState.Idle && !blocked && !away
 
     val startsWork: Boolean
         get() = isFree && !held && !working

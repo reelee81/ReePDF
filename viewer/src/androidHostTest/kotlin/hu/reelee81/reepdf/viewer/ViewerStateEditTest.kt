@@ -1,5 +1,6 @@
 package hu.reelee81.reepdf.viewer
 
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import java.io.File
@@ -8,6 +9,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -59,6 +62,87 @@ class ViewerStateEditTest {
         assertTrue(state.editor.isActive)
         assertFalse(state.search.isActive)
         assertFalse(state.selection.isActive)
+    }
+
+    private fun arrival(): MutableList<String> {
+        val decided = mutableListOf<String>()
+        val waiting = MutableStateFlow(1)
+        scope.launch { state.waitingFiles.follow(waiting) { decided += "left" } }
+        Snapshot.sendApplyNotifications()
+        return decided
+    }
+
+    private fun assertStays() {
+        assertTrue(arrival().isEmpty())
+        assertTrue(state.waitingFiles.isDue)
+        state.waitingFiles.shown()
+    }
+
+    private fun assertLeaves() {
+        assertEquals(listOf("left"), arrival())
+        assertFalse(state.waitingFiles.isDue)
+    }
+
+    @Test
+    fun aSharedFileClosesTheViewerUnlessSomethingInItIsNotSaved() {
+        val editor = state.editor
+        editor.textFonts = ViewerTextFonts { File("src/androidMain/res/font/roboto_regular.ttf").readBytes() }
+        assertLeaves()
+        opened()
+        assertLeaves()
+        state.startSearch()
+        assertLeaves()
+        state.startEditing()
+        assertLeaves()
+
+        editor.beginStroke(0, ViewerTextPoint(10f, 10f), 1f, 5f)
+        assertStays()
+        editor.extendStroke(ViewerTextPoint(50f, 10f))
+        editor.endStroke()
+        assertStays()
+        editor.undo()
+        assertLeaves()
+
+        editor.selectTool(ViewerEditTool.TEXT)
+        editor.tapText(0, ViewerTextPoint(20f, 20f), 100f, 200f, 2f)
+        assertStays()
+        editor.commitTyping()
+        assertLeaves()
+
+        editor.openSignaturePad(0)
+        assertStays()
+        editor.signatures.cancelPad()
+        assertLeaves()
+    }
+
+    @Test
+    fun aSharedFileWaitsForTheRunningSaveAndThenClosesTheViewerOnlyIfItSucceeded() {
+        val saving = ArrayDeque(List(2) { CompletableDeferred<ViewerEditSaveResult>() })
+        val results = saving.toList()
+        state.editSaver = { saving.removeFirst().await() }
+        opened()
+        state.startEditing()
+        drawSomething()
+        state.saveEdits()
+
+        val failed = arrival()
+        assertFalse(state.waitingFiles.isDue)
+        results[0].complete(ViewerEditSaveResult.Failed("disk full"))
+        Snapshot.sendApplyNotifications()
+        assertTrue(failed.isEmpty())
+        assertTrue(state.waitingFiles.isDue)
+        assertTrue(state.editMessage is ViewerEditMessage.SaveFailed)
+        state.waitingFiles.shown()
+
+        state.saveEdits()
+        val saved = arrival()
+        assertTrue(saved.isEmpty())
+        val reopening = CompletableDeferred<ViewerDocument>()
+        results[1].complete(ViewerEditSaveResult.Saved { reopening.await() })
+        Snapshot.sendApplyNotifications()
+        assertEquals(ViewerWait.Reason.OPENING_EDITED, state.waitReason)
+        assertEquals(listOf("left"), saved)
+        assertFalse(state.waitingFiles.isDue)
     }
 
     @Test

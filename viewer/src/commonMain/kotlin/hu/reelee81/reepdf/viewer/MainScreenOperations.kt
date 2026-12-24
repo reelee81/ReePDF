@@ -152,7 +152,6 @@ class MainScreenOperations internal constructor(
     private var thumbnailPercent: Int? = null
     private var pageSizesShare: Int? = null
     private var dragSelection: MainListSpot? = null
-    private val incoming = ArrayDeque<Any>()
 
     var operationWindow: MainProgressWindow? by mutableStateOf(null)
         private set
@@ -188,9 +187,6 @@ class MainScreenOperations internal constructor(
     val isFree: Boolean
         get() = runner.state.value is PdfOperationState.Idle && !blocked
 
-    val hasIncoming: Boolean
-        get() = incoming.isNotEmpty()
-
     fun busy(): MainBusy = MainBusy(
         operationShown,
         updateShown,
@@ -198,6 +194,7 @@ class MainScreenOperations internal constructor(
         screen.loader.reading,
         screen.isHeld,
         screen.works.isWorking,
+        screen.away.isOpen,
         runner.state.value
     )
 
@@ -251,12 +248,6 @@ class MainScreenOperations internal constructor(
     fun abandonHandover() {
         handoverId?.let(runner::abandon)
     }
-
-    fun queueIncoming(item: Any) {
-        incoming.addLast(item)
-    }
-
-    fun nextIncoming(): Any? = incoming.removeFirstOrNull()
 
     fun saveTargetAsked(path: String?, name: String?) {
         pendingSavePath = path

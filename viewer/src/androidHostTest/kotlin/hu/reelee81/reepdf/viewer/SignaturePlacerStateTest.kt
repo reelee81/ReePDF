@@ -4,6 +4,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -155,6 +157,20 @@ class SignaturePlacerStateTest {
         state.dragTo(0f, 0f)
         assertEquals(START_X, state.xMm, 0f)
         assertFalse(state.isModified)
+    }
+
+    @Test
+    fun aSharedFileClosesThePlacerUntilTheSignatureIsMoved() {
+        for ((x, closes) in listOf(START_X to true, START_X + 1f to false)) {
+            val state = opened()
+            state.resume(x, START_Y, question = false, spot = null)
+            var left = 0
+
+            scope.launch { state.waitingFiles.follow(MutableStateFlow(1)) { left++ } }
+
+            assertEquals(if (closes) 1 else 0, left)
+            assertEquals(!closes, state.waitingFiles.isDue)
+        }
     }
 
     @Test

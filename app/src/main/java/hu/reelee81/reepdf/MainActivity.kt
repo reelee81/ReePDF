@@ -20,7 +20,6 @@ import android.os.Build.VERSION_CODES
 import android.os.Bundle
 import android.os.LocaleList
 import android.os.Looper
-import android.os.Parcelable
 import android.os.StrictMode
 import android.os.SystemClock
 import android.print.PrintAttributes
@@ -37,7 +36,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.annotation.WorkerThread
@@ -47,7 +46,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntRect
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.core.content.IntentCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
@@ -63,6 +61,7 @@ import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.WriterProperties
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
+import hu.reelee81.reepdf.core.AppInstances
 import hu.reelee81.reepdf.core.AppSettings
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.IncomingFileKind
@@ -94,6 +93,7 @@ import hu.reelee81.reepdf.core.SettingsFileRead
 import hu.reelee81.reepdf.core.SettingsFormat
 import hu.reelee81.reepdf.core.SettingsStore
 import hu.reelee81.reepdf.core.SettingsValue
+import hu.reelee81.reepdf.core.SharedFiles
 import hu.reelee81.reepdf.core.SignatureGeometry.refPxForSignatureDpi
 import hu.reelee81.reepdf.core.WorkFileBackup
 import hu.reelee81.reepdf.core.WorkspacePresence
@@ -150,7 +150,6 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
@@ -178,14 +177,12 @@ class MainActivity : AppCompatActivity() {
         private const val MAX_IMG_H = 8411
         private const val PROGRESS_TICK_MS = 500L
         private const val PROGRESS_IDLE_MS = 5_000L
-        private const val PENDING_INTENT_RETRY_MS = 500L
         private const val STATE_ORIENTATION_PREVIOUS = "state_orientation_previous"
         private const val STATE_ORIENTATION_FIXED = "state_orientation_fixed"
 
         private val pendingIncomingFiles = HashSet<String>()
         private var incomingSequence = 0L
         private val signatureNames = Any()
-        private val sessions = AtomicInteger()
 
         private fun isPendingIncoming(file: File): Boolean =
             synchronized(pendingIncomingFiles) { file.name in pendingIncomingFiles }
@@ -197,19 +194,19 @@ class MainActivity : AppCompatActivity() {
 
     private val cacheRoot: File by lazy { File(applicationInfo.dataDir, "cache") }
     private val settings: AppSettings by lazy { AndroidSettings.of(this) }
-    private var session = 0
+    private val instances: AppInstances by lazy { AndroidInstances.of(this) }
+    private val instance = object : AppInstances.Window {
+        override val isClosing: Boolean
+            get() = isFinishing && !isChangingConfigurations
+
+        override fun seesEarlier(): Boolean =
+            (!isTaskRoot && !AndroidInstances.isCleared(intent)) || AndroidInstances.hasOtherTask(this@MainActivity)
+    }
 
     private lateinit var frame: FrameLayout
     private lateinit var locales: LocaleList
     private lateinit var timeStamp: String
-    private lateinit var pdfPickerLauncher: ActivityResultLauncher<Intent>
-    private lateinit var pdfViewerLauncher: ActivityResultLauncher<Intent>
     private lateinit var signaturesDir: File
-    private lateinit var signaturePickerLauncher: ActivityResultLauncher<Intent>
-    private lateinit var signaturePlacerLauncher: ActivityResultLauncher<Intent>
-    private lateinit var pageCropperLauncher: ActivityResultLauncher<Intent>
-    private var pageCropperOpen = false
-    private lateinit var saveDocumentLauncher: ActivityResultLauncher<Intent>
 
     private var restoreKeyboardField: MainField? = null
     internal val panelPlaces = MainPanelPlaces()
@@ -220,8 +217,6 @@ class MainActivity : AppCompatActivity() {
     internal val hasFinger: Boolean
         get() = touches.isDown
     private var passwordOverlayOwnsSecureFlag = false
-    private var pendingCacheCleanupAfterExternalReturn = false
-    private var didPauseForExternalAction = false
     private var orientationLockPrevRequested: Int? = null
     private var orientationLockFixed = ActivityInfo.SCREEN_ORIENTATION_LOCKED
 
@@ -235,7 +230,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val pendingIncomingIntentRetry = Runnable { processPendingIncomingIntents() }
     private val workspaceFilesCheck = Runnable { screen.startup.checkWorkspace() }
 
     private val screenSettings: MainScreenSettings = object : MainScreenSettings {
@@ -430,6 +424,22 @@ class MainActivity : AppCompatActivity() {
         override val ending: Boolean
             get() = isFinishing || isDestroyed
 
+        override val covered: Boolean
+            get() = AndroidInstances.isCovered(this@MainActivity)
+
+        override val waitingFiles: StateFlow<Int>
+            get() = instances.waiting.count
+
+        override fun takeWaiting(): SharedFiles? = instances.take(instance)
+
+        override suspend fun readShared(work: MainWork, files: SharedFiles) {
+            try {
+                readSharedFiles(work, files)
+            } finally {
+                instances.waiting.done(files)
+            }
+        }
+
         override suspend fun readSavedArrays(): PageArrays? {
             val pages = pageArrays()
             val nup = nupTempFile()
@@ -603,15 +613,28 @@ class MainActivity : AppCompatActivity() {
         screen.thumbnails.finished(key, image)
     }
 
-    internal val screen: MainScreenState = MainScreenState(
-        lifecycleScope, screenSettings, screenProfiles, screenShell, screenRunner, screenWork, screenStartup, PdfOperations.stateBackup, screenDialogs,
-        screenSignatures, listView, thumbnailRenderer, BuildConfig.VERSION_NAME
-    )
+    internal val screen: MainScreenState by lazy {
+        MainScreenState(
+            lifecycleScope, screenSettings, screenProfiles, screenShell, screenRunner, screenWork, screenStartup, PdfOperations.stateBackup,
+            screenDialogs, screenSignatures, listView, thumbnailRenderer, BuildConfig.VERSION_NAME
+        )
+    }
 
     internal val orientationLocked: Boolean
         get() = orientationLockPrevRequested != null
 
-    private val savePrefsLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+    private inner class AwayLauncher(onAnswer: (ActivityResult) -> Unit) {
+        private val launcher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            screen.away.answered()
+            onAnswer(result)
+        }
+
+        fun launch(intent: Intent) {
+            screen.away.open { launcher.launch(intent) }
+        }
+    }
+
+    private val savePrefsLauncher = AwayLauncher { result ->
         if (result.resultCode == RESULT_OK && result.data?.data != null) {
             screen.settingsFile.save(chosenSettings(result.data!!.data!!))
         }
@@ -642,7 +665,7 @@ class MainActivity : AppCompatActivity() {
             throw e
         }
 
-    private val loadPrefsLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+    private val loadPrefsLauncher = AwayLauncher { result ->
         if (result.resultCode == RESULT_OK && result.data?.data != null) {
             screen.settingsFile.load(chosenSettings(result.data!!.data!!))
         }
@@ -650,12 +673,66 @@ class MainActivity : AppCompatActivity() {
 
     private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    private val pdfPickerLauncher = AwayLauncher { result ->
+        if (result.resultCode == RESULT_OK && result.data != null) {
+            result.data?.data?.let { handlePdfUri(it) }
+        }
+    }
+
+    private val pdfViewerLauncher = AwayLauncher { result ->
+        val editedUri = result.data
+            ?.getStringExtra(PdfViewer.EXTRA_OUTPUT_URI)
+            ?.toUri()
+
+        if (result.resultCode == RESULT_OK && editedUri != null) {
+            screen.startup.viewerArrived(editedUri.toString())
+        } else {
+            lifecycleScope.launch(Dispatchers.IO) {
+                cleanupCacheExceptTemps()
+            }
+        }
+    }
+
+    private val signaturePickerLauncher = AwayLauncher { result ->
+        if (result.resultCode == RESULT_OK && result.data != null) {
+            val uri = result.data?.data
+            uri?.let { copySignatureToAppDir(it) }
+        }
+    }
+
+    private val signaturePlacerLauncher = AwayLauncher { result ->
+        screen.startup.placerArrived(placerResultOf(result.data, result.resultCode == RESULT_OK))
+    }
+
+    private val pageCropperLauncher = AwayLauncher { result ->
+        screen.startup.cropArrived(cropResultOf(result.data, result.resultCode == RESULT_OK))
+    }
+
+    private val saveDocumentLauncher = AwayLauncher { result ->
+        if (result.resultCode == RESULT_OK && result.data != null) {
+            val uri = result.data?.data
+            if (uri != null) {
+                screen.operations.startWhenFree(MainStarter.RESULT) { startSaveWrite(uri) }
+            } else {
+                screen.operations.saveTargetCancelled()
+            }
+        } else {
+            screen.operations.saveTargetCancelled()
+        }
+    }
+
     private val serviceScreen = PdfProcessingForegroundService.screen()
 
     override fun onCreate(savedInstanceState: Bundle?) {
 
+        val received = savedInstanceState == null && receiveShared(intent)
+        if (received || !instances.begin(instance, restored = savedInstanceState != null)) {
+            super.onCreate(savedInstanceState)
+            if (received) passToEntry() else stepAside()
+            return
+        }
+
         serviceScreen.show()
-        session = if (savedInstanceState == null) sessions.incrementAndGet() else sessions.get()
         if (savedInstanceState == null) {
             screen.operations.freshStart()
         }
@@ -720,66 +797,9 @@ class MainActivity : AppCompatActivity() {
 
         timeStamp = System.currentTimeMillis().toString()
 
-        pdfPickerLauncher = registerForActivityResult(
-            ActivityResultContracts.StartActivityForResult()
-        ) { result ->
-            if (result.resultCode == RESULT_OK && result.data != null) {
-                result.data?.data?.let { handlePdfUri(it) }
-            }
-        }
-
-        pdfViewerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            val editedUri = result.data
-                ?.getStringExtra(PdfViewer.EXTRA_OUTPUT_URI)
-                ?.toUri()
-
-            if (result.resultCode == RESULT_OK && editedUri != null) {
-                screen.startup.viewerArrived(editedUri.toString())
-            } else {
-                lifecycleScope.launch(Dispatchers.IO) {
-                    cleanupCacheExceptTemps()
-                }
-            }
-        }
-
-        signaturePickerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode == RESULT_OK && result.data != null) {
-                val uri = result.data?.data
-                uri?.let { copySignatureToAppDir(it) }
-            }
-        }
-
-        signaturePlacerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            screen.startup.placerArrived(placerResultOf(result.data, result.resultCode == RESULT_OK))
-        }
-
-        pageCropperLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            pageCropperOpen = false
-            screen.startup.cropArrived(cropResultOf(result.data, result.resultCode == RESULT_OK))
-        }
-
-        saveDocumentLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode == RESULT_OK && result.data != null) {
-                val uri = result.data?.data
-                if (uri != null) {
-                    screen.operations.startWhenFree(MainStarter.RESULT) { startSaveWrite(uri) }
-                } else {
-                    screen.operations.saveTargetCancelled()
-                }
-            } else {
-                screen.operations.saveTargetCancelled()
-            }
-        }
-
         frame.post { screen.thumbnails.requestFirst() }
 
-        val intent = intent
-        val launchedFromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
-
-        if (savedInstanceState == null && !launchedFromHistory) {
-            handleIncomingShareIntent(intent)
-        }
-        setIntent(Intent())
+        intent = Intent()
 
         savedInstanceState?.let(::adoptOrientationLock)
         screen.startup.restore(savedInstanceState?.mainScreen())
@@ -791,6 +811,26 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = screen.back()
         })
+    }
+
+    private fun passToEntry() {
+        startActivity(AndroidInstances.entryIntent(this))
+        finishAndRemoveTask()
+    }
+
+    private fun stepAside() {
+        if (!isTaskRoot) {
+            AndroidInstances.openBack(this)
+            finish()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= VERSION_CODES.Q) {
+            AndroidInstances.otherTasks(this).firstOrNull()?.moveToFront()
+            finishAndRemoveTask()
+        } else {
+            finishAndRemoveTask()
+            if (AndroidInstances.otherTasks(this).isNotEmpty()) startActivity(AndroidInstances.launchIntent(this))
+        }
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -822,6 +862,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (!::frame.isInitialized) return
         applySystemBars()
 
         val current = resources.configuration.locales
@@ -897,98 +938,27 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
-
-        handleIncomingShareIntent(intent)
-
+        receiveShared(intent)
         setIntent(Intent())
     }
 
-    private fun isBusyForIncomingIntent(): Boolean = !screen.operations.busy().takesIncoming
-
-    private fun processPendingIncomingIntents() {
-        frame.removeCallbacks(pendingIncomingIntentRetry)
-        val operations = screen.operations
-        if (!operations.hasIncoming || isFinishing || isDestroyed) return
-        if (isBusyForIncomingIntent()) {
-            frame.postDelayed(pendingIncomingIntentRetry, PENDING_INTENT_RETRY_MS)
-            return
-        }
-        (operations.nextIncoming() as? Intent)?.let(::handleIncomingShareIntent)
-        if (operations.hasIncoming) frame.postDelayed(pendingIncomingIntentRetry, PENDING_INTENT_RETRY_MS)
+    private fun receiveShared(intent: Intent): Boolean {
+        val files = intent.sharedFiles() ?: return false
+        instances.receive(files)
+        return true
     }
 
-    private fun handleIncomingShareIntent(intent: Intent) {
-        if (::frame.isInitialized && isBusyForIncomingIntent()) {
-            screen.operations.queueIncoming(Intent(intent))
-            frame.removeCallbacks(pendingIncomingIntentRetry)
-            frame.postDelayed(pendingIncomingIntentRetry, PENDING_INTENT_RETRY_MS)
-            return
-        }
-
-        val action = intent.action
-
-        val candidates = ArrayList<Uri>()
-
-        fun addCandidate(uri: Uri?) {
-            if (uri == null) return
-            candidates.add(uri)
-        }
-
-        when (action) {
-            Intent.ACTION_VIEW -> {
-                addCandidate(intent.data)
-                intent.clipData?.let { cd ->
-                    for (i in 0 until cd.itemCount) addCandidate(cd.getItemAt(i)?.uri)
-                }
-            }
-            Intent.ACTION_SEND -> {
-                addCandidate(sharedStream(intent))
-                intent.clipData?.let { cd ->
-                    for (i in 0 until cd.itemCount) addCandidate(cd.getItemAt(i)?.uri)
-                }
-            }
-            Intent.ACTION_SEND_MULTIPLE -> {
-                val list = sharedStreams(intent)
-                if (list.isNotEmpty()) {
-                    for (u in list) addCandidate(u)
-                } else {
-                    val cd = intent.clipData
-                    if (cd != null && cd.itemCount > 0) {
-                        for (i in 0 until cd.itemCount) addCandidate(cd.getItemAt(i)?.uri)
-                    } else {
-                        addCandidate(sharedStream(intent))
-                    }
-                }
-            }
-        }
-
-        val single = when (action) {
-            Intent.ACTION_VIEW -> intent.data
-            Intent.ACTION_SEND -> sharedStream(intent)
-            else -> null
-        }
-
-        if (candidates.isEmpty()) return
-
-        screen.works.start(MainWorkKind.READING_FILE) { work ->
-            when (val incoming = withContext(Dispatchers.IO) { classifyIncomingShare(candidates, single) }) {
-                is IncomingShare.Pdfs -> readIncoming(work, incoming.uris)
-                is IncomingShare.Image -> readIncoming(work, listOf(incoming.uri))
-                IncomingShare.UnsupportedImage ->
-                    Toast.makeText(this@MainActivity, getString(R.string.unsupported_image), Toast.LENGTH_LONG).show()
-                IncomingShare.Ignored -> Unit
-            }
+    private suspend fun readSharedFiles(work: MainWork, files: SharedFiles) {
+        val candidates = files.addresses.map(String::toUri)
+        val single = files.single?.toUri()
+        when (val incoming = withContext(Dispatchers.IO) { classifyIncomingShare(candidates, single) }) {
+            is IncomingShare.Pdfs -> readIncoming(work, incoming.uris)
+            is IncomingShare.Image -> readIncoming(work, listOf(incoming.uri))
+            IncomingShare.UnsupportedImage ->
+                Toast.makeText(this, getString(R.string.unsupported_image), Toast.LENGTH_LONG).show()
+            IncomingShare.Ignored -> Unit
         }
     }
-
-    private fun sharedStream(intent: Intent): Uri? =
-        IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-
-    private fun sharedStreams(intent: Intent): List<Uri> =
-        IntentCompat.getParcelableArrayListExtra<Parcelable>(intent, Intent.EXTRA_STREAM, Uri::class.java)
-            .orEmpty()
-            .filterIsInstance<Uri>()
 
     private suspend fun readIncoming(work: MainWork, uris: List<Uri>) {
         val decor = window?.decorView
@@ -1194,10 +1164,6 @@ class MainActivity : AppCompatActivity() {
         restoreKeyboardField = panelPlaces.focused?.takeIf { !isChangingConfigurations && currentFocus?.let(keyboard::isActive) == true }
 
         screen.paused()
-
-        if (pendingCacheCleanupAfterExternalReturn) {
-            didPauseForExternalAction = true
-        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -1213,18 +1179,21 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
 
+        if (!::frame.isInitialized) {
+            instances.end(instance)
+            super.onDestroy()
+            return
+        }
+
         serviceScreen.hide()
 
         runCatching {
-            if (::frame.isInitialized) {
-                frame.removeCallbacks(progressTicker)
-                frame.removeCallbacks(pendingIncomingIntentRetry)
-                frame.removeCallbacks(workspaceFilesCheck)
-            }
+            frame.removeCallbacks(progressTicker)
+            frame.removeCallbacks(workspaceFilesCheck)
         }.onFailure {
         }
 
-        screen.destroyed(finishing = isFinishing && !isChangingConfigurations, newest = session == sessions.get())
+        screen.destroyed(finishing = instance.isClosing, owner = instances.end(instance))
         super.onDestroy()
     }
 
@@ -1299,7 +1268,7 @@ class MainActivity : AppCompatActivity() {
             work.proceed { handedOver = startImport(sources) }
         } finally {
             if (handedOver) {
-                for (source in sources) releaseIncomingFile(source.file)
+                PdfOperations.cleaner.afterEarlier { for (source in sources) releaseIncomingFile(source.file) }
             } else if (sources.isNotEmpty()) {
                 withContext(NonCancellable + Dispatchers.IO) {
                     for (source in sources) discardIncomingFile(source.file)
@@ -1663,9 +1632,7 @@ class MainActivity : AppCompatActivity() {
         }
 
     private fun openPageCropper(slot: Int) {
-        if (pageCropperOpen) return
         val start = screen.list.cropperStart(slot) ?: return
-        pageCropperOpen = true
         pageCropperLauncher.launch(
             Intent(this, PageCropper::class.java)
                 .putExtra(PageCropper.EXTRA_SOURCE_DIR, sourceDir().absolutePath)
@@ -1890,9 +1857,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun scheduleCacheCleanupAfterExternalReturn() {
-        pendingCacheCleanupAfterExternalReturn = true
-        didPauseForExternalAction = false
+    private fun scheduleCacheCleanupAfterExternalReturn() = screen.away.afterReturn {
+        lifecycleScope.launch(Dispatchers.IO) {
+            cleanupCacheExceptTemps()
+        }
     }
 
     private fun openNupPdf(initialPageIndex: Int) {
@@ -2156,14 +2124,6 @@ class MainActivity : AppCompatActivity() {
         resumeProcessingService()
         screen.menu.notificationsTurned(PdfProcessingNotifications.areOn(this))
         screen.resumed()
-
-        if (pendingCacheCleanupAfterExternalReturn && didPauseForExternalAction) {
-            pendingCacheCleanupAfterExternalReturn = false
-            didPauseForExternalAction = false
-            lifecycleScope.launch(Dispatchers.IO) {
-                cleanupCacheExceptTemps()
-            }
-        }
 
         frame.removeCallbacks(workspaceFilesCheck)
         frame.post(workspaceFilesCheck)

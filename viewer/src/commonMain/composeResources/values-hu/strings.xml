@@ -111,6 +111,9 @@
     <string name="edit_scroll">Görgetés rajzolás nélkül</string>
     <string name="pdf_edits_restore_incomplete">A nem mentett szerkesztéseket nem sikerült teljesen visszaállítani.</string>
     <string name="pdf_edits_save_interrupted">A mentés megszakadt, a szerkesztések megmaradtak. Mentsd újra.</string>
+    <string name="shared_file_after_viewer">A megosztott fájl a nézegető bezárása után töltődik be.</string>
+    <string name="shared_file_after_crop">A megosztott fájl a vágó bezárása után töltődik be.</string>
+    <string name="shared_file_after_signature_position">A megosztott fájl az aláírás-elhelyező bezárása után töltődik be.</string>
     <string name="app_name">ReePDF</string>
     <string name="battery_optimization">Akkumulátor-optimalizálás</string>
     <string name="allow_notifications">Értesítések engedélyezése</string>

@@ -52,6 +52,8 @@ class SignaturePlacerState(private val spec: SignaturePlacerSpec, private val sc
     val isModified: Boolean
         get() = xMm != startX || yMm != startY
 
+    val waitingFiles = WaitingFilesNotice({ true }, ::isModified)
+
     val isReady: Boolean
         get() = surface.layout != null
 

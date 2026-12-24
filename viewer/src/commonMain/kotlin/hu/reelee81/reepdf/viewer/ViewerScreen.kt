@@ -39,6 +39,7 @@ import hu.reelee81.reepdf.viewer.resources.pdf_edits_saving
 import hu.reelee81.reepdf.viewer.resources.pdf_wait_reading_edited_pages
 import hu.reelee81.reepdf.viewer.resources.pdf_wait_reading_pages
 import hu.reelee81.reepdf.viewer.resources.selection_too_large
+import hu.reelee81.reepdf.viewer.resources.shared_file_after_viewer
 import hu.reelee81.reepdf.viewer.resources.signature_store_failed
 import hu.reelee81.reepdf.viewer.resources.viewer_search
 import hu.reelee81.reepdf.viewer.resources.yes_text
@@ -211,6 +212,7 @@ fun ViewerScreen(state: ViewerState, actions: ViewerActions, fontFamily: FontFam
                     state.messageShown()
                 }
             }
+            TellOfWaitingFiles(state.waitingFiles, Res.string.shared_file_after_viewer, actions::onMessage)
         }
     }
 }

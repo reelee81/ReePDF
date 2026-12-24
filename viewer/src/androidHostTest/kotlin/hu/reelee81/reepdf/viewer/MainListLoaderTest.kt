@@ -490,7 +490,7 @@ class MainListLoaderTest {
         listShell.shown = 0..1
         listShell.frame()
         assertTrue(listShell.waiting > 0)
-        state.destroyed(finishing = false, newest = true)
+        state.destroyed(finishing = false, owner = true)
         assertEquals(0, listShell.waiting)
         assertFalse(listShell.watching)
         for (slot in 0..5) arrive(slot)
@@ -502,7 +502,7 @@ class MainListLoaderTest {
     fun aDestroyedScreenStartsNoWaitForAListShownAfterIt() {
         reload()
         work.releaseReload(cells(6))
-        state.destroyed(finishing = false, newest = true)
+        state.destroyed(finishing = false, owner = true)
         calls.clear()
         listShell.runLater()
         assertEquals(0, listShell.waiting)

@@ -5,6 +5,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -212,6 +214,22 @@ class PageCropperStateTest {
         assertFalse(state.allPages)
         assertFalse(state.isModified)
         assertFalse(state.handleBack())
+    }
+
+    @Test
+    fun aSharedFileClosesTheCropperUntilTheCropIsChanged() {
+        val state = opened()
+        var left = 0
+
+        state.toggleAllPages()
+        scope.launch { state.waitingFiles.follow(MutableStateFlow(1)) { left++ } }
+        assertEquals(1, left)
+        assertFalse(state.waitingFiles.isDue)
+
+        state.reset()
+        scope.launch { state.waitingFiles.follow(MutableStateFlow(1)) { left++ } }
+        assertEquals(1, left)
+        assertTrue(state.waitingFiles.isDue)
     }
 
     @Test

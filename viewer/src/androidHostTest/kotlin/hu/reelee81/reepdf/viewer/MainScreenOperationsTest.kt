@@ -622,17 +622,6 @@ class MainScreenOperationsTest {
     }
 
     @Test
-    fun incomingItemsAreTakenInTheirOrder() {
-        assertFalse(operations.hasIncoming)
-        operations.queueIncoming("first")
-        operations.queueIncoming("second")
-        assertTrue(operations.hasIncoming)
-        assertEquals("first", operations.nextIncoming())
-        assertEquals("second", operations.nextIncoming())
-        assertNull(operations.nextIncoming())
-    }
-
-    @Test
     fun theOwnOperationWindowShowsTheOperationsPercentWithoutNotifying() {
         operations.rotate(0)
         assertEquals(MainTick.Wait, operations.tick(4_999, 0) { 30 })

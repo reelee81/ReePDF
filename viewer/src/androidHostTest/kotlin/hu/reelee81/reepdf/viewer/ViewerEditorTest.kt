@@ -932,6 +932,35 @@ class ViewerEditorTest {
     }
 
     @Test
+    fun aChangeOfASavedMarkStillUnderTheFingerIsUnsaved() {
+        val box = ViewerSavedMark(
+            "b", 7, ViewerMarkKind.BOX_X, 0x202FB0, 1f,
+            ViewerMarkPath(byteArrayOf(ViewerMarkPath.MOVE, ViewerMarkPath.LINE), floatArrayOf(20f, 20f, 32f, 32f))
+        )
+        document.marks[0] = ViewerPageMarks(listOf(box, savedLine("a", 7, 60f)), intArrayOf(7))
+        formMarks()
+        tapForm(26f, 26f)
+        assertNotNull(editor.framed)
+        assertFalse(editor.hasUnsaved)
+
+        assertTrue(editor.grabFramed(0, ViewerTextPoint(26f, 26f), 3f, 1f, 0f))
+        assertTrue(editor.hasUnsaved)
+        editor.endFramedDrag()
+        assertFalse(editor.hasUnsaved)
+
+        editor.beginWidthChoice()
+        assertTrue(editor.hasUnsaved)
+        editor.endWidthChoice()
+        assertFalse(editor.hasUnsaved)
+
+        editor.selectTool(ViewerEditTool.ERASER)
+        editor.beginErase(0, ViewerTextPoint(5f, 90f), 2f)
+        assertTrue(editor.hasUnsaved)
+        editor.endErase()
+        assertFalse(editor.hasUnsaved)
+    }
+
+    @Test
     fun aFramedDotKeepsItsLookWhenTheWidthChangesAndAnotherSymbolTakesTheChosenWidth() {
         formMarks()
         editor.chooseFormSymbol(ViewerFormSymbol.DOT)

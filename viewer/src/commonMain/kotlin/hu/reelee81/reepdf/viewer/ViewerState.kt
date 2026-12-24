@@ -39,8 +39,9 @@ class ViewerState(
     val selection = ViewerSelection(scope)
     val editor = ViewerEditor(scope) { pages -> surface.refresh(pages) }
     val textApps = ViewerTextApps(scope)
+    val waitingFiles = WaitingFilesNotice({ pendingResume == null && waitReason != ViewerWait.Reason.SAVING_EDITS }, editor::hasUnsaved)
     private var saveJob: Job? = null
-    private var pendingResume: ViewerResume? = null
+    private var pendingResume by mutableStateOf<ViewerResume?>(null)
 
     var editSaver: (suspend (ViewerEditPlan) -> ViewerEditSaveResult)? = null
     var editMessage by mutableStateOf<ViewerEditMessage?>(null)

@@ -85,6 +85,7 @@ class SignaturePlacer : AppCompatActivity(), SignaturePlacerActions {
             }
         })
 
+        AndroidInstances.follow(this, state.waitingFiles)
         lifecycleScope.launch {
             snapshotFlow { state.openError }.collect { error ->
                 if (error != null) {
@@ -155,6 +156,10 @@ class SignaturePlacer : AppCompatActivity(), SignaturePlacerActions {
 
     override fun onDiscard() {
         finish()
+    }
+
+    override fun onMessage(text: String) {
+        Toast.makeText(this, text, Toast.LENGTH_LONG).show()
     }
 
     private fun spec() = SignaturePlacerSpec(

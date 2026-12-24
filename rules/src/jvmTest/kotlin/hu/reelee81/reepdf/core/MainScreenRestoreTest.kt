@@ -92,6 +92,7 @@ class MainScreenRestoreTest {
         placer = null,
         crop = null,
         viewerResult = null,
-        fields = null
+        fields = null,
+        away = false
     )
 }

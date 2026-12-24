@@ -50,6 +50,8 @@ class WorkFileCleaner(scope: CoroutineScope) {
         }
     }
 
+    fun afterEarlier(task: () -> Unit) = submit { task() }
+
     suspend fun awaitIdle() {
         val done = CompletableDeferred<Unit>()
         submit { done.complete(Unit) }

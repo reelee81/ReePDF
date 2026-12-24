@@ -39,8 +39,9 @@ class MainScreenHoldTest {
     private val work = FakeWork(runner, calls)
     private val signatureShell = FakeSignatureShell(calls)
     private val listShell = FakeListShell(calls)
+    private val startupShell = FakeStartup(calls)
     private val state = MainScreenState(
-        scope, FakeSettings(store), profiles, FakeShell(calls), runner, work, FakeStartup(calls), MainOperationBackup(), FakeDialogShell(calls),
+        scope, FakeSettings(store), profiles, FakeShell(calls), runner, work, startupShell, MainOperationBackup(), FakeDialogShell(calls),
         signatureShell, listShell, FakeRenderer(calls), "3.35"
     )
     private val operations = state.operations
@@ -227,6 +228,124 @@ class MainScreenHoldTest {
         settle()
         assertNothingRunsAfterwards()
         assertInputTaken()
+    }
+
+    @Test
+    fun theControlsAreRefusedWhileAnotherWindowIsOpenAndNothingRunsAfterItsAnswer() {
+        assertTrue(state.away.open {})
+        assertInputRefused()
+        state.away.answered()
+        assertNothingRunsAfterwards()
+        assertInputTaken()
+    }
+
+    @Test
+    fun nothingStartsOpensLiftsOrChangesWhileAnotherWindowIsOpen() {
+        list.select(1, checked = true)
+        openedChooser()
+        state.away.open {}
+        for (starter in MainStarter.entries) assertFalse("$starter", operations.canStart(starter))
+        assertTrue(state.isHeld)
+        assertFalse(operations.mayLift())
+        assertFalse(operations.busy().takesIncoming)
+        operations.rotate(0)
+        operations.start(PdfOperationKind.PRINT, MainStarter.USER, work::launch)
+        fields.saveProfile(SettingsProfile.ONE)
+        fields.loadProfile(SettingsProfile.TWO)
+        state.signatures.pickNew()
+        state.signatures.place(0)
+        state.signatures.accept()
+        state.menu.open()
+        state.dialogs.openTimestamp()
+        list.toggle(0)
+        list.toggleAll()
+        assertNull(list.cropperStart(0))
+        fields.onFocus(MainField.ROWS, true, pressed = true)
+        assertBack(MainBack.Ignore)
+        assertNothingRunsAfterwards()
+        assertEquals(listOf("clearFocus ROWS"), calls)
+        assertEquals(listOf(1), list.selectedSlots())
+        assertEquals(listOf(MainDialog.SIGNATURE_CHOOSER), state.dialogs.shown.map { it.kind })
+        state.away.answered()
+        assertTrue(operations.mayLift() || state.dialogs.shown.isNotEmpty())
+        assertBack(MainBack.Close(MainDialog.SIGNATURE_CHOOSER))
+    }
+
+    @Test
+    fun aFingerPutDownWhileAnotherWindowIsOpenHoldsNothingAfterItsAnswer() {
+        state.away.open {}
+        state.fingerDown()
+        state.away.answered()
+        assertFalse(state.isHeld)
+        operations.rotate(0)
+        assertStarted(PdfOperationKind.ROTATION)
+    }
+
+    @Test
+    fun aResultStartsInTheStepOfTheAnswerBeforeAWaitingSharedFile() {
+        val startup = state.startup
+        startup.restore(null)
+        work.releaseReload()
+        elapse(2_000)
+        state.away.open {}
+        state.stopped()
+        startupShell.share("shared")
+        elapse(5_000)
+        assertFalse("read shared" in calls)
+        startupShell.viewerStarts = { operations.start(PdfOperationKind.VIEWER_EDIT, MainStarter.RESULT, work::launch) }
+        calls.clear()
+        state.started()
+        state.away.answered()
+        startup.viewerArrived("edited")
+        assertStarted(PdfOperationKind.VIEWER_EDIT)
+        elapse(5_000)
+        assertFalse("read shared" in calls)
+        runner.finish(null)
+        operations.onState(runner.state.value)
+        elapse(RETRY_MS)
+        assertTrue("read shared" in calls)
+    }
+
+    @Test
+    fun aFileSharedWhileAPageIsPreparedStaysBehindTheWindowThatOpensAtTheReturn() =
+        assertWindowOfTheReturnComesFirst(sharedAtHome = true, newStart = false)
+
+    @Test
+    fun aFileSharedUnderAWindowThatOpenedAtTheReturnWaitsForItsAnswer() = assertWindowOfTheReturnComesFirst(sharedAtHome = false, newStart = false)
+
+    @Test
+    fun aNewStartOfTheAppWhileAWindowOpensIsNotTheEndOfThatWindow() = assertWindowOfTheReturnComesFirst(sharedAtHome = false, newStart = true)
+
+    @Test
+    fun aWindowThatClosesWithoutAnAnswerLetsTheScreenGoAtTheReturn() {
+        for ((name, goesAway) in listOf("paused" to state::paused, "stopped" to state::stopped)) {
+            startupShell.covered = state.away.open {}
+            goesAway()
+            state.started()
+            state.resumed()
+            assertTrue(name, state.isHeld)
+
+            startupShell.covered = false
+            goesAway()
+            state.started()
+            state.resumed()
+            assertFalse(name, state.isHeld)
+        }
+    }
+
+    @Test
+    fun whatIsLeftForTheReturnWaitsUntilTheScreenIsBack() {
+        var steps = 0
+        state.away.afterReturn { steps++ }
+        startupShell.covered = true
+        startedAgain()
+        assertEquals(0, steps)
+        leave()
+        startupShell.covered = false
+        state.started()
+        state.resumed()
+        startedAgain()
+        assertEquals(1, steps)
     }
 
     @Test
@@ -521,6 +640,51 @@ class MainScreenHoldTest {
         turnEverything()
         assertEquals(shown, switches())
         assertEquals(listOf("clearFocus ROWS"), calls)
+    }
+
+    private fun assertWindowOfTheReturnComesFirst(sharedAtHome: Boolean, newStart: Boolean) {
+        state.startup.restore(null)
+        work.releaseReload()
+        elapse(2_000)
+        work.delivers = { startupShell.covered = state.away.open {} }
+        startupShell.viewerStarts = { operations.start(PdfOperationKind.VIEWER_EDIT, MainStarter.RESULT, work::launch) }
+        operations.start(PdfOperationKind.OPEN, MainStarter.USER, work::launch)
+        leave()
+        runner.finish(FakeResult(null))
+        if (sharedAtHome) startupShell.share("shared")
+        elapse(2_000)
+
+        state.started()
+        operations.onState(runner.state.value)
+        state.resumed()
+        if (newStart) startedAgain()
+        assertTrue(state.away.isOpen)
+        operations.rotate(0)
+        elapse(5_000)
+        leave()
+        if (!sharedAtHome) startupShell.share("shared")
+        elapse(5_000)
+        assertFalse("read shared" in calls)
+
+        state.started()
+        startupShell.covered = false
+        state.away.answered()
+        state.startup.viewerArrived("edited")
+        assertStarted(PdfOperationKind.OPEN, PdfOperationKind.VIEWER_EDIT)
+        runner.finish(null)
+        operations.onState(runner.state.value)
+        elapse(RETRY_MS)
+        assertTrue("read shared" in calls)
+    }
+
+    private fun leave() {
+        state.paused()
+        state.stopped()
+    }
+
+    private fun startedAgain() {
+        state.paused()
+        state.resumed()
     }
 
     private fun assertInputTaken() {

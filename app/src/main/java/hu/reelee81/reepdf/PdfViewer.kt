@@ -142,6 +142,7 @@ class PdfViewer : AppCompatActivity(), ViewerActions {
             }
         })
 
+        AndroidInstances.follow(this, state.waitingFiles)
         lifecycleScope.launch {
             snapshotFlow { state.waitRevealed to state.waitReason }.collect { (revealed, reason) ->
                 updateService(revealed, reason)

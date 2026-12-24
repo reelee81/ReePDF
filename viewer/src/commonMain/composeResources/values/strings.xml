@@ -112,6 +112,9 @@
     <string name="edit_scroll">Scroll without drawing</string>
     <string name="pdf_edits_restore_incomplete">The unsaved edits could not be fully restored.</string>
     <string name="pdf_edits_save_interrupted">Saving was interrupted, the edits are kept. Save again.</string>
+    <string name="shared_file_after_viewer">The shared file will be loaded when you close the viewer.</string>
+    <string name="shared_file_after_crop">The shared file will be loaded when you close the crop screen.</string>
+    <string name="shared_file_after_signature_position">The shared file will be loaded when you close the signature position screen.</string>
     <string name="app_name">ReePDF</string>
     <string name="battery_optimization">Battery optimization</string>
     <string name="allow_notifications">Allow notifications</string>

@@ -233,7 +233,7 @@ class MainThumbnailsTest {
     @Test
     fun aDestroyedScreenShutsTheRendererDownAndAsksNothingMore() {
         listShell.shown = 0..1
-        state.destroyed(finishing = false, newest = true)
+        state.destroyed(finishing = false, owner = true)
         assertEquals("render shutdown", calls.first())
         calls.clear()
         thumbnails.requestShown()

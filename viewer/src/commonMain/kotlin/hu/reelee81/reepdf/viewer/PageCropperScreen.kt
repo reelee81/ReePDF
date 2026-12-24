@@ -34,6 +34,7 @@ import hu.reelee81.reepdf.viewer.resources.crop_all_pages
 import hu.reelee81.reepdf.viewer.resources.crop_question
 import hu.reelee81.reepdf.viewer.resources.crop_reset
 import hu.reelee81.reepdf.viewer.resources.crop_title
+import hu.reelee81.reepdf.viewer.resources.shared_file_after_crop
 import hu.reelee81.reepdf.viewer.resources.viewer_save
 
 interface PageCropperActions {
@@ -42,6 +43,8 @@ interface PageCropperActions {
     fun onSave()
 
     fun onDiscard()
+
+    fun onMessage(text: String)
 }
 
 @Composable
@@ -122,6 +125,7 @@ fun PageCropperScreen(
                     onSave = actions::onSave
                 )
             }
+            TellOfWaitingFiles(state.waitingFiles, Res.string.shared_file_after_crop, actions::onMessage)
         }
     }
 }

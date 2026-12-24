@@ -153,6 +153,27 @@ class WorkFileCleanerTest {
     }
 
     @Test
+    fun aFileHandedOverWhileAClearRunsIsProtectedUntilItEnds() = cleanerTest { cleaner ->
+        val dir = workDir()
+        val shared = "20261115_in_3"
+        File(dir, shared).writeText("incoming")
+        val pending = mutableSetOf(shared)
+        val folder = object : File(dir.path) {
+            override fun listFiles(): Array<File> = arrayOf(File(this, "nup_temp.pdf"), File(this, shared))
+        }
+
+        cleaner.clear({ folder }, keep = { file ->
+            if (file.name != shared) cleaner.afterEarlier { pending -= shared }
+            file.name in pending
+        })
+        cleaner.awaitIdle()
+        cleaner.awaitIdle()
+
+        assertEquals(listOf(shared, "source_temp"), names(dir))
+        assertEquals(emptySet<String>(), pending)
+    }
+
+    @Test
     fun aFailingTaskDoesNotStopTheQueue() = cleanerTest { cleaner ->
         val dir = workDir()
 

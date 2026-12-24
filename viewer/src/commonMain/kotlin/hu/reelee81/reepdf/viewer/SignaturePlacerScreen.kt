@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import hu.reelee81.reepdf.viewer.resources.Res
+import hu.reelee81.reepdf.viewer.resources.shared_file_after_signature_position
 import hu.reelee81.reepdf.viewer.resources.signature_position
 import hu.reelee81.reepdf.viewer.resources.signature_position_question
 import hu.reelee81.reepdf.viewer.resources.viewer_save
@@ -28,6 +29,8 @@ interface SignaturePlacerActions {
     fun onSave()
 
     fun onDiscard()
+
+    fun onMessage(text: String)
 }
 
 @Composable
@@ -83,6 +86,7 @@ fun SignaturePlacerScreen(state: SignaturePlacerState, actions: SignaturePlacerA
                     onSave = actions::onSave
                 )
             }
+            TellOfWaitingFiles(state.waitingFiles, Res.string.shared_file_after_signature_position, actions::onMessage)
         }
     }
 }

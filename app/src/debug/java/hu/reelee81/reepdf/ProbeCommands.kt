@@ -54,7 +54,6 @@ class ProbeCommands(private val screen: MainActivity) {
             "icon" -> iconInfo(first)
             "saveSettings" -> file(first) { screen.screen.settingsFile.save(screen.chosenSettings(it)) }
             "loadSettings" -> file(first) { screen.screen.settingsFile.load(screen.chosenSettings(it)) }
-            "share" -> ProbeShare(screen).run(intent)
             in ProbeDialogs.COMMANDS -> ProbeDialogs(screen).run(intent)
             else -> "error=command"
         }
@@ -110,7 +109,8 @@ class ProbeCommands(private val screen: MainActivity) {
             "posIcon=${brain.mainMark}",
             "dragging=${flag(brain.dragging)}",
             "finger=${flag(screen.hasFinger)}",
-            "held=${flag(screen.screen.isHeld)}"
+            "held=${flag(screen.screen.isHeld)}",
+            "away=${flag(screen.screen.away.isOpen)}"
         ) + ProbeDialogs(screen).positionState()
         return (listOf(
             "main=1",
@@ -381,6 +381,7 @@ class ProbeCommands(private val screen: MainActivity) {
             "loadTwo" to MainPanelTags.LOAD_TWO,
             "signature" to MainPanelTags.SIGNATURE,
             "emptyPage" to MainPanelTags.EMPTY_PAGE,
+            "chooseFile" to MainPanelTags.SELECT_FILE,
             "print" to MainPanelTags.PRINT,
             "save" to MainPanelTags.SAVE,
             "send" to MainPanelTags.SHARE,

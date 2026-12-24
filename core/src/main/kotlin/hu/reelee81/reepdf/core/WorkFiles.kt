@@ -1,7 +1,10 @@
 package hu.reelee81.reepdf.core
 
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 object WorkFiles {
     fun replace(work: File, target: File) = replace(work, target, File::renameTo)
@@ -37,6 +40,23 @@ object WorkFiles {
         }
     }
 
+    fun write(target: File, bytes: ByteArray) {
+        val dir = target.absoluteFile.parentFile
+        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Cannot create ${dir.name}")
+        val temporary = File(dir, target.name + TEMPORARY_SUFFIX)
+        try {
+            FileOutputStream(temporary).use { output ->
+                output.write(bytes)
+                output.channel.force(true)
+            }
+            Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (e: IOException) {
+            temporary.delete()
+            throw e
+        }
+    }
+
     private const val OLD_SUFFIX = ".old"
+    private const val TEMPORARY_SUFFIX = ".tmp"
     private const val COPY_BUFFER = 64 * 1024
 }

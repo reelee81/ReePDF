@@ -7,10 +7,12 @@ import hu.reelee81.reepdf.core.MainScreenSaved
 import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PdfCrops
 import hu.reelee81.reepdf.core.PdfOperationScreen
+import hu.reelee81.reepdf.core.SharedFiles
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -18,6 +20,10 @@ class MainWorkspaceRead(val nup: Boolean, val parts: Boolean, val current: Boole
 
 interface MainStartupShell {
     val ending: Boolean
+    val covered: Boolean
+    val waitingFiles: StateFlow<Int>
+    fun takeWaiting(): SharedFiles?
+    suspend fun readShared(work: MainWork, files: SharedFiles)
     suspend fun readSavedArrays(): PageArrays?
     suspend fun readWorkspace(): MainWorkspaceRead
     fun observe()
@@ -43,9 +49,14 @@ class MainScreenStartup internal constructor(
     var done = false
         private set
 
+    internal val hasResults: Boolean
+        get() = placer != null || crop != null || viewer != null
+
     fun restore(saved: MainScreenSaved?) {
+        if (saved == null) screen.works.takeWaiting()
         val list = screen.list
         val operations = screen.operations
+        screen.away.restore(saved?.away == true)
         saved?.built?.let { list.built = it }
         operations.saveTargetAsked(saved?.savePath, saved?.saveName)
         placer = saved?.placer
@@ -83,6 +94,7 @@ class MainScreenStartup internal constructor(
 
         plan.rootScroll?.let(shell::scrollRoot)
         afterArrays(shell::observe)
+        if (saved != null) screen.works.takeWaiting()
     }
 
     fun placerArrived(result: MainPlacerResult?) {
@@ -109,7 +121,8 @@ class MainScreenStartup internal constructor(
         placer = placer ?: screen.signatures.reopening()?.let(MainPlacerResult::cancelled),
         crop = crop,
         viewerResult = viewer,
-        fields = screen.fields.saved()
+        fields = screen.fields.saved(),
+        away = screen.away.isOpen
     )
 
     fun checkWorkspace() {
@@ -194,7 +207,7 @@ class MainScreenStartup internal constructor(
         while (MainScreenRestore.resultApplies(done, operations.canStart(MainStarter.RESULT))) {
             if (!applyNext()) return
         }
-        if (!done || resultsWaiting?.isActive == true || (placer == null && crop == null && viewer == null)) return
+        if (!done || resultsWaiting?.isActive == true || !hasResults) return
         resultsWaiting = scope.launch {
             operations.awaitStart(MainStarter.RESULT)
             resultsWaiting = null
@@ -236,7 +249,7 @@ class MainScreenStartup internal constructor(
     private fun workspaceDecision(): MainScreenRestore.WorkspaceCheck {
         val operations = screen.operations
         return MainScreenRestore.workspaceCheck(
-            ending = shell.ending,
+            ending = shell.ending || screen.away.isOpen,
             pages = screen.list.count,
             takesIncoming = operations.busy().takesIncoming,
             rebuilding = operations.rebuilding

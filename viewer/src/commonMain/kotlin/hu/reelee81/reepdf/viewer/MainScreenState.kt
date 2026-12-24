@@ -90,6 +90,8 @@ class MainScreenState(
 
     private var fingerHeld = false
 
+    val away: MainAway = MainAway { startupShell.covered }
+
     val list: MainScreenList = MainScreenList(::isHeld) { fields.layout() }
 
     val thumbnails: MainThumbnails = MainThumbnails(list, renderer, listShell)
@@ -98,7 +100,7 @@ class MainScreenState(
 
     val operations: MainScreenOperations = MainScreenOperations(scope, runner, work, shell, listShell, backup, this)
 
-    val works: MainScreenWorks = MainScreenWorks(scope, listShell, this)
+    val works: MainScreenWorks = MainScreenWorks(scope, startupShell, listShell, this)
 
     val fields: MainScreenFields = MainScreenFields(scope, settings, profiles, shell, operations, works, list, ::refusesInput, ::refusesFocus) { isAlive }
 
@@ -119,12 +121,12 @@ class MainScreenState(
         get() = dialogs.shown.isNotEmpty() || operations.progressShown || works.isWorking
 
     val isHeld: Boolean
-        get() = list.dragging || fingerHeld
+        get() = list.dragging || fingerHeld || away.isOpen
 
     val refusesInput: Boolean
         get() = isHeld || works.isWorking
 
-    private fun refusesFocus(pressed: Boolean): Boolean = list.dragging || works.isWorking || (fingerHeld && !pressed)
+    private fun refusesFocus(pressed: Boolean): Boolean = list.dragging || works.isWorking || away.isOpen || (fingerHeld && !pressed)
 
     fun fingerDown() {
         fingerHeld = operations.busy().holdsFinger
@@ -171,6 +173,7 @@ class MainScreenState(
 
     fun resumed() {
         isAlive = true
+        away.returned()
         startup.resumed()
     }
 
@@ -186,13 +189,13 @@ class MainScreenState(
         if (!operations.handedOver) thumbnails.stop()
     }
 
-    fun destroyed(finishing: Boolean, newest: Boolean) {
+    fun destroyed(finishing: Boolean, owner: Boolean) {
         loader.destroyed()
         thumbnails.close()
         isAlive = false
         isEnded = true
         fields.storeCurrent()
         operations.abandonHandover()
-        if (finishing && newest) startup.abandon()
+        if (finishing && owner) startup.abandon()
     }
 }

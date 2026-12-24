@@ -80,7 +80,7 @@ class MainOperationsTest {
     @Test
     fun anOperationStartsOnlyOnAFreeScreenWithoutAHeldControlOrAWork() {
         for ((flags, busy) in allBusy()) {
-            val free = busy.operation is PdfOperationState.Idle && !flags[2]
+            val free = busy.operation is PdfOperationState.Idle && !flags[2] && !flags[6]
             val held = flags[4]
             val working = flags[5]
             assertEquals(free && !held && !working, busy.startsOperation(releasesHold = false, continuesWork = false))
@@ -92,14 +92,14 @@ class MainOperationsTest {
     @Test
     fun aWorkStartsOnlyOnAFreeScreenWithoutAHeldControlOrAnotherWork() {
         for ((flags, busy) in allBusy()) {
-            assertEquals(busy.operation is PdfOperationState.Idle && !flags[2] && !flags[4] && !flags[5], busy.startsWork)
+            assertEquals(busy.operation is PdfOperationState.Idle && !flags[2] && !flags[4] && !flags[5] && !flags[6], busy.startsWork)
         }
     }
 
     @Test
     fun aFingerHoldsOnlyWhenItComesDownOnAFreeScreenWithoutAWork() {
         for ((flags, busy) in allBusy()) {
-            assertEquals(busy.operation is PdfOperationState.Idle && !flags[2] && !flags[5], busy.holdsFinger)
+            assertEquals(busy.operation is PdfOperationState.Idle && !flags[2] && !flags[5] && !flags[6], busy.holdsFinger)
         }
     }
 
@@ -216,12 +216,12 @@ class MainOperationsTest {
     }
 
     @Test
-    fun theIncomingAndTheFreeRulesKeepTheExistingFormulasAndAWorkQueuesTheIncoming() {
+    fun theIncomingAndTheFreeRulesKeepTheExistingFormulasAndAWorkOrAnotherWindowQueuesTheIncoming() {
         for ((flags, busy) in allBusy()) {
             val state = busy.operation
-            val busyForIncoming = flags[0] || flags[1] || flags[3] || flags[4] || flags[5] || PdfOperationScreen.isPending(state)
+            val busyForIncoming = flags[0] || flags[1] || flags[3] || flags[4] || flags[5] || flags[6] || PdfOperationScreen.isPending(state)
             assertEquals(!busyForIncoming, busy.takesIncoming)
-            assertEquals(state is PdfOperationState.Idle && !flags[2], busy.isFree)
+            assertEquals(state is PdfOperationState.Idle && !flags[2] && !flags[6], busy.isFree)
         }
     }
 
@@ -316,8 +316,8 @@ class MainOperationsTest {
     }
 
     private fun allBusy(): List<Pair<BooleanArray, MainBusy>> = STATES.flatMap { state ->
-        (0 until 64).map { bits ->
-            val flags = BooleanArray(6) { (bits shr it) and 1 == 1 }
+        (0 until 128).map { bits ->
+            val flags = BooleanArray(7) { (bits shr it) and 1 == 1 }
             flags to MainBusy(
                 operationShown = flags[0],
                 updateShown = flags[1],
@@ -325,6 +325,7 @@ class MainOperationsTest {
                 reloading = flags[3],
                 held = flags[4],
                 working = flags[5],
+                away = flags[6],
                 operation = state
             )
         }

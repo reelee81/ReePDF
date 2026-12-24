@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 enum class MainWorkKind(internal val cancellable: Boolean) {
@@ -43,6 +44,7 @@ class MainWork internal constructor(val kind: MainWorkKind, private val works: M
 
 class MainScreenWorks internal constructor(
     private val scope: CoroutineScope,
+    private val shell: MainStartupShell,
     private val listShell: MainListShell,
     private val screen: MainScreenState
 ) {
@@ -83,6 +85,28 @@ class MainScreenWorks internal constructor(
 
     fun startWhenFree(kind: MainWorkKind, block: suspend (MainWork) -> Unit) {
         screen.operations.startWhenFree(MainStarter.RESULT) { start(kind, block) }
+    }
+
+    private val mayTakeWaiting: Boolean
+        get() = mayStart && screen.operations.busy().takesIncoming && !screen.startup.hasResults
+
+    internal fun takeWaiting() {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            do {
+                shell.waitingFiles.first { it > 0 }
+                if (!mayTakeWaiting) screen.operations.awaitStart(::mayTakeWaiting)
+            } while (readWaiting())
+        }
+    }
+
+    private fun readWaiting(): Boolean {
+        var taken = false
+        start(MainWorkKind.READING_FILE) { work ->
+            val files = shell.takeWaiting() ?: return@start
+            taken = true
+            shell.readShared(work, files)
+        }
+        return taken
     }
 
     fun cancelPressed() {

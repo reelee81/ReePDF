@@ -35,8 +35,9 @@ class MainScreenWorksTest {
     private val runner = FakeRunner(calls)
     private val work = FakeWork(runner, calls)
     private val listShell = FakeListShell(calls)
+    private val startupShell = FakeStartup(calls)
     private val state = MainScreenState(
-        scope, FakeSettings(FakeStore()), FakeProfiles(), FakeShell(calls), runner, work, FakeStartup(calls), MainOperationBackup(),
+        scope, FakeSettings(FakeStore()), FakeProfiles(), FakeShell(calls), runner, work, startupShell, MainOperationBackup(),
         FakeDialogShell(calls), FakeSignatureShell(calls), listShell, FakeRenderer(calls), "3.35"
     )
     private val operations = state.operations
@@ -82,7 +83,7 @@ class MainScreenWorksTest {
         state.stopped()
         assertTrue(works.start(MainWorkKind.READING_FILE) { calls += "stopped" })
         assertEquals(listOf("stopped"), calls.filter { it in WORK_CALLS })
-        state.destroyed(finishing = true, newest = true)
+        state.destroyed(finishing = true, owner = true)
         assertFalse(works.start(MainWorkKind.READING_FILE) { calls += "ended" })
     }
 
@@ -398,6 +399,122 @@ class MainScreenWorksTest {
         assertEquals(timers, listShell.waiting)
         listShell.advance(1_000)
         assertFalse(works.windowShown)
+    }
+
+    @Test
+    fun aSharedFileIsReadAsSoonAsItArrivesOnAFreeScreenAlsoWhenItIsStopped() {
+        works.takeWaiting()
+        startupShell.reading = CompletableDeferred()
+        state.stopped()
+
+        startupShell.share("one")
+        settle()
+
+        assertEquals(listOf("render closeDocuments", "read one"), calls)
+        assertEquals(MainWorkKind.READING_FILE, works.current?.kind)
+    }
+
+    @Test
+    fun aFileSharedBeforeTheScreenIsReadInTheStepThatAsksForIt() {
+        startupShell.share("one")
+
+        works.takeWaiting()
+
+        assertEquals(listOf("read one"), calls)
+    }
+
+    @Test
+    fun sharedFilesAreReadOneAfterTheOtherInTheirOrder() {
+        works.takeWaiting()
+        val first = CompletableDeferred<Unit>()
+        startupShell.reading = first
+        startupShell.share("one", "two")
+        elapse(2_000)
+        startupShell.share("three")
+        elapse(2_000)
+        assertEquals(listOf("read one"), calls)
+
+        first.complete(Unit)
+        elapse(2_000)
+
+        assertEquals(listOf("read one", "read two", "read three"), calls)
+        assertNull(works.current)
+    }
+
+    @Test
+    fun aCancelledReadingLetsTheNextSharedFileIn() {
+        works.takeWaiting()
+        startupShell.reading = CompletableDeferred()
+        startupShell.share("one", "two")
+        settle()
+
+        works.cancelPressed()
+        startupShell.reading = null
+        elapse(RETRY_MS)
+
+        assertEquals(listOf("read one", "read two"), calls)
+    }
+
+    @Test
+    fun aSharedFileWaitsForWhateverHoldsTheScreen() {
+        works.takeWaiting()
+        val gate = CompletableDeferred<Unit>()
+        assertWaits("page", { operations.dragStarted() }) {
+            assertFalse(list.dragEnded())
+            operations.dropped(changed = false)
+        }
+        assertWaits("finger", { state.fingerDown() }) { state.fingerUp() }
+        assertWaits("window", { state.away.open {} }) { state.away.answered() }
+        assertWaits("work", { works.start(MainWorkKind.PROFILE_LOAD) { gate.await() } }) { gate.complete(Unit) }
+        assertWaits("update", { operations.showUpdate(null) }) { operations.hideUpdate() }
+        assertWaits("reload", { operations.reload(MainReload(null, 0, restorePrevious = false, selected = null), null) }) {
+            work.releaseReload(MainListCells(4, null, null, 595f, 842f))
+        }
+        assertWaits("operation", { operations.rotate(0) }) {
+            runner.finish(null)
+            operations.onState(runner.state.value)
+        }
+    }
+
+    @Test
+    fun aScreenThatNoLongerOwnsTheAppReadsNothing() {
+        works.takeWaiting()
+        startupShell.owns = false
+        startupShell.share("one")
+        elapse(2_000)
+
+        startupShell.owns = true
+        startupShell.share("two")
+        elapse(2_000)
+
+        assertTrue(calls.isEmpty())
+        assertNull(works.current)
+    }
+
+    @Test
+    fun anEndedScreenTakesNothing() {
+        works.takeWaiting()
+        operations.rotate(0)
+        startupShell.share("one")
+        elapse(RETRY_MS)
+        state.destroyed(finishing = false, owner = true)
+        runner.finish(null)
+        operations.onState(runner.state.value)
+        elapse(2_000)
+
+        assertFalse("read one" in calls)
+        assertEquals(1, startupShell.waitingFiles.value)
+    }
+
+    private fun assertWaits(name: String, hold: () -> Unit, release: () -> Unit) {
+        hold()
+        startupShell.share(name)
+        elapse(2_000)
+        assertFalse(name, "read $name" in calls)
+        release()
+        elapse(RETRY_MS)
+        assertTrue(name, "read $name" in calls)
+        assertNull(name, works.current)
     }
 
     private fun settle() = scheduler.runCurrent()

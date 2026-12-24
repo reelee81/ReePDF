@@ -45,6 +45,8 @@ class PageCropperState(spec: PageCropperSpec, private val scope: CoroutineScope)
     val isModified: Boolean
         get() = frame != startFrame
 
+    val waitingFiles = WaitingFilesNotice({ true }, ::isModified)
+
     val isReady: Boolean
         get() = surface.layout != null
 

@@ -14,6 +14,7 @@ import hu.reelee81.reepdf.core.PdfOperationKind
 import hu.reelee81.reepdf.core.PdfOperationRequest
 import hu.reelee81.reepdf.core.PdfOperationResult
 import hu.reelee81.reepdf.core.PdfOperationState
+import hu.reelee81.reepdf.core.SharedFiles
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -73,6 +74,9 @@ internal class FakeRunner(private val calls: MutableList<String>) : MainScreenRu
 internal class FakeWork(private val runner: FakeRunner, private val calls: MutableList<String>) : MainOperationShell {
     private val pendingCells = ArrayDeque<CompletableDeferred<MainListCells>>()
 
+    val pendingReloads: Int
+        get() = pendingCells.size
+
     val started = mutableListOf<MainStart>()
     val reloads = mutableListOf<MainReload>()
     val reads = mutableListOf<Pair<Int, NupConfig>>()
@@ -80,6 +84,7 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
     var refusesLaunch = false
     var holdsUnlock = false
     var windows: MainScreenOperations? = null
+    var delivers: (PdfOperationKind?) -> Unit = {}
 
     override var hasSourceParts = true
     override val workingText = "Working"
@@ -185,6 +190,7 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
 
     override fun deliver(kind: PdfOperationKind?, result: PdfOperationResult?) {
         calls += "deliver $kind"
+        delivers(kind)
     }
 }
 
@@ -405,8 +411,36 @@ internal class FakeStartup(private val calls: MutableList<String>) : MainStartup
     var workspaceRead: CompletableDeferred<Unit>? = null
     var ready: (suspend () -> Boolean)? = null
     var viewerStarts: () -> Unit = {}
+    var owns = true
+    var reading: CompletableDeferred<Unit>? = null
+    var reads: suspend (MainWork, SharedFiles) -> Unit = { _, _ -> }
+
+    private val shared = ArrayDeque<SharedFiles>()
+    private val count = MutableStateFlow(0)
 
     override var ending = false
+
+    override var covered = false
+
+    override val waitingFiles: StateFlow<Int> = count
+
+    fun share(vararg names: String) {
+        for (name in names) shared += SharedFiles(listOf(name), name)
+        count.value = shared.size
+    }
+
+    override fun takeWaiting(): SharedFiles? {
+        if (!owns) return null
+        val files = shared.removeFirstOrNull()
+        count.value = shared.size
+        return files
+    }
+
+    override suspend fun readShared(work: MainWork, files: SharedFiles) {
+        calls += "read ${files.single}"
+        reading?.await()
+        reads(work, files)
+    }
 
     fun arraysArrive(arrays: PageArrays?) {
         savedArrays.complete(arrays)

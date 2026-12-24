@@ -313,6 +313,70 @@ class MainScreenStartupTest {
     }
 
     @Test
+    fun aFreshStartReadsAWaitingFileBeforeItsReload() {
+        startupShell.share("one")
+
+        startup.restore(null)
+
+        assertEquals(listOf("read one", "reload"), calls.take(2))
+    }
+
+    @Test
+    fun aRestoredScreenReadsAWaitingFileOnlyAfterItIsBackWithTheResultsOfTheOtherScreens() {
+        startupShell.viewerStarts = { operations.start(PdfOperationKind.VIEWER_EDIT, MainStarter.RESULT, work::launch) }
+        startupShell.share("one")
+        startup.restore(record(placer = null, crop = CROPPED, viewer = EDITED, fields = null))
+        startupShell.arraysArrive(ARRAYS)
+        elapse(2_000)
+        assertFalse("read one" in calls)
+
+        work.releaseReload()
+        elapse(2_000)
+        endOperation()
+        elapse(2_000)
+        assertResults("launch CROP", "viewer $EDITED", "launch VIEWER_EDIT")
+        assertFalse("read one" in calls)
+        endOperation()
+        elapse(500)
+
+        assertTrue("read one" in calls)
+    }
+
+    @Test
+    fun aSharedFileStaysBehindASignatureThatWaitsForTheScreen() =
+        assertResultFirst(PdfOperationKind.SIGN, record(placer = SIGNED, crop = null, viewer = null, fields = null))
+
+    @Test
+    fun aSharedFileStaysBehindACropThatWaitsForTheScreen() =
+        assertResultFirst(PdfOperationKind.CROP, record(placer = null, crop = CROPPED, viewer = null, fields = null))
+
+    @Test
+    fun aSharedFileStaysBehindAnEditThatWaitsForTheScreen() =
+        assertResultFirst(PdfOperationKind.VIEWER_EDIT, record(placer = null, crop = null, viewer = EDITED, fields = null))
+
+    @Test
+    fun aScreenRecreatedUnderAnOpenWindowWaitsForItsAnswer() {
+        state.away.open {}
+        assertTrue(startup.saved(EMPTY_LIST).away)
+        state.away.answered()
+        assertFalse(startup.saved(EMPTY_LIST).away)
+
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = null, away = true))
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        work.releaseReload()
+        startupShell.share("one")
+        elapse(2_000)
+        assertTrue(startup.done)
+        assertFalse("read one" in calls)
+
+        state.away.answered()
+        startup.viewerArrived(EDITED)
+        elapse(500)
+        assertEquals(listOf("viewer $EDITED", "read one"), calls.filter { it.startsWith("viewer ") || it.startsWith("read ") })
+    }
+
+    @Test
     fun aRefusedPlacerSigningLetsTheNextResultFollow() {
         started()
         startup.placerArrived(SIGNED)
@@ -420,6 +484,21 @@ class MainScreenStartupTest {
     }
 
     @Test
+    fun theWorkspaceIsNotWatchedWhileAnotherWindowIsOpen() {
+        list.loaded(MainListCells(4, null, null, 595f, 842f))
+        state.away.open {}
+        startup.checkWorkspace()
+        elapse(2_000)
+        state.away.answered()
+        elapse(2_000)
+        assertFalse("readWorkspace" in calls)
+
+        startup.checkWorkspace()
+        settle()
+        assertCalls("readWorkspace")
+    }
+
+    @Test
     fun aMissingWorkspaceIsClearedWithAMessage() {
         list.loaded(MainListCells(4, null, null, 595f, 842f))
         list.applied(ARRAYS, 5, BUILT)
@@ -485,7 +564,7 @@ class MainScreenStartupTest {
     fun aSweptAwayScreenCancelsItsOperationAndClearsAfterItsOwnEnd() {
         runner.start(PdfOperationKind.SIGN, "Signing")
         calls.clear()
-        state.destroyed(finishing = true, newest = true)
+        state.destroyed(finishing = true, owner = true)
         assertCalls("render shutdown", "cancel 1", "abandonWorkspace")
         var ready: Boolean? = null
         scope.launch { ready = startupShell.ready?.invoke() }
@@ -498,11 +577,11 @@ class MainScreenStartupTest {
 
     @Test
     fun onlyTheNewestSweptAwayScreenClears() {
-        state.destroyed(finishing = true, newest = false)
-        state.destroyed(finishing = false, newest = true)
+        state.destroyed(finishing = true, owner = false)
+        state.destroyed(finishing = false, owner = true)
         assertCalls("render shutdown", "render shutdown")
         calls.clear()
-        state.destroyed(finishing = true, newest = true)
+        state.destroyed(finishing = true, owner = true)
         assertCalls("render shutdown", "abandonWorkspace")
         var ready: Boolean? = null
         scope.launch { ready = startupShell.ready?.invoke() }
@@ -518,7 +597,7 @@ class MainScreenStartupTest {
         list.applied(ARRAYS, 5, BUILT)
         fields.onFocus(MainField.ROWS, focused = true)
         fields.enter(MainField.ROWS, "3")
-        state.destroyed(finishing = false, newest = true)
+        state.destroyed(finishing = false, owner = true)
         fields.onFocus(MainField.ROWS, focused = false)
         operations.emptyPage()
         settle()
@@ -659,6 +738,32 @@ class MainScreenStartupTest {
         calls.clear()
     }
 
+    private fun assertResultFirst(kind: PdfOperationKind, record: MainScreenSaved) {
+        signatureShell.sizes[SIGNATURE] = MainImageSize(300, 100)
+        signatureShell.starts = { operations.sign(it.starter, work::launch) }
+        startupShell.viewerStarts = { operations.start(PdfOperationKind.VIEWER_EDIT, MainStarter.RESULT, work::launch) }
+        startup.restore(record)
+        startupShell.arraysArrive(ARRAYS)
+        state.stopped()
+        work.releaseReload()
+        elapse(2_000)
+        list.loaded(MainListCells(2, null, null, 595f, 842f))
+        list.select(0, checked = true)
+        assertTrue(startup.done)
+
+        startupShell.share("one")
+        elapse(2_000)
+        assertFalse("read one" in calls)
+        state.started()
+        elapse(2_000)
+        assertEquals(kind, work.started.single().kind)
+        assertFalse("read one" in calls)
+        endOperation()
+        elapse(500)
+
+        assertTrue("read one" in calls)
+    }
+
     private fun assertStartedClean(crop: MainCropResult?, viewer: String?, kind: PdfOperationKind) {
         work.holdsUnlock = true
         startup.restore(record(placer = null, crop = crop, viewer = viewer, fields = null))
@@ -719,7 +824,13 @@ class MainScreenStartupTest {
         assertEquals(selected, record.selected)
     }
 
-    private fun record(placer: MainPlacerResult?, crop: MainCropResult?, viewer: String?, fields: MainSavedFields?) = MainScreenSaved(
+    private fun record(
+        placer: MainPlacerResult?,
+        crop: MainCropResult?,
+        viewer: String?,
+        fields: MainSavedFields?,
+        away: Boolean = false
+    ) = MainScreenSaved(
         spot = MainScreenSaved.Spot(12, -240, 291),
         selection = PageSelection.of(8, listOf(1, 3)).toLongArray(),
         built = BUILT,
@@ -728,7 +839,8 @@ class MainScreenStartupTest {
         placer = placer,
         crop = crop,
         viewerResult = viewer,
-        fields = fields
+        fields = fields,
+        away = away
     )
 
     private fun savedFields(rows: String, focus: MainField?, entered: String?, name: String, landscape: Boolean) = MainSavedFields(

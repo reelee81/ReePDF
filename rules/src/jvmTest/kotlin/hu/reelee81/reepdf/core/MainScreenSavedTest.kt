@@ -50,7 +50,8 @@ class MainScreenSavedTest {
             password = true,
             focus = MainField.COLUMNS,
             entered = "1"
-        )
+        ),
+        away = true
     )
 
     @Test
@@ -64,7 +65,7 @@ class MainScreenSavedTest {
                 "state_viewer_result", "state_list_first", "state_list_offset", "state_root_scroll",
                 "state_field_rows", "state_field_columns", "state_field_margin", "state_field_x", "state_field_y", "state_field_name",
                 "state_field_landscape", "state_field_frame", "state_field_scale", "state_field_password",
-                "state_field_focus", "state_field_entered"
+                "state_field_focus", "state_field_entered", "state_away"
             ),
             full.entries().map { it.key }
         )
@@ -113,7 +114,8 @@ class MainScreenSavedTest {
                 password = false,
                 focus = null,
                 entered = null
-            )
+            ),
+            away = false
         )
         val keys = unfocused.entries().map { it.key }
         assertEquals(10, keys.size)
@@ -138,7 +140,8 @@ class MainScreenSavedTest {
             placer = null,
             crop = MainCropResult(group = -1, quarterTurns = 0, allPages = false, frame = null),
             viewerResult = null,
-            fields = null
+            fields = null,
+            away = false
         )
         assertKeys(listOf("state_crop_group", "state_crop_turns", "state_crop_all_pages"), bare.entries().map { it.key })
     }
@@ -182,6 +185,7 @@ class MainScreenSavedTest {
         assertEquals(ScaleMode.SCALE, fields.scale)
         assertEquals(MainField.COLUMNS, fields.focus)
         assertEquals("1", fields.entered)
+        assertTrue(read.away)
     }
 
     @Test
@@ -196,6 +200,7 @@ class MainScreenSavedTest {
         assertNull(read.crop)
         assertNull(read.viewerResult)
         assertNull(read.fields)
+        assertFalse(read.away)
     }
 
     @Test

@@ -71,7 +71,8 @@ class MainScreenSaved(
     val placer: MainPlacerResult?,
     val crop: MainCropResult?,
     val viewerResult: String?,
-    val fields: MainSavedFields?
+    val fields: MainSavedFields?,
+    val away: Boolean
 ) {
     class Spot(val first: Int, val offset: Int, val rootScroll: Int)
 
@@ -118,6 +119,7 @@ class MainScreenSaved(
             it.focus?.let { focus -> add(MainSavedEntry(FIELD_FOCUS, MainSavedValue.Text(focus.name))) }
             it.entered?.let { entered -> add(MainSavedEntry(FIELD_ENTERED, MainSavedValue.Text(entered))) }
         }
+        if (away) add(MainSavedEntry(AWAY, MainSavedValue.Flag(true)))
     }
 
     companion object {
@@ -153,6 +155,7 @@ class MainScreenSaved(
         const val FIELD_PASSWORD = "state_field_password"
         const val FIELD_FOCUS = "state_field_focus"
         const val FIELD_ENTERED = "state_field_entered"
+        const val AWAY = "state_away"
         private const val LAYOUT_VALUES = 7
         private const val FRAME_VALUES = 4
 
@@ -203,7 +206,8 @@ class MainScreenSaved(
                     focus = reader.text(FIELD_FOCUS)?.let { focus -> MainField.entries.firstOrNull { it.name == focus } },
                     entered = reader.text(FIELD_ENTERED)
                 )
-            }
+            },
+            away = reader.flag(AWAY)
         )
 
         fun selectionBytes(words: LongArray): ByteArray? {
