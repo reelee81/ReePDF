@@ -4,7 +4,9 @@ sealed interface MainSavedValue {
     data class Flag(val value: Boolean) : MainSavedValue
     data class Whole(val value: Int) : MainSavedValue
     data class Fraction(val value: Float) : MainSavedValue
+    data class Exact(val value: Double) : MainSavedValue
     data class Text(val value: String) : MainSavedValue
+    data class Texts(val value: List<String>) : MainSavedValue
     class Bytes(val value: ByteArray) : MainSavedValue
     class Wholes(val value: IntArray) : MainSavedValue
     class Fractions(val value: FloatArray) : MainSavedValue
@@ -17,7 +19,9 @@ interface MainSavedReader {
     fun flag(key: String): Boolean
     fun whole(key: String, default: Int): Int
     fun fraction(key: String): Float
+    fun exact(key: String): Double
     fun text(key: String): String?
+    fun texts(key: String): List<String>?
     fun bytes(key: String): ByteArray?
     fun wholes(key: String): IntArray?
     fun fractions(key: String): FloatArray?
@@ -59,7 +63,8 @@ class MainSavedFields(
     val scale: ScaleMode,
     val password: Boolean,
     val focus: MainField?,
-    val entered: String?
+    val entered: String?,
+    val rebuilds: Boolean
 )
 
 class MainScreenSaved(
@@ -118,6 +123,7 @@ class MainScreenSaved(
             add(MainSavedEntry(FIELD_PASSWORD, MainSavedValue.Flag(it.password)))
             it.focus?.let { focus -> add(MainSavedEntry(FIELD_FOCUS, MainSavedValue.Text(focus.name))) }
             it.entered?.let { entered -> add(MainSavedEntry(FIELD_ENTERED, MainSavedValue.Text(entered))) }
+            if (it.rebuilds) add(MainSavedEntry(FIELD_REBUILDS, MainSavedValue.Flag(true)))
         }
         if (away) add(MainSavedEntry(AWAY, MainSavedValue.Flag(true)))
     }
@@ -155,6 +161,7 @@ class MainScreenSaved(
         const val FIELD_PASSWORD = "state_field_password"
         const val FIELD_FOCUS = "state_field_focus"
         const val FIELD_ENTERED = "state_field_entered"
+        const val FIELD_REBUILDS = "state_field_rebuilds"
         const val AWAY = "state_away"
         private const val LAYOUT_VALUES = 7
         private const val FRAME_VALUES = 4
@@ -204,7 +211,8 @@ class MainScreenSaved(
                     scale = ScaleMode.at(reader.whole(FIELD_SCALE, ScaleMode.OFF.ordinal)),
                     password = reader.flag(FIELD_PASSWORD),
                     focus = reader.text(FIELD_FOCUS)?.let { focus -> MainField.entries.firstOrNull { it.name == focus } },
-                    entered = reader.text(FIELD_ENTERED)
+                    entered = reader.text(FIELD_ENTERED),
+                    rebuilds = reader.flag(FIELD_REBUILDS)
                 )
             },
             away = reader.flag(AWAY)

@@ -32,12 +32,12 @@ class ProbeReceiver : BroadcastReceiver() {
             resultData = ProbeShare(context).run(intent)
             return
         }
-        if (command == "raiseLeft") {
-            resultData = ProbeShare(context).raiseLeft()
+        if (command == "closeOwn") {
+            resultData = ProbeScreens.closeOwn()
             return
         }
         if (command == "waiting") {
-            resultData = "ok=1|count=${AndroidInstances.of(context).waiting.count.value}|entries=${ProbeScreens.entries}|returns=${ProbeScreens.returns}"
+            resultData = "ok=1|count=${ProbeScreens.latestMain?.screen?.works?.waiting?.value ?: 0}|returns=${ProbeScreens.returns}"
             return
         }
         if (command == "notifications") {
@@ -57,12 +57,12 @@ class ProbeReceiver : BroadcastReceiver() {
             return
         }
         if (command == "textMenuLabels") {
-            resultData = ProbeScreens.front?.let(ProbeTextMenu::labels) ?: "error=screen"
+            resultData = ProbeScreens.window?.let(ProbeTextMenu::labels) ?: "error=screen"
             return
         }
         if (command == "magnifier" || command == "magnifierLook") {
             val read = if (command == "magnifier") ProbeMagnifier::places else ProbeMagnifier::look
-            resultData = ProbeScreens.front?.let(read) ?: "error=screen"
+            resultData = ProbeScreens.window?.let(read) ?: "error=screen"
             return
         }
         if (command == "textTarget") {
@@ -93,12 +93,13 @@ class ProbeReceiver : BroadcastReceiver() {
     }
 
     private fun answer(command: String, intent: Intent): String {
-        val front = ProbeScreens.front
+        val window = ProbeScreens.window
         return when {
-            command in ProbeSemantics.COMMANDS && front != null && front !is MainActivity -> ProbeSemantics.run(front, intent)
-            command.startsWith("cropper") -> ProbeScreens.cropper?.let { ProbeCropper(it).run(intent) } ?: "cropper=0"
-            command.startsWith("placer") -> ProbeScreens.placer?.let { ProbePlacer(it).run(intent) } ?: "placer=0"
-            command == "viewer" || command.startsWith("vw") -> ProbeScreens.viewer?.let { ProbeViewer(it).run(intent) } ?: "viewer=0"
+            command in ProbeSemantics.COMMANDS && window != null && ProbeScreens.main == null -> ProbeSemantics.run(window, intent)
+            command.startsWith("cropper") -> ProbeScreens.cropper?.let { ProbeCropper(checkNotNull(window), it).run(intent) } ?: "cropper=0"
+            command.startsWith("placer") -> ProbeScreens.placer?.let { ProbePlacer(checkNotNull(window), it).run(intent) } ?: "placer=0"
+            command == "viewer" || command.startsWith("vw") ->
+                ProbeScreens.viewer?.let { ProbeViewer(checkNotNull(window), it).run(intent) } ?: "viewer=0"
             command in BEHIND -> ProbeScreens.latestMain?.let { ProbeCommands(it).run(intent) } ?: "main=0"
             else -> ProbeScreens.main?.let { ProbeCommands(it).run(intent) } ?: "main=0"
         }

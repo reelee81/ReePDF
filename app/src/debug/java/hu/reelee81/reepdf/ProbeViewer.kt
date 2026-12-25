@@ -3,8 +3,8 @@ package hu.reelee81.reepdf
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.geometry.Rect
-import androidx.lifecycle.ViewModelProvider
 import hu.reelee81.reepdf.core.LineDirection
+import hu.reelee81.reepdf.viewer.MainOwnViewer
 import hu.reelee81.reepdf.viewer.ViewerEditQuestion
 import hu.reelee81.reepdf.viewer.ViewerEditTool
 import hu.reelee81.reepdf.viewer.ViewerFramedMark
@@ -15,15 +15,11 @@ import hu.reelee81.reepdf.viewer.ViewerWait
 import java.util.Locale
 import kotlin.math.roundToInt
 
-class ProbeViewer(private val screen: PdfViewer) {
-    private val model: PdfViewerModel
-        get() = ViewModelProvider(screen)[PdfViewerModel::class.java]
-
+class ProbeViewer(private val screen: MainActivity, private val own: MainOwnViewer) {
     fun run(intent: Intent): String {
-        val command = intent.getStringExtra(COMMAND)
-        val state = model.state ?: return if (command == "viewer") "viewer=1|ready=0" else "error=state"
+        val state = own.state
         val first = intent.getStringExtra(FIRST)
-        return when (command) {
+        return when (intent.getStringExtra(COMMAND)) {
             "viewer" -> state(state)
             "vwEdit" -> edit(state)
             "vwStroke" -> stroke(state, first)
@@ -43,7 +39,7 @@ class ProbeViewer(private val screen: PdfViewer) {
             "vwDeleteOk" -> deleteOk(state)
             "vwHold" -> ProbeViewerHold.holdSave(state)
             "vwSave" -> save(state)
-            "vwReopen" -> ProbeViewerHold.reopen(state, model.file?.absolutePath)
+            "vwReopen" -> ProbeViewerHold.reopen(state, own.path)
             "vwStep" -> ProbeViewerHold.step(state)
             "vwOrient" -> ProbeWindow.orient(screen, first)
             "vwNight" -> ProbeWindow.night(screen, first)
@@ -51,16 +47,16 @@ class ProbeViewer(private val screen: PdfViewer) {
             "vwPageBox" -> pageBox(state, first)
             "vwFrame" -> frame(state)
             "vwTool" -> tool(state, first, intent.getStringExtra(SECOND))
-            "vwTyped" -> ProbeTyped(screen, state).state()
-            "vwField" -> ProbeTyped(screen, state).fieldInfo()
-            "vwTypedCaret" -> ProbeTyped(screen, state).caret(first)
-            "vwTypedMarks" -> ProbeTyped(screen, state).marks()
-            "vwType" -> ProbeTyped(screen, state).type(Uri.decode(first.orEmpty()))
-            "vwKey" -> ProbeTyped(screen, state).key(first, intent.getStringExtra(SECOND), intent.getStringExtra(THIRD))
-            "vwKeyboard" -> ProbeTyped(screen, state).keyboard(first)
-            "vwClip" -> ProbeTyped(screen, state).clipboard()
-            "vwClipSet" -> ProbeTyped(screen, state).setClipboard(Uri.decode(first.orEmpty()))
-            "vwClipClear" -> ProbeTyped(screen, state).clearClipboard()
+            "vwTyped" -> ProbeTyped(screen, own).state()
+            "vwField" -> ProbeTyped(screen, own).fieldInfo()
+            "vwTypedCaret" -> ProbeTyped(screen, own).caret(first)
+            "vwTypedMarks" -> ProbeTyped(screen, own).marks()
+            "vwType" -> ProbeTyped(screen, own).type(Uri.decode(first.orEmpty()))
+            "vwKey" -> ProbeTyped(screen, own).key(first, intent.getStringExtra(SECOND), intent.getStringExtra(THIRD))
+            "vwKeyboard" -> ProbeTyped(screen, own).keyboard(first)
+            "vwClip" -> ProbeTyped(screen, own).clipboard()
+            "vwClipSet" -> ProbeTyped(screen, own).setClipboard(Uri.decode(first.orEmpty()))
+            "vwClipClear" -> ProbeTyped(screen, own).clearClipboard()
             else -> "error=command"
         }
     }
@@ -131,7 +127,7 @@ class ProbeViewer(private val screen: PdfViewer) {
     }
 
     fun drawnHandles(): String {
-        val state = model.state ?: return "-"
+        val state = own.state
         return ViewerSelection.Handle.entries.map { handle(state, it) }.filter { it != "-" }.joinToString(";").ifEmpty { "-" }
     }
 
@@ -235,11 +231,11 @@ class ProbeViewer(private val screen: PdfViewer) {
     }
 
     private fun back() {
-        screen.onBack()
+        own.onBack()
     }
 
     private fun close() {
-        screen.finish()
+        own.onCancelWait()
     }
 
     private fun eraseAll(state: ViewerState): String {

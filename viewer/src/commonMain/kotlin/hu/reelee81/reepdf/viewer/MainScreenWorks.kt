@@ -3,9 +3,13 @@ package hu.reelee81.reepdf.viewer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import hu.reelee81.reepdf.core.IncomingFiles
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -28,6 +32,8 @@ class MainWork internal constructor(val kind: MainWorkKind, private val works: M
     internal var job: Job? = null
 
     internal var stopReveal: (() -> Unit)? = null
+
+    internal var reads: IncomingFiles? = null
 
     fun cancellable(enabled: Boolean) {
         cancelEnabled = enabled
@@ -52,6 +58,15 @@ class MainScreenWorks internal constructor(
         private set
 
     private var proceeding: MainWork? = null
+
+    private val arrived = ArrayDeque<IncomingFiles>()
+
+    private val arrivals = MutableStateFlow(0)
+
+    val waiting: StateFlow<Int> = arrivals.asStateFlow()
+
+    internal val waitingFiles: List<IncomingFiles>
+        get() = listOfNotNull(current?.reads) + arrived
 
     val isWorking: Boolean
         get() = current != null
@@ -87,26 +102,33 @@ class MainScreenWorks internal constructor(
         screen.operations.startWhenFree(MainStarter.RESULT) { start(kind, block) }
     }
 
+    fun receive(files: IncomingFiles) {
+        arrived += files
+        arrivals.value = arrived.size
+    }
+
     private val mayTakeWaiting: Boolean
         get() = mayStart && screen.operations.busy().takesIncoming && !screen.startup.hasResults
 
     internal fun takeWaiting() {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            do {
-                shell.waitingFiles.first { it > 0 }
+            while (true) {
+                waiting.first { it > 0 }
                 if (!mayTakeWaiting) screen.operations.awaitStart(::mayTakeWaiting)
-            } while (readWaiting())
+                start(MainWorkKind.READING_FILE) { work -> read(work, nextWaiting()) }
+            }
         }
     }
 
-    private fun readWaiting(): Boolean {
-        var taken = false
-        start(MainWorkKind.READING_FILE) { work ->
-            val files = shell.takeWaiting() ?: return@start
-            taken = true
-            shell.readShared(work, files)
-        }
-        return taken
+    private suspend fun read(work: MainWork, files: IncomingFiles) {
+        work.reads = files
+        shell.readFiles(work, files)
+    }
+
+    private fun nextWaiting(): IncomingFiles {
+        val files = arrived.removeFirst()
+        arrivals.value = arrived.size
+        return files
     }
 
     fun cancelPressed() {

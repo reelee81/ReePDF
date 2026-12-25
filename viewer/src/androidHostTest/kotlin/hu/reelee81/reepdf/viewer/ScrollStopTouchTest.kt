@@ -38,7 +38,7 @@ class ScrollStopTouchTest {
     private val runner = FakeRunner(calls)
     private val state = MainScreenState(
         scope, FakeSettings(), FakeProfiles(), FakeShell(), runner, FakeWork(runner, calls), FakeStartup(calls), MainOperationBackup(),
-        FakeDialogShell(calls), FakeSignatureShell(calls), FakeListShell(calls), FakeRenderer(calls), "3.35"
+        FakeDialogShell(calls), FakeSignatureShell(calls), FakeOwnShell(calls), FakeListShell(calls), FakeRenderer(calls), "3.35"
     )
     private val view = MainListView(object : MainListPlatform {
         override val now = 0L

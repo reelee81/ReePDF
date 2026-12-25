@@ -42,7 +42,7 @@ class MainScreenHoldTest {
     private val startupShell = FakeStartup(calls)
     private val state = MainScreenState(
         scope, FakeSettings(store), profiles, FakeShell(calls), runner, work, startupShell, MainOperationBackup(), FakeDialogShell(calls),
-        signatureShell, listShell, FakeRenderer(calls), "3.35"
+        signatureShell, FakeOwnShell(calls), listShell, FakeRenderer(calls), "3.35"
     )
     private val operations = state.operations
     private val list = state.list
@@ -289,7 +289,7 @@ class MainScreenHoldTest {
         elapse(2_000)
         state.away.open {}
         state.stopped()
-        startupShell.share("shared")
+        state.works.share("shared")
         elapse(5_000)
         assertFalse("read shared" in calls)
         startupShell.viewerStarts = { operations.start(PdfOperationKind.VIEWER_EDIT, MainStarter.RESULT, work::launch) }
@@ -651,7 +651,7 @@ class MainScreenHoldTest {
         operations.start(PdfOperationKind.OPEN, MainStarter.USER, work::launch)
         leave()
         runner.finish(FakeResult(null))
-        if (sharedAtHome) startupShell.share("shared")
+        if (sharedAtHome) state.works.share("shared")
         elapse(2_000)
 
         state.started()
@@ -662,7 +662,7 @@ class MainScreenHoldTest {
         operations.rotate(0)
         elapse(5_000)
         leave()
-        if (!sharedAtHome) startupShell.share("shared")
+        if (!sharedAtHome) state.works.share("shared")
         elapse(5_000)
         assertFalse("read shared" in calls)
 

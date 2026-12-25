@@ -54,22 +54,13 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode|locale|fontScale|fontWeightAdjustment|colorMode|keyboard|navigation|touchscreen|layoutDirection|mcc|mnc|grammaticalGender|assetsPaths"
             android:windowSoftInputMode="stateHidden|adjustPan"
             android:exported="true"
-            android:launchMode="singleTop"
-            android:alwaysRetainTaskState="true"
+            android:launchMode="singleTask"
             android:theme="@style/Theme.ReePDF">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
-
-        <activity
-            android:name="hu.reelee81.reepdf.FileEntry"
-            android:excludeFromRecents="true"
-            android:exported="true"
-            android:taskAffinity=""
-            android:theme="@android:style/Theme.NoDisplay">
 
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -107,30 +98,6 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
-
-        <activity
-            android:name="hu.reelee81.reepdf.PdfViewer"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode|locale|fontScale|fontWeightAdjustment|colorMode|keyboard|navigation|touchscreen|layoutDirection|mcc|mnc|grammaticalGender|assetsPaths"
-            android:exported="false"
-            android:theme="@style/Theme.ReePDF.PdfViewer"
-            android:windowSoftInputMode="adjustNothing" />
-
-        <activity
-            android:name="hu.reelee81.reepdf.SignaturePlacer"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode|locale|fontScale|fontWeightAdjustment|colorMode|keyboard|navigation|touchscreen|layoutDirection|mcc|mnc|grammaticalGender|assetsPaths"
-            android:exported="false"
-            android:theme="@style/Theme.ReePDF.PdfViewer" />
-
-        <activity
-            android:name="hu.reelee81.reepdf.PageCropper"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode|locale|fontScale|fontWeightAdjustment|colorMode|keyboard|navigation|touchscreen|layoutDirection|mcc|mnc|grammaticalGender|assetsPaths"
-            android:exported="false"
-            android:theme="@style/Theme.ReePDF.PdfViewer" />
-
-        <activity
-            android:name="hu.reelee81.reepdf.NotificationReturn"
-            android:exported="false"
-            android:theme="@android:style/Theme.NoDisplay" />
 
         <service
             android:name=".PdfProcessingForegroundService"

@@ -43,25 +43,32 @@ class ViewerColorsTest {
     }
 
     @Test
-    fun theListColorsKeepTheOldLightValues() {
+    fun theListColorsKeepTheirLightValues() {
         assertEquals(
             listOf(
-                "#FF808080", "#FFFFFFFF", "#FFFFFFFF", "#FFFFFFFF", "#FFA6A6A6",
-                "#FF808080", "#FFFFFFFF", "#FFF59393"
+                "#FF808080", "#FFFFFFFF", "#FFFFFFFF", "#FFFFFFFF", "#FF686868",
+                "#FF808080", "#FFC5C5C5", "#FFF59393"
             ),
             listColors(ViewerColors.light)
         )
     }
 
     @Test
-    fun theListColorsKeepTheOldDarkValues() {
+    fun theListColorsKeepTheirDarkValues() {
         assertEquals(
             listOf(
                 "#FF333333", "#FFFFFFFF", "#FFFFFFFF", "#FFFFFFFF", "#FF1A1A1A",
-                "#FF808080", "#FF808080", "#FFF59393"
+                "#FF808080", "#FF898989", "#FFF59393"
             ),
             listColors(ViewerColors.dark)
         )
+    }
+
+    @Test
+    fun theLandscapeThumbnailIconsMatchTheSomeSelectedCheck() {
+        for (colors in listOf(ViewerColors.light, ViewerColors.dark)) {
+            assertEquals(colors.listSomeSelected, colors.thumbIconLandscape)
+        }
     }
 
     @Test
@@ -105,10 +112,10 @@ class ViewerColorsTest {
     }
 
     @Test
-    fun theTopPanelColorsKeepTheOldLightValues() {
+    fun theTopPanelColorsKeepTheirLightValues() {
         assertEquals(
             listOf(
-                "#FF0062FF", "#FF7FB0FF", "#FF0049BF", "#FFFFFFFF", "#FF404040", "#FF000000", "#FF000000",
+                "#FF0062FF", "#FF7FB0FF", "#FF0049BF", "#FFFFFFFF", "#FFDADADA", "#FF000000", "#FF000000",
                 "#FFBFBFBF", "#FFA6A6A6", "#FF03DAC5", "#FFEE6014", "#FFFF0030", "#E6000000", "#FFE6E0E9"
             ),
             panelColors(ViewerColors.light)

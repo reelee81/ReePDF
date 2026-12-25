@@ -6,10 +6,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 interface ViewerSignatureStore {
     suspend fun read(slot: Int): ViewerSignature?
@@ -127,14 +130,16 @@ class ViewerSignatures(private val scope: CoroutineScope) {
 
     private fun persist(action: suspend (ViewerSignatureStore) -> Unit) {
         val target = store ?: return
-        scope.launch {
-            writes.withLock {
-                try {
-                    action(target)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    onFailure(e.message ?: e::class.simpleName.orEmpty())
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable) {
+                writes.withLock {
+                    try {
+                        action(target)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        onFailure(e.message ?: e::class.simpleName.orEmpty())
+                    }
                 }
             }
         }

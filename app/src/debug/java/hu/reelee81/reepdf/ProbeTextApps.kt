@@ -4,13 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ResolveInfo
 import android.os.SystemClock
-import androidx.lifecycle.ViewModelProvider
 import kotlin.math.roundToInt
 
 object ProbeTextApps {
     fun list(): String {
-        val screen = ProbeScreens.viewer ?: return "viewer=0"
-        val apps = ViewModelProvider(screen)[PdfViewerModel::class.java].state?.textApps?.list ?: return "ok=1|known=0"
+        val viewer = ProbeScreens.viewer ?: return "viewer=0"
+        val apps = viewer.state.textApps.list ?: return "ok=1|known=0"
         return "ok=1|known=1|n=${apps.size}|apps=${apps.joinToString(";") { "${ProbeWindow.clean(it.label)}@${it.target}" }.ifEmpty { "-" }}"
     }
 

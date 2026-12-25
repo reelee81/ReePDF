@@ -22,7 +22,7 @@ object ProbeTouch {
         if (modes.any { it != NOWAIT && it != STILL && it != HANDLE }) return answer(reply, "error=mode")
         val nowait = NOWAIT in modes
         if (gesture.totalMs > if (nowait) MAX_NOWAIT_MS else MAX_MS) return answer(reply, "error=long")
-        val screen = ProbeScreens.front ?: return answer(reply, "error=screen")
+        val screen = ProbeScreens.window ?: return answer(reply, "error=screen")
         if (since != null) return answer(reply, "error=busy")
         if (gesture.points().any { (x, y) -> !inside(screen, x, y) }) return answer(reply, "error=outside")
         val target = if (HANDLE in modes) {

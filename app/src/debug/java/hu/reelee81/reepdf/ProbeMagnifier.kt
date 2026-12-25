@@ -1,6 +1,5 @@
 package hu.reelee81.reepdf
 
-import android.app.Activity
 import android.os.Build
 import android.view.ContextThemeWrapper
 import android.view.View
@@ -19,14 +18,14 @@ import kotlin.math.roundToInt
 object ProbeMagnifier {
     private const val PLACE = "MagnifierPositionInRoot"
 
-    fun places(screen: Activity): String {
+    fun places(screen: MainActivity): String {
         val shown = ProbeSemantics.nodes(screen).mapNotNull { node ->
             val read = node.config.firstOrNull { it.key.name == PLACE }?.value as? Function0<*>
             (read?.invoke() as? Offset)?.takeIf { it.isSpecified }?.let { node to it + node.positionOnScreen - node.positionInRoot }
         }
         val places = shown.joinToString(";") { (_, at) -> "${at.x.roundToInt()},${at.y.roundToInt()}" }.ifEmpty { "-" }
         val glasses = shown.joinToString(";") { (node, _) -> ProbeSemantics.box(node) }.ifEmpty { "-" }
-        val drawn = (screen as? PdfViewer)?.let { ProbeViewer(it).drawnHandles() } ?: "-"
+        val drawn = ProbeScreens.viewer?.let { ProbeViewer(screen, it).drawnHandles() } ?: "-"
         return "ok=1|count=${shown.size}|at=$places|glass=$glasses|drawn=$drawn|windows=${windows { true }}|touchable=${windows(::takesTouch)}"
     }
 
@@ -42,7 +41,7 @@ object ProbeMagnifier {
     private fun takesTouch(root: View): Boolean =
         (root.layoutParams as? WindowManager.LayoutParams)?.let { it.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0 } == true
 
-    fun look(screen: Activity): String {
+    fun look(screen: MainActivity): String {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "error=api"
         val view = screen.window.decorView
         val field = Magnifier::class.java.getConstructor(View::class.java).newInstance(view)

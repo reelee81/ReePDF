@@ -38,7 +38,6 @@
     <string name="failed_to_delete_signature">Az aláírás törlése sikertelen</string>
     <string name="signature_image_invalid">Az aláírás képe nem található/érvénytelen</string>
     <string name="enter_value_0_100">Adj meg 0 és 100 közötti értéket (mm)</string>
-    <string name="editor_open_error">Hiba történt a szerkesztő megnyitásakor.</string>
     <string name="default_tmpl_reeprofile1" tools:ignore="Typos">Profil_1_[YYYY][MM][DD][hh][mm][ss]</string>
     <string name="default_tmpl_reeprofile2">Profil_2_[YYYY][MM][DD][hh][mm][ss]</string>
     <string name="unknown_pdf">ismeretlen.pdf</string>

@@ -41,8 +41,8 @@ class MainScreenOperationsTest {
     private val profiles = FakeProfiles()
     private val listShell = FakeListShell(calls)
     private val state = MainScreenState(
-        scope, FakeSettings(), profiles, shell, runner, work, FakeStartup(calls), backup, FakeDialogShell(calls), FakeSignatureShell(calls), listShell,
-        FakeRenderer(calls), "3.35"
+        scope, FakeSettings(), profiles, shell, runner, work, FakeStartup(calls), backup, FakeDialogShell(calls), FakeSignatureShell(calls),
+        FakeOwnShell(calls), listShell, FakeRenderer(calls), "3.35"
     )
     private val operations = state.operations
     private val list = state.list
@@ -586,7 +586,7 @@ class MainScreenOperationsTest {
         operations.start(PdfOperationKind.SAVE_WRITE, MainStarter.RESULT, work::launch)
         calls.clear()
         finish(null)
-        assertCalls("cleanupAfterSave", "acknowledge 1", "hideWindows", "unlock", "tell PdfSaved")
+        assertCalls("cleanupOutput", "acknowledge 1", "hideWindows", "unlock", "tell PdfSaved")
         assertNull(operations.pendingSavePath)
         assertNull(operations.pendingSaveName)
         operations.saveTargetAsked("/cache/out.pdf", "out.pdf")
@@ -594,7 +594,7 @@ class MainScreenOperationsTest {
         calls.clear()
         fail()
         assertCalls(
-            "cleanupAfterSave", "acknowledge 2", "tell OperationFailed(failure=GENERATE, reason=broken)",
+            "cleanupOutput", "acknowledge 2", "tell OperationFailed(failure=GENERATE, reason=broken)",
             "hideWindows", "unlock"
         )
     }
@@ -603,7 +603,7 @@ class MainScreenOperationsTest {
     fun aDroppedSaveTargetCleansUpLikeASave() {
         operations.saveTargetAsked("/cache/out.pdf", "out.pdf")
         operations.saveTargetCancelled()
-        assertCalls("cleanupAfterSave")
+        assertCalls("cleanupOutput")
         assertNull(operations.pendingSavePath)
         assertNull(operations.pendingSaveName)
     }

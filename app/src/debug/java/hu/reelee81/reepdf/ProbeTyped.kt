@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
 import hu.reelee81.reepdf.core.LineDirection
+import hu.reelee81.reepdf.viewer.MainOwnViewer
 import hu.reelee81.reepdf.viewer.ViewerMarkKind
 import hu.reelee81.reepdf.viewer.ViewerState
 import java.util.Locale
@@ -24,7 +25,8 @@ import kotlin.math.max
 import kotlin.math.min
 import androidx.compose.ui.geometry.Rect as ComposeRect
 
-class ProbeTyped(private val screen: PdfViewer, private val state: ViewerState) {
+class ProbeTyped(private val screen: MainActivity, private val own: MainOwnViewer) {
+    private val state: ViewerState = own.state
     private val surface: Rect? = ProbeSurface.box(screen, state.viewport, state.bottomGap)
 
     fun state(): String {
@@ -48,7 +50,7 @@ class ProbeTyped(private val screen: PdfViewer, private val state: ViewerState) 
             "end=${handles?.let { point(max(it.anchor, it.cursor)) } ?: "-"}",
             "drop=${flag(editor.showsCaretHandle)}",
             "turn=${ProbeViewer.turn(open?.mark?.text?.matrix?.let { LineDirection.of(it[0], it[1]) })}",
-            "knobs=${ProbeViewer(screen).drawnHandles()}",
+            "knobs=${ProbeViewer(screen, own).drawnHandles()}",
             "fieldFocus=${field()?.let { flag(it.config.getOrNull(SemanticsProperties.Focused) == true) } ?: "-"}",
             "keyboard=${state.keyboardCover}",
             "visibleBottom=${visibleBottom() ?: "-"}",

@@ -28,7 +28,7 @@ class MainThumbnailsTest {
     private val renderer = FakeRenderer(calls)
     private val state = MainScreenState(
         scope, FakeSettings(), FakeProfiles(), FakeShell(), runner, work, FakeStartup(calls), MainOperationBackup(), FakeDialogShell(calls),
-        FakeSignatureShell(calls), listShell, renderer, "3.35"
+        FakeSignatureShell(calls), FakeOwnShell(calls), listShell, renderer, "3.35"
     )
     private val thumbnails = state.thumbnails
     private val list = state.list
@@ -233,7 +233,7 @@ class MainThumbnailsTest {
     @Test
     fun aDestroyedScreenShutsTheRendererDownAndAsksNothingMore() {
         listShell.shown = 0..1
-        state.destroyed(finishing = false, owner = true)
+        state.destroyed(finishing = false, newest = true)
         assertEquals("render shutdown", calls.first())
         calls.clear()
         thumbnails.requestShown()

@@ -61,17 +61,17 @@ class ViewerColors private constructor(night: Boolean) {
     val listCard = p.bitmapTvBackgroundColor
     val thumbText = p.darkLight100
     val listScroller = p.white
-    val listButton = ReeColor(p.darkLight100, ReeColorState.DISABLED to (if (night) p.darkLight010 else p.darkLight065))
+    val listButton = ReeColor(p.darkLight100, ReeColorState.DISABLED to (if (night) p.darkLight010 else p.darkLight041))
     val listSomeSelected = lerp(listCard, listButton.default, if (night) SOME_SELECTED_DARK else SOME_SELECTED_LIGHT)
     val thumbIcon = p.thumbDarkLight050
-    val thumbIconLandscape = if (night) p.thumbDarkLight050 else p.darkLight100
+    val thumbIconLandscape = listSomeSelected
     val thumbCropped = p.love50
     val panelButton = ReeColor(
         if (night) p.bubble100 else p.gummy100,
         ReeColorState.DISABLED to (if (night) p.bubble050 else p.gummy150),
         ReeColorState.PRESSED to (if (night) p.bubble125 else p.gummy075)
     )
-    val panelButtonIcon = ReeColor(p.darkLight100, ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight025))
+    val panelButtonIcon = ReeColor(p.darkLight100, ReeColorState.DISABLED to (if (night) p.darkLight050 else p.darkLight085))
     val panelLabel = if (night) p.darkLight100 else p.darkLight000
     val panelAddIcon = if (night) p.darkLight100 else p.darkLight000
     val fieldHint = if (night) p.darkLight025 else p.darkLight075
@@ -103,8 +103,8 @@ class ViewerColors private constructor(night: Boolean) {
     val textSelection = if (night) p.teal050 else p.teal150
 
     companion object {
-        private const val SOME_SELECTED_DARK = 0.5f
-        private const val SOME_SELECTED_LIGHT = 0.5f
+        private const val SOME_SELECTED_DARK = 0.455f
+        private const val SOME_SELECTED_LIGHT = 0.56f
         private const val CHOOSER_LINE_ALPHA = 0.12f
         private const val ERROR_BODY_ALPHA = 230 / 255f
 

@@ -10,38 +10,31 @@ import org.w3c.dom.NodeList
 
 class ManifestEntriesTest {
     private val activities = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File("src/main/AndroidManifest.xml"))
-        .documentElement.getElementsByTagName("activity").elements().associateBy { it.value("name").substringAfterLast('.') }
-    private val main = activities.getValue("MainActivity")
-    private val entry = activities.getValue("FileEntry")
+        .documentElement.getElementsByTagName("activity").elements()
+    private val main = activities.first()
 
     @Test
-    fun theIconReturnsToTheScreenLeftOpen() {
-        assertEquals("singleTop", main.value("launchMode"))
-        assertEquals("true", main.value("alwaysRetainTaskState"))
-        for (name in listOf("taskAffinity", "clearTaskOnLaunch", "finishOnTaskLaunch", "noHistory")) assertFalse(name, main.hasAttribute("android:$name"))
-        assertEquals(listOf(filter(listOf("MAIN"), listOf("LAUNCHER"), emptyList(), emptyList())), filters(main))
+    fun theAppIsOneScreenInOneTask() {
+        assertEquals(listOf("hu.reelee81.reepdf.MainActivity"), activities.map { it.value("name") })
+        assertEquals("singleTask", main.value("launchMode"))
+        assertEquals("true", main.value("exported"))
+        for (name in listOf("taskAffinity", "alwaysRetainTaskState", "clearTaskOnLaunch", "finishOnTaskLaunch", "noHistory", "excludeFromRecents")) {
+            assertFalse(name, main.hasAttribute("android:$name"))
+        }
     }
 
     @Test
-    fun filesComeInThroughAnInvisibleEntryWithATaskOfItsOwn() {
-        assertEquals("", entry.value("taskAffinity"))
-        assertEquals("true", entry.value("excludeFromRecents"))
-        assertEquals("@android:style/Theme.NoDisplay", entry.value("theme"))
+    fun theIconAndEveryFileOpenTheMainScreen() {
         val opened = listOf("DEFAULT", "BROWSABLE")
         val expected = listOf(
+            filter(listOf("MAIN"), listOf("LAUNCHER"), emptyList(), emptyList()),
             filter(listOf("SEND"), listOf("DEFAULT"), emptyList(), listOf("application/pdf")),
             filter(listOf("SEND_MULTIPLE"), listOf("DEFAULT"), emptyList(), listOf("application/pdf")),
             filter(listOf("VIEW"), opened, listOf("content", "file"), listOf("application/pdf")),
             filter(listOf("SEND"), listOf("DEFAULT"), emptyList(), listOf("image/*")),
             filter(listOf("VIEW"), opened, listOf("content", "file"), listOf("image/*"))
         )
-        assertEquals(expected, filters(entry))
-    }
-
-    @Test
-    fun otherAppsReachOnlyTheMainScreenAndTheFileEntry() {
-        assertEquals(setOf("MainActivity", "FileEntry"), activities.filterValues { it.value("exported") == "true" }.keys)
-        assertEquals(setOf("MainActivity", "FileEntry"), activities.filterValues { filters(it).isNotEmpty() }.keys)
+        assertEquals(expected, filters(main))
     }
 
     private fun filter(actions: List<String>, categories: List<String>, schemes: List<String>, types: List<String>) =

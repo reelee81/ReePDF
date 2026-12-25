@@ -29,6 +29,8 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -36,6 +38,8 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import hu.reelee81.reepdf.core.MainListHeight
+import hu.reelee81.reepdf.viewer.resources.Res
+import hu.reelee81.reepdf.viewer.resources.app_name
 import kotlin.math.roundToInt
 
 object MainScreenTags {
@@ -61,7 +65,8 @@ fun MainScreen(
     relayout: () -> Unit
 ) {
     val style = rememberMainPanelStyle(fontFamily)
-    Box(Modifier.fillMaxSize().testTag(MainScreenTags.MAIN)) {
+    val name = stringResource(Res.string.app_name)
+    Box(Modifier.fillMaxSize().testTag(MainScreenTags.MAIN).semantics { if (screen.own.wasOpen) paneTitle = name }) {
         ViewerTooltipHost(style.colors, fontFamily) {
             MainContent(screen, root, list, places, listActions, panelActions, fontFamily, columnWidth, gap, relayout)
         }
@@ -176,7 +181,7 @@ private fun Modifier.placedWhile(shown: () -> Boolean): Modifier = layout { meas
     layout(placed.width, placed.height) { if (shown()) placed.place(0, 0) }
 }
 
-private fun Modifier.touchesPassUnless(closed: () -> Boolean): Modifier = this then MainTouchGate(closed)
+internal fun Modifier.touchesPassUnless(closed: () -> Boolean): Modifier = this then MainTouchGate(closed)
 
 private data class MainTouchGate(val closed: () -> Boolean) : ModifierNodeElement<MainTouchGateNode>() {
     override fun create() = MainTouchGateNode(closed)

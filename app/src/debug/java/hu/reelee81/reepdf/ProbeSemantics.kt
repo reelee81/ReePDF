@@ -62,7 +62,7 @@ object ProbeSemantics {
     private fun description(node: SemanticsNode): String? = node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("")
 
     private fun screenNodes(view: View): List<SemanticsNode> = when (view) {
-        is RootForTest -> view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)
+        is RootForTest -> view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false).filter { it.layoutInfo.isPlaced }
         is ViewGroup -> (0 until view.childCount).flatMap { screenNodes(view.getChildAt(it)) }
         else -> emptyList()
     }

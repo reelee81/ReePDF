@@ -3,60 +3,64 @@ package hu.reelee81.reepdf
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import hu.reelee81.reepdf.viewer.MainOwnCropper
+import hu.reelee81.reepdf.viewer.MainOwnPlacer
+import hu.reelee81.reepdf.viewer.MainOwnScreen
+import hu.reelee81.reepdf.viewer.MainOwnViewer
 import java.lang.ref.WeakReference
 
 object ProbeScreens : Application.ActivityLifecycleCallbacks {
     private var resumed: WeakReference<MainActivity>? = null
     private var created = emptyList<WeakReference<MainActivity>>()
-    private var cropping: WeakReference<PageCropper>? = null
-    private var placing: WeakReference<SignaturePlacer>? = null
-    private var viewing: WeakReference<PdfViewer>? = null
-    private val entered = mutableListOf<String>()
 
     var returns = 0
         private set
 
-    val main: MainActivity?
+    val window: MainActivity?
         get() = resumed?.get()
+
+    private val own: MainOwnScreen?
+        get() = window?.screen?.own?.shown
+
+    val main: MainActivity?
+        get() = window?.takeIf { own == null }
 
     val latestMain: MainActivity?
         get() = created.mapNotNull { it.get() }.lastOrNull { !it.isFinishing }
 
-    val cropper: PageCropper?
-        get() = cropping?.get()
+    val cropper: MainOwnCropper?
+        get() = own as? MainOwnCropper
 
-    val placer: SignaturePlacer?
-        get() = placing?.get()
+    val placer: MainOwnPlacer?
+        get() = own as? MainOwnPlacer
 
-    val viewer: PdfViewer?
-        get() = viewing?.get()
+    val viewer: MainOwnViewer?
+        get() = own as? MainOwnViewer
 
-    val front: Activity?
-        get() = viewer ?: cropper ?: placer ?: main
-
-    val entries: String
-        get() = entered.joinToString(",").ifEmpty { "-" }
+    fun closeOwn(): String {
+        if (window == null) return "main=0"
+        when (val open = own) {
+            null -> return "ok=1|closed=0"
+            is MainOwnViewer -> open.onCancelWait()
+            is MainOwnCropper -> open.onDiscard()
+            is MainOwnPlacer -> open.onDiscard()
+        }
+        return "ok=1|closed=1"
+    }
 
     override fun onActivityResumed(activity: Activity) {
         if (activity is MainActivity) {
             resumed = WeakReference(activity)
             returns++
         }
-        if (activity is PageCropper) cropping = WeakReference(activity)
-        if (activity is SignaturePlacer) placing = WeakReference(activity)
-        if (activity is PdfViewer) viewing = WeakReference(activity)
     }
 
     override fun onActivityPaused(activity: Activity) {
         if (resumed?.get() === activity) resumed = null
-        if (cropping?.get() === activity) cropping = null
-        if (placing?.get() === activity) placing = null
-        if (viewing?.get() === activity) viewing = null
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
         if (activity is MainActivity) created += WeakReference(activity)
-        if (activity is FileEntry) entered += if (activity.isTaskRoot) "own" else "in"
     }
 
     override fun onActivityStarted(activity: Activity) = Unit

@@ -5,12 +5,17 @@ import android.net.Uri
 import android.os.SystemClock
 import android.view.View
 import android.view.WindowManager
+import hu.reelee81.reepdf.core.ChosenFile
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainFields
 import hu.reelee81.reepdf.core.MainScreenSaved
 import hu.reelee81.reepdf.core.PdfOperationScreen
 import hu.reelee81.reepdf.core.PdfOperationState
+import hu.reelee81.reepdf.viewer.MainOwnCropper
+import hu.reelee81.reepdf.viewer.MainOwnPlacer
+import hu.reelee81.reepdf.viewer.MainOwnScreen
+import hu.reelee81.reepdf.viewer.MainOwnViewer
 import hu.reelee81.reepdf.viewer.MainPanelTags
 import hu.reelee81.reepdf.viewer.MainScreenWorks
 import hu.reelee81.reepdf.viewer.MainWork
@@ -54,6 +59,7 @@ class ProbeCommands(private val screen: MainActivity) {
             "icon" -> iconInfo(first)
             "saveSettings" -> file(first) { screen.screen.settingsFile.save(screen.chosenSettings(it)) }
             "loadSettings" -> file(first) { screen.screen.settingsFile.load(screen.chosenSettings(it)) }
+            "choose" -> file(first) { screen.screen.works.receive(ChosenFile(it.toString())) }
             in ProbeDialogs.COMMANDS -> ProbeDialogs(screen).run(intent)
             else -> "error=command"
         }
@@ -110,7 +116,8 @@ class ProbeCommands(private val screen: MainActivity) {
             "dragging=${flag(brain.dragging)}",
             "finger=${flag(screen.hasFinger)}",
             "held=${flag(screen.screen.isHeld)}",
-            "away=${flag(screen.screen.away.isOpen)}"
+            "away=${flag(screen.screen.away.isOpen)}",
+            "own=${ownName(screen.screen.own.shown)}"
         ) + ProbeDialogs(screen).positionState()
         return (listOf(
             "main=1",
@@ -159,6 +166,13 @@ class ProbeCommands(private val screen: MainActivity) {
             "listOffset=$offset",
             "rootScroll=${screen.mainRoot.scrolled}"
         )
+    }
+
+    private fun ownName(shown: MainOwnScreen?): String = when (shown) {
+        null -> "none"
+        is MainOwnViewer -> "viewer"
+        is MainOwnCropper -> "cropper"
+        is MainOwnPlacer -> "placer"
     }
 
     private fun operationName(state: PdfOperationState): String = when (state) {

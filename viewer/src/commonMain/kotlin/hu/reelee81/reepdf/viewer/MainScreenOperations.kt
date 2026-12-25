@@ -128,7 +128,7 @@ interface MainOperationShell {
     suspend fun readCells(reload: MainReload, per: Int, layout: NupConfig): MainListCells
     fun dropCancelCopies()
     fun clearWorkspace()
-    fun cleanupAfterSave()
+    fun cleanupOutput()
     suspend fun readArrays(): MainArraysRead
     fun showImportWarnings(result: PdfOperationResult?)
     fun deliver(kind: PdfOperationKind?, result: PdfOperationResult?)
@@ -194,7 +194,7 @@ class MainScreenOperations internal constructor(
         screen.loader.reading,
         screen.isHeld,
         screen.works.isWorking,
-        screen.away.isOpen,
+        screen.isAway,
         runner.state.value
     )
 
@@ -261,7 +261,7 @@ class MainScreenOperations internal constructor(
 
     fun saveTargetCancelled() {
         saveTargetDropped()
-        work.cleanupAfterSave()
+        work.cleanupOutput()
     }
 
     fun rotate(slot: Int) {
@@ -501,7 +501,7 @@ class MainScreenOperations internal constructor(
         screen.thumbnails.resume()
         if (kind == PdfOperationKind.SAVE_WRITE) {
             saveTargetDropped()
-            work.cleanupAfterSave()
+            work.cleanupOutput()
         }
 
         val result = (step as? PdfOperationScreen.Step.Finish)?.result

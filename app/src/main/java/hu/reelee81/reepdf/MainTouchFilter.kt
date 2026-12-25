@@ -3,13 +3,20 @@ package hu.reelee81.reepdf
 import android.view.MotionEvent
 import hu.reelee81.reepdf.core.MainFingerAction
 import hu.reelee81.reepdf.core.MainFingerPass
+import hu.reelee81.reepdf.core.MainFingerStep
 import hu.reelee81.reepdf.core.MainFingers
+import hu.reelee81.reepdf.core.MainGesturePass
+import hu.reelee81.reepdf.core.MainGestures
+import hu.reelee81.reepdf.viewer.MainOwnScreens
 
 internal class MainTouchFilter(
+    private val own: () -> MainOwnScreens,
     private val blocked: () -> Boolean,
     private val lifted: () -> Unit,
-    private val forward: (MotionEvent) -> Boolean
+    private val forward: (MotionEvent) -> Boolean,
+    private val forwardAll: (MotionEvent) -> Boolean
 ) {
+    private val gestures = MainGestures()
     private val fingers = MainFingers()
     private val properties = arrayOf(MotionEvent.PointerProperties())
     private val coordinates = arrayOf(MotionEvent.PointerCoords())
@@ -18,7 +25,31 @@ internal class MainTouchFilter(
         get() = fingers.isDown
 
     fun dispatch(event: MotionEvent): Boolean {
-        val step = fingers.step(actionOf(event.actionMasked), event.getPointerId(event.actionIndex), event.pointerCount, blocked)
+        val own = own()
+        return when (gestures.step(event.actionMasked == MotionEvent.ACTION_DOWN, own.switches, own.isOpen)) {
+            MainGesturePass.MAIN -> dispatchOwner(event)
+            MainGesturePass.OWN -> forwardAll(event)
+            MainGesturePass.CUT -> cancel(event)
+            MainGesturePass.DROP -> true
+        }
+    }
+
+    private fun cancel(event: MotionEvent): Boolean {
+        val cancelled = MotionEvent.obtain(event)
+        cancelled.action = MotionEvent.ACTION_CANCEL
+        try {
+            if (stepOf(cancelled).ends) lifted()
+            return forwardAll(cancelled)
+        } finally {
+            cancelled.recycle()
+        }
+    }
+
+    private fun stepOf(event: MotionEvent): MainFingerStep =
+        fingers.step(actionOf(event.actionMasked), event.getPointerId(event.actionIndex), event.pointerCount, blocked)
+
+    private fun dispatchOwner(event: MotionEvent): Boolean {
+        val step = stepOf(event)
         if (step.ends) lifted()
         return when (step.pass) {
             MainFingerPass.NOTHING -> true

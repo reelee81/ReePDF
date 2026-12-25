@@ -18,7 +18,7 @@ object ProbeWindow {
     private var late = 0
 
     fun onProcessChanged() {
-        val screen = ProbeScreens.front ?: return
+        val screen = ProbeScreens.window ?: return
         if (windowNight(screen) != night(screen)) late++
     }
 

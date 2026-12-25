@@ -49,7 +49,8 @@ class MainScreenSavedTest {
             scale = ScaleMode.SCALE,
             password = true,
             focus = MainField.COLUMNS,
-            entered = "1"
+            entered = "1",
+            rebuilds = true
         ),
         away = true
     )
@@ -65,7 +66,7 @@ class MainScreenSavedTest {
                 "state_viewer_result", "state_list_first", "state_list_offset", "state_root_scroll",
                 "state_field_rows", "state_field_columns", "state_field_margin", "state_field_x", "state_field_y", "state_field_name",
                 "state_field_landscape", "state_field_frame", "state_field_scale", "state_field_password",
-                "state_field_focus", "state_field_entered", "state_away"
+                "state_field_focus", "state_field_entered", "state_field_rebuilds", "state_away"
             ),
             full.entries().map { it.key }
         )
@@ -113,7 +114,8 @@ class MainScreenSavedTest {
                 scale = ScaleMode.FIT,
                 password = false,
                 focus = null,
-                entered = null
+                entered = null,
+                rebuilds = false
             ),
             away = false
         )
@@ -121,12 +123,14 @@ class MainScreenSavedTest {
         assertEquals(10, keys.size)
         assertFalse(MainScreenSaved.FIELD_FOCUS in keys)
         assertFalse(MainScreenSaved.FIELD_ENTERED in keys)
+        assertFalse(MainScreenSaved.FIELD_REBUILDS in keys)
         val read = requireNotNull(MainScreenSaved.read(MapReader(written(unfocused))).fields)
         assertEquals(listOf("1", "1", "0", "", "7", ""), listOf(read.rows, read.columns, read.margin, read.x, read.y, read.name))
         assertEquals(listOf(false, true, false), listOf(read.landscape, read.frame, read.password))
         assertEquals(ScaleMode.FIT, read.scale)
         assertNull(read.focus)
         assertNull(read.entered)
+        assertFalse(read.rebuilds)
     }
 
     @Test
@@ -138,7 +142,7 @@ class MainScreenSavedTest {
             savePath = null,
             saveName = null,
             placer = null,
-            crop = MainCropResult(group = -1, quarterTurns = 0, allPages = false, frame = null),
+            crop = MainCropResult(group = 0, quarterTurns = 0, allPages = false, frame = null),
             viewerResult = null,
             fields = null,
             away = false
@@ -185,6 +189,7 @@ class MainScreenSavedTest {
         assertEquals(ScaleMode.SCALE, fields.scale)
         assertEquals(MainField.COLUMNS, fields.focus)
         assertEquals("1", fields.entered)
+        assertTrue(fields.rebuilds)
         assertTrue(read.away)
     }
 
@@ -281,7 +286,11 @@ internal class MapReader(private val values: Map<String, MainSavedValue>) : Main
 
     override fun fraction(key: String): Float = (values[key] as? MainSavedValue.Fraction)?.value ?: 0f
 
+    override fun exact(key: String): Double = (values[key] as? MainSavedValue.Exact)?.value ?: 0.0
+
     override fun text(key: String): String? = (values[key] as? MainSavedValue.Text)?.value
+
+    override fun texts(key: String): List<String>? = (values[key] as? MainSavedValue.Texts)?.value
 
     override fun bytes(key: String): ByteArray? = (values[key] as? MainSavedValue.Bytes)?.value
 

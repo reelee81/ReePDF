@@ -1,10 +1,10 @@
 package hu.reelee81.reepdf
 
 import android.content.Intent
-import androidx.lifecycle.ViewModelProvider
+import hu.reelee81.reepdf.viewer.MainOwnPlacer
 import hu.reelee81.reepdf.viewer.SignaturePlacerState
 
-class ProbePlacer(private val screen: SignaturePlacer) {
+class ProbePlacer(private val screen: MainActivity, private val own: MainOwnPlacer) {
     fun run(intent: Intent): String = when (intent.getStringExtra(COMMAND)) {
         "placer" -> state()
         "placerSave" -> finish(save = true)
@@ -18,11 +18,8 @@ class ProbePlacer(private val screen: SignaturePlacer) {
         else -> "error=command"
     }
 
-    private val placer: SignaturePlacerState?
-        get() = ViewModelProvider(screen)[SignaturePlacerModel::class.java].state
-
     private fun state(): String {
-        val state = placer ?: return "placer=1|ready=0"
+        val state = own.state
         return (listOf(
             "placer=1",
             "ready=${flag(state.isReady)}",
@@ -44,14 +41,13 @@ class ProbePlacer(private val screen: SignaturePlacer) {
     }
 
     private fun finish(save: Boolean): String {
-        val state = placer ?: return "error=state"
-        if (!state.isReady) return "error=ready"
-        if (save) screen.onSave() else screen.onDiscard()
+        if (!own.state.isReady) return "error=ready"
+        if (save) own.onSave() else own.onDiscard()
         return "ok=1"
     }
 
     private fun set(x: String?, y: String?): String {
-        val state = placer ?: return "error=state"
+        val state = own.state
         if (!state.isReady) return "error=ready"
         val xMm = x?.toFloatOrNull() ?: return "error=x"
         val yMm = y?.toFloatOrNull() ?: return "error=y"
@@ -60,7 +56,7 @@ class ProbePlacer(private val screen: SignaturePlacer) {
     }
 
     private fun back() {
-        screen.onBack()
+        own.onBack()
     }
 
     private fun flag(value: Boolean): String = ProbeWindow.flag(value)

@@ -9,6 +9,7 @@ import hu.reelee81.reepdf.core.MainBack
 import hu.reelee81.reepdf.core.MainFailure
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainOperations
+import hu.reelee81.reepdf.core.MainScreenSaved
 import hu.reelee81.reepdf.core.MainValues
 import hu.reelee81.reepdf.core.SettingsProfile
 import hu.reelee81.reepdf.core.SettingsStore
@@ -46,7 +47,6 @@ sealed interface MainScreenMessage {
     data object EnterValue0To100 : MainScreenMessage
     data object SignatureImageInvalid : MainScreenMessage
     data object TemporaryPdfNotFound : MainScreenMessage
-    data object EditorOpenError : MainScreenMessage
     data object SignatureDeleteFailed : MainScreenMessage
 }
 
@@ -70,6 +70,7 @@ class MainScreenState(
     backup: MainOperationBackup,
     private val dialogShell: MainDialogShell,
     signatureShell: MainSignatureShell,
+    ownShell: MainOwnShell,
     listShell: MainListShell,
     renderer: MainThumbnailRenderer,
     version: String
@@ -80,17 +81,21 @@ class MainScreenState(
     var isEnded = false
         private set
 
-    var isStarted = false
-        private set
+    private var windowStarted = false
 
-    var isStopped = false
-        private set
+    private var windowStopped = false
+
+    private var inFront = false
 
     private val awake = MutableStateFlow(true)
 
     private var fingerHeld = false
 
+    private var sleeping: MainScreenSaved? by mutableStateOf(null)
+
     val away: MainAway = MainAway { startupShell.covered }
+
+    val own: MainOwnScreens = MainOwnScreens(scope, ownShell, shell, work, listShell, this)
 
     val list: MainScreenList = MainScreenList(::isHeld) { fields.layout() }
 
@@ -120,13 +125,25 @@ class MainScreenState(
     val layerShown: Boolean
         get() = dialogs.shown.isNotEmpty() || operations.progressShown || works.isWorking
 
+    val isStarted: Boolean
+        get() = windowStarted && !own.isOpen
+
+    val isStopped: Boolean
+        get() = windowStopped || own.isOpen
+
+    val isRestored: Boolean
+        get() = sleeping == null
+
+    val isAway: Boolean
+        get() = away.isOpen || own.isOpen
+
     val isHeld: Boolean
-        get() = list.dragging || fingerHeld || away.isOpen
+        get() = list.dragging || fingerHeld || isAway
 
     val refusesInput: Boolean
         get() = isHeld || works.isWorking
 
-    private fun refusesFocus(pressed: Boolean): Boolean = list.dragging || works.isWorking || away.isOpen || (fingerHeld && !pressed)
+    private fun refusesFocus(pressed: Boolean): Boolean = list.dragging || works.isWorking || isAway || (fingerHeld && !pressed)
 
     fun fingerDown() {
         fingerHeld = operations.busy().holdsFinger
@@ -140,6 +157,10 @@ class MainScreenState(
         get() = dialogs.focusedPassword ?: fields.focused?.let(fields::state)
 
     fun back() {
+        if (own.isOpen) {
+            own.back()
+            return
+        }
         val open = dialogs.reachable.asReversed().map { it.kind }
         val selected = focusedField?.takeIf { it.hasSelection }
         when (val back = MainOperations.back(open, operations.progressShown, works.isWorking, isHeld, selected != null)) {
@@ -159,12 +180,24 @@ class MainScreenState(
         if (!operations.progressShown) dialogs.open(window)
     }
 
+    fun restore(saved: MainWindowSaved?) {
+        saved?.waiting?.forEach(works::receive)
+        if (saved?.own == null) {
+            startup.restore(saved?.main)
+            return
+        }
+        sleeping = saved.main
+        own.restore(saved.own)
+    }
+
+    fun saved(spot: MainScreenSaved.Spot?): MainWindowSaved =
+        MainWindowSaved(sleeping ?: startup.saved(spot), own.shown?.saved(), works.waitingFiles)
+
     fun started() {
-        isStarted = true
-        isStopped = false
-        thumbnails.start()
-        thumbnails.requestShown()
-        awake.value = true
+        windowStarted = true
+        windowStopped = false
+        val above = own.shown
+        if (above == null) wake() else above.onShown()
     }
 
     suspend fun awaitStarted() {
@@ -173,29 +206,67 @@ class MainScreenState(
 
     fun resumed() {
         isAlive = true
-        away.returned()
-        startup.resumed()
+        inFront = true
+        if (!own.isOpen) returned()
     }
 
     fun paused() {
-        if (!operations.blocked && !operations.progressShown) fields.storeCurrent()
+        inFront = false
+        storeFields()
     }
 
     fun stopped() {
-        isStarted = false
-        isStopped = true
+        windowStarted = false
+        windowStopped = true
+        val above = own.shown
+        if (above == null) sleep() else above.onHidden()
+    }
+
+    internal fun ownOpened() {
+        storeFields()
+        sleep()
+    }
+
+    internal fun ownClosed(deliver: () -> Unit) {
+        val saved = sleeping
+        sleeping = null
+        saved?.let(startup::restore)
+        if (!windowStopped) wake()
+        deliver()
+        if (!inFront) return
+        returned()
+        startup.checkWorkspace()
+    }
+
+    private fun wake() {
+        thumbnails.start()
+        thumbnails.requestShown()
+        awake.value = true
+    }
+
+    private fun sleep() {
         awake.value = false
         fingerUp()
         if (!operations.handedOver) thumbnails.stop()
     }
 
-    fun destroyed(finishing: Boolean, owner: Boolean) {
+    private fun returned() {
+        away.returned()
+        startup.resumed()
+    }
+
+    private fun storeFields() {
+        if (isRestored && !operations.blocked && !operations.progressShown) fields.storeCurrent()
+    }
+
+    fun destroyed(finishing: Boolean, newest: Boolean) {
+        own.destroyed()
         loader.destroyed()
         thumbnails.close()
         isAlive = false
         isEnded = true
-        fields.storeCurrent()
+        if (isRestored) fields.storeCurrent()
         operations.abandonHandover()
-        if (finishing && owner) startup.abandon()
+        if (finishing && newest) startup.abandon()
     }
 }

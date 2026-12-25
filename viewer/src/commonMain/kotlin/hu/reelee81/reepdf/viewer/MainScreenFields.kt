@@ -46,6 +46,7 @@ class MainScreenFields internal constructor(
     private var inProfile = false
     private var rebuildWaiting = false
     private var restoredLeave: Pair<MainField, String?>? = null
+    private var restoredRebuild = false
 
     var focused: MainField? = null
         private set
@@ -139,7 +140,8 @@ class MainScreenFields internal constructor(
             scale = scale,
             password = password,
             focus = leave?.first,
-            entered = leave?.second
+            entered = leave?.second,
+            rebuilds = rebuildWaiting || restoredRebuild
         )
     }
 
@@ -155,13 +157,17 @@ class MainScreenFields internal constructor(
         scale = saved.scale
         password = saved.password
         restoredLeave = saved.focus?.takeIf { it in LAYOUT_FIELDS }?.let { it to saved.entered }
+        restoredRebuild = saved.rebuilds
     }
 
     fun leaveRestored() {
         if (!isAlive()) return
-        val (field, enteredText) = restoredLeave ?: return
+        val leave = restoredLeave
+        val rebuilds = restoredRebuild
         restoredLeave = null
-        left(field, enteredText)
+        restoredRebuild = false
+        leave?.let { (field, enteredText) -> left(field, enteredText) }
+        if (rebuilds && shell.hasWorkFile && layoutChanged()) rebuild()
     }
 
     fun onLandscape(checked: Boolean) {

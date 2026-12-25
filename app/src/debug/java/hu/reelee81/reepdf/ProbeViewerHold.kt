@@ -24,8 +24,7 @@ object ProbeViewerHold {
         return "ok=1"
     }
 
-    fun reopen(state: ViewerState, path: String?): String {
-        if (path == null) return "error=file"
+    fun reopen(state: ViewerState, path: String): String {
         if (state.isWaiting || state.layout == null) return "error=busy"
         state.open(ViewerWait.Reason.OPENING, state.currentPage) {
             pass()

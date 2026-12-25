@@ -36,9 +36,10 @@ class MainScreenSignaturesTest {
     private val shell = FakeShell(calls)
     private val store = FakeStore()
     private val files = FakeSignatureShell(calls)
+    private val work = FakeWork(runner, calls)
     private val state = MainScreenState(
-        scope, FakeSettings(store), FakeProfiles(), shell, runner, FakeWork(runner, calls), FakeStartup(calls), MainOperationBackup(),
-        FakeDialogShell(calls), files, FakeListShell(calls), FakeRenderer(calls), "3.35"
+        scope, FakeSettings(store), FakeProfiles(), shell, runner, work, FakeStartup(calls), MainOperationBackup(),
+        FakeDialogShell(calls), files, FakeOwnShell(calls), FakeListShell(calls), FakeRenderer(calls), "3.35"
     )
     private val signatures = state.signatures
     private val dialogs = state.dialogs
@@ -47,6 +48,10 @@ class MainScreenSignaturesTest {
 
     init {
         fields.loadCurrent()
+        state.restore(null)
+        settle()
+        work.releaseReload()
+        settle()
         state.started()
         state.resumed()
         list.loaded(MainListCells(4, null, null, 595f, 842f))
@@ -261,8 +266,7 @@ class MainScreenSignaturesTest {
         fields.enter(MainField.Y, "x")
         signatures.place(1)
         settle()
-        assertCalls("size $UPPER", "placer $UPPER")
-        val request = files.placed.single()
+        val request = (state.own.shown as MainOwnPlacer).request
         val refPx = SignatureGeometry.refPxForSignatureDpi(1)
         val (width, height) = SignatureGeometry.signatureSizeMm(600, 200, refPx, false)
         val (maxX, maxY) = SignatureGeometry.maxPositionMm(600, 200, refPx, false)
@@ -285,6 +289,10 @@ class MainScreenSignaturesTest {
         signatures.selectSignature(0)
         signatures.place(0)
         settle()
+        state.back()
+        settle()
+        assertEquals(FIRST, state.startup.saved(null).placer?.signaturePath)
+        dialogs.close(MainDialog.SIGNATURE_CHOOSER)
         opened()
         assertNull(state.startup.saved(null).placer)
     }
@@ -309,14 +317,12 @@ class MainScreenSignaturesTest {
         shell.hasWorkFile = false
         signatures.place(1)
         settle()
+        assertEquals(listOf("tell SignatureImageInvalid", "tell TemporaryPdfNotFound"), calls.filter { it.startsWith("tell ") })
+        assertFalse(state.own.isOpen)
         shell.hasWorkFile = true
-        files.opens = false
         signatures.place(1)
         settle()
-        assertEquals(
-            listOf("tell SignatureImageInvalid", "tell TemporaryPdfNotFound", "placer $UPPER", "tell EditorOpenError"),
-            calls.filter { it.startsWith("tell ") || it.startsWith("placer ") }
-        )
+        assertTrue(state.own.isOpen)
     }
 
     @Test
@@ -330,7 +336,7 @@ class MainScreenSignaturesTest {
         dialogs.close(MainDialog.SIGNATURE_CHOOSER)
         files.hold?.complete(Unit)
         settle()
-        assertTrue(files.placed.isEmpty())
+        assertFalse(state.own.isOpen)
     }
 
     @Test
@@ -350,6 +356,8 @@ class MainScreenSignaturesTest {
         val chooser = chooser()
         signatures.selectSignature(0)
         signatures.place(0)
+        settle()
+        state.back()
         settle()
         signatures.selectSignature(1)
         calls.clear()

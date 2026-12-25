@@ -29,7 +29,7 @@ class MainScreenSettingsFileTest {
     private val runner = FakeRunner(calls)
     private val state = MainScreenState(
         scope, FakeSettings(settings), SettingsProfiles({ settings }, shell), shell, runner, FakeWork(runner, calls), FakeStartup(calls),
-        MainOperationBackup(), FakeDialogShell(calls), FakeSignatureShell(calls), FakeListShell(calls), FakeRenderer(calls), "3.35"
+        MainOperationBackup(), FakeDialogShell(calls), FakeSignatureShell(calls), FakeOwnShell(calls), FakeListShell(calls), FakeRenderer(calls), "3.35"
     )
     private val works = state.works
     private val file = FakeFile()

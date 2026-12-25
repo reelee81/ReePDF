@@ -49,8 +49,8 @@ class MainScreenStartupTest {
     private val listShell = FakeListShell(calls)
     private val renderer = FakeRenderer(calls)
     private val state = MainScreenState(
-        scope, FakeSettings(store), FakeProfiles(), shell, runner, work, startupShell, backup, FakeDialogShell(calls), signatureShell, listShell,
-        renderer, "3.35"
+        scope, FakeSettings(store), FakeProfiles(), shell, runner, work, startupShell, backup, FakeDialogShell(calls), signatureShell,
+        FakeOwnShell(calls), listShell, renderer, "3.35"
     )
     private val startup = state.startup
     private val operations = state.operations
@@ -314,7 +314,7 @@ class MainScreenStartupTest {
 
     @Test
     fun aFreshStartReadsAWaitingFileBeforeItsReload() {
-        startupShell.share("one")
+        state.works.share("one")
 
         startup.restore(null)
 
@@ -324,7 +324,7 @@ class MainScreenStartupTest {
     @Test
     fun aRestoredScreenReadsAWaitingFileOnlyAfterItIsBackWithTheResultsOfTheOtherScreens() {
         startupShell.viewerStarts = { operations.start(PdfOperationKind.VIEWER_EDIT, MainStarter.RESULT, work::launch) }
-        startupShell.share("one")
+        state.works.share("one")
         startup.restore(record(placer = null, crop = CROPPED, viewer = EDITED, fields = null))
         startupShell.arraysArrive(ARRAYS)
         elapse(2_000)
@@ -365,7 +365,7 @@ class MainScreenStartupTest {
         startupShell.arraysArrive(ARRAYS)
         settle()
         work.releaseReload()
-        startupShell.share("one")
+        state.works.share("one")
         elapse(2_000)
         assertTrue(startup.done)
         assertFalse("read one" in calls)
@@ -464,8 +464,8 @@ class MainScreenStartupTest {
         startup.cropArrived(CROPPED)
         assertTrue(list.cropAllPages)
         assertResults()
-        startup.cropArrived(null)
-        assertTrue(list.cropAllPages)
+        startup.cropArrived(MainCropResult(group = 2, quarterTurns = 0, allPages = false, frame = null))
+        assertFalse(list.cropAllPages)
     }
 
     @Test
@@ -564,7 +564,7 @@ class MainScreenStartupTest {
     fun aSweptAwayScreenCancelsItsOperationAndClearsAfterItsOwnEnd() {
         runner.start(PdfOperationKind.SIGN, "Signing")
         calls.clear()
-        state.destroyed(finishing = true, owner = true)
+        state.destroyed(finishing = true, newest = true)
         assertCalls("render shutdown", "cancel 1", "abandonWorkspace")
         var ready: Boolean? = null
         scope.launch { ready = startupShell.ready?.invoke() }
@@ -577,11 +577,11 @@ class MainScreenStartupTest {
 
     @Test
     fun onlyTheNewestSweptAwayScreenClears() {
-        state.destroyed(finishing = true, owner = false)
-        state.destroyed(finishing = false, owner = true)
+        state.destroyed(finishing = true, newest = false)
+        state.destroyed(finishing = false, newest = true)
         assertCalls("render shutdown", "render shutdown")
         calls.clear()
-        state.destroyed(finishing = true, owner = true)
+        state.destroyed(finishing = true, newest = true)
         assertCalls("render shutdown", "abandonWorkspace")
         var ready: Boolean? = null
         scope.launch { ready = startupShell.ready?.invoke() }
@@ -597,7 +597,7 @@ class MainScreenStartupTest {
         list.applied(ARRAYS, 5, BUILT)
         fields.onFocus(MainField.ROWS, focused = true)
         fields.enter(MainField.ROWS, "3")
-        state.destroyed(finishing = false, owner = true)
+        state.destroyed(finishing = false, newest = true)
         fields.onFocus(MainField.ROWS, focused = false)
         operations.emptyPage()
         settle()
@@ -722,6 +722,75 @@ class MainScreenStartupTest {
     }
 
     @Test
+    fun aRebuildThatStillWaitedAtTheRecreationIsDoneAfterIt() {
+        startup.restore(
+            record(placer = null, crop = null, viewer = null, fields = savedFields("3", null, null, name = "Label_2_", landscape = false, rebuilds = true))
+        )
+        assertEquals(true, startup.saved(null).fields?.rebuilds)
+        state.resumed()
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        assertTrue(work.started.isEmpty())
+        work.releaseReload()
+        settle()
+        val start = work.started.single()
+        assertEquals(PdfOperationKind.LAYOUT, start.kind)
+        assertEquals(3, start.layout.rows)
+        assertEquals(false, startup.saved(null).fields?.rebuilds)
+    }
+
+    @Test
+    fun aRebuildThatStillWaitedAtTheRecreationIsDroppedIfItsLayoutIsAlreadyBuilt() {
+        startup.restore(
+            record(placer = null, crop = null, viewer = null, fields = savedFields("2", null, null, name = "Label_2_", landscape = false, rebuilds = true))
+        )
+        state.resumed()
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        work.releaseReload()
+        elapse(2_000)
+        assertTrue(work.started.isEmpty())
+    }
+
+    @Test
+    fun aFieldLeftUnchangedDoesNotHideTheRebuildThatStillWaited() {
+        startup.restore(
+            record(
+                placer = null, crop = null, viewer = null,
+                fields = savedFields("3", MainField.COLUMNS, "1", name = "Label_2_", landscape = false, rebuilds = true)
+            )
+        )
+        state.resumed()
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        work.releaseReload()
+        settle()
+        assertEquals(3, work.started.single().layout.rows)
+    }
+
+    @Test
+    fun theRecordCarriesARebuildAsLongAsItWaits() {
+        started()
+        state.resumed()
+        list.loaded(MainListCells(4, null, null, 595f, 842f))
+        list.applied(ARRAYS, 5, fields.layout())
+        fields.onFocus(MainField.ROWS, focused = true)
+        fields.enter(MainField.ROWS, "3")
+        assertEquals(false, startup.saved(null).fields?.rebuilds)
+        operations.emptyPage()
+        fields.onFocus(MainField.ROWS, focused = false)
+
+        val waiting = requireNotNull(startup.saved(null).fields)
+        assertNull(waiting.focus)
+        assertTrue(waiting.rebuilds)
+        runner.finish(FakeResult(null))
+        operations.onState(runner.state.value)
+        elapse(2_000)
+        assertEquals(listOf(PdfOperationKind.EMPTY_PAGE, PdfOperationKind.LAYOUT), work.started.map { it.kind })
+        assertEquals(false, startup.saved(null).fields?.rebuilds)
+    }
+
+    @Test
     fun aSecondRecreationKeepsTheUnappliedLeave() {
         startup.restore(record(placer = null, crop = null, viewer = null, fields = savedFields("3", MainField.ROWS, "2", name = "Label_2_", landscape = false)))
         fields.onFocus(MainField.ROWS, focused = true)
@@ -751,7 +820,7 @@ class MainScreenStartupTest {
         list.select(0, checked = true)
         assertTrue(startup.done)
 
-        startupShell.share("one")
+        state.works.share("one")
         elapse(2_000)
         assertFalse("read one" in calls)
         state.started()
@@ -843,7 +912,14 @@ class MainScreenStartupTest {
         away = away
     )
 
-    private fun savedFields(rows: String, focus: MainField?, entered: String?, name: String, landscape: Boolean) = MainSavedFields(
+    private fun savedFields(
+        rows: String,
+        focus: MainField?,
+        entered: String?,
+        name: String,
+        landscape: Boolean,
+        rebuilds: Boolean = false
+    ) = MainSavedFields(
         rows = rows,
         columns = "1",
         margin = "0",
@@ -855,7 +931,8 @@ class MainScreenStartupTest {
         scale = ScaleMode.FIT,
         password = true,
         focus = focus,
-        entered = entered
+        entered = entered,
+        rebuilds = rebuilds
     )
 
     private class FakeShell(private val calls: MutableList<String>) : MainScreenShell {

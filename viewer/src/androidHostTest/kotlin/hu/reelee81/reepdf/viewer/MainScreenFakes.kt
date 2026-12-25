@@ -5,6 +5,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageBitmapConfig
 import androidx.compose.ui.graphics.colorspace.ColorSpace
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
+import hu.reelee81.reepdf.core.ChosenFile
+import hu.reelee81.reepdf.core.IncomingFiles
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainProgressText
 import hu.reelee81.reepdf.core.MainTheme
@@ -22,6 +24,14 @@ import kotlinx.coroutines.flow.StateFlow
 internal class FakeResult(val applied: MainApplied?) : PdfOperationResult
 
 internal fun MainScreenFields.enter(field: MainField, text: String) = state(field).setTextAndPlaceCursorAtEnd(text)
+
+internal fun MainScreenWorks.share(vararg names: String) = names.forEach { receive(SharedFiles(listOf(it), it)) }
+
+internal val IncomingFiles.name: String
+    get() = when (this) {
+        is SharedFiles -> single.orEmpty()
+        is ChosenFile -> "chosen $address"
+    }
 
 internal class FakeRunner(private val calls: MutableList<String>) : MainScreenRunner {
     private val mutableState = MutableStateFlow<PdfOperationState>(PdfOperationState.Idle)
@@ -175,8 +185,8 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
         calls += "clearWorkspace"
     }
 
-    override fun cleanupAfterSave() {
-        calls += "cleanupAfterSave"
+    override fun cleanupOutput() {
+        calls += "cleanupOutput"
     }
 
     override suspend fun readArrays(): MainArraysRead {
@@ -411,33 +421,15 @@ internal class FakeStartup(private val calls: MutableList<String>) : MainStartup
     var workspaceRead: CompletableDeferred<Unit>? = null
     var ready: (suspend () -> Boolean)? = null
     var viewerStarts: () -> Unit = {}
-    var owns = true
     var reading: CompletableDeferred<Unit>? = null
-    var reads: suspend (MainWork, SharedFiles) -> Unit = { _, _ -> }
-
-    private val shared = ArrayDeque<SharedFiles>()
-    private val count = MutableStateFlow(0)
+    var reads: suspend (MainWork, IncomingFiles) -> Unit = { _, _ -> }
 
     override var ending = false
 
     override var covered = false
 
-    override val waitingFiles: StateFlow<Int> = count
-
-    fun share(vararg names: String) {
-        for (name in names) shared += SharedFiles(listOf(name), name)
-        count.value = shared.size
-    }
-
-    override fun takeWaiting(): SharedFiles? {
-        if (!owns) return null
-        val files = shared.removeFirstOrNull()
-        count.value = shared.size
-        return files
-    }
-
-    override suspend fun readShared(work: MainWork, files: SharedFiles) {
-        calls += "read ${files.single}"
+    override suspend fun readFiles(work: MainWork, files: IncomingFiles) {
+        calls += "read ${files.name}"
         reading?.await()
         reads(work, files)
     }
@@ -465,8 +457,8 @@ internal class FakeStartup(private val calls: MutableList<String>) : MainStartup
         calls += "scrollRoot $y"
     }
 
-    override fun editedInViewer(uri: String) {
-        calls += "viewer $uri"
+    override fun editedInViewer(path: String) {
+        calls += "viewer $path"
         viewerStarts()
     }
 
@@ -478,11 +470,9 @@ internal class FakeStartup(private val calls: MutableList<String>) : MainStartup
 
 internal class FakeSignatureShell(private val calls: MutableList<String>) : MainSignatureShell {
     val signed = mutableListOf<MainSignRequest>()
-    val placed = mutableListOf<MainPlacerRequest>()
     val sizes = HashMap<String, MainImageSize>()
     var files = emptyList<MainSignatureFile>()
     var deletes = true
-    var opens = true
     var hold: CompletableDeferred<Unit>? = null
     var listing: CompletableDeferred<Unit>? = null
     var starts: (MainSignRequest) -> Unit = {}
@@ -508,12 +498,6 @@ internal class FakeSignatureShell(private val calls: MutableList<String>) : Main
 
     override fun pickNew() {
         calls += "pickNew"
-    }
-
-    override fun openPlacer(request: MainPlacerRequest): Boolean {
-        calls += "placer ${request.path}"
-        placed += request
-        return opens
     }
 
     override fun sign(request: MainSignRequest) {

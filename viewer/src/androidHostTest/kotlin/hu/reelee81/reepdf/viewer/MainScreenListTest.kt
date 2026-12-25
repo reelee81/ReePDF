@@ -363,6 +363,7 @@ class MainScreenListTest {
             MainOperationBackup(),
             FakeDialogShell(calls),
             FakeSignatureShell(calls),
+            FakeOwnShell(calls),
             FakeListShell(calls),
             FakeRenderer(calls),
             "3.35"

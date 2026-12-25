@@ -12,6 +12,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -44,14 +46,15 @@ fun SignaturePlacerScreen(state: SignaturePlacerState, actions: SignaturePlacerA
     val edgeStep = with(density) { AUTO_SCROLL_STEP.toPx() }
     val motion = remember { ViewerMotion() }
     val clock = rememberCoroutineScope()
+    val title = stringResource(Res.string.signature_position)
     ViewerTooltipHost(colors, fontFamily, SCREEN_SIDE) {
-        Box(Modifier.fillMaxSize().background(colors.background)) {
+        Box(Modifier.fillMaxSize().background(colors.background).semantics { paneTitle = title }) {
             Column(Modifier.fillMaxSize()) {
                 val save = ViewerBarAction(ViewerIcons.save, stringResource(Res.string.viewer_save)) {
                     if (state.isReady) actions.onSave()
                 }
                 ViewerTopBar(
-                    title = stringResource(Res.string.signature_position),
+                    title = title,
                     actions = listOf(save),
                     colors = colors,
                     background = colors.background,

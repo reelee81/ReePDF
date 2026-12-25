@@ -10,8 +10,6 @@ class ProbeReturn : Activity() {
         super.onCreate(savedInstanceState)
         if (isTaskRoot) {
             startActivity(Intent.makeRestartActivityTask(ComponentName(this, MainActivity::class.java)))
-        } else {
-            AndroidInstances.raiseOwn(this)
         }
         finish()
     }

@@ -5,6 +5,7 @@ import androidx.compose.ui.text.TextRange
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainFieldError
+import hu.reelee81.reepdf.core.MainSavedFields
 import hu.reelee81.reepdf.core.MainSetting
 import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.MainValues
@@ -35,7 +36,7 @@ class MainScreenFieldsTest {
     private val work = FakeWork(runner, calls)
     private val state = MainScreenState(
         scope, FakeSettings(store), profiles, shell, runner, work, FakeStartup(calls), MainOperationBackup(), FakeDialogShell(calls),
-        FakeSignatureShell(calls), FakeListShell(calls), FakeRenderer(calls), "3.35"
+        FakeSignatureShell(calls), FakeOwnShell(calls), FakeListShell(calls), FakeRenderer(calls), "3.35"
     )
     private val fields = state.fields
     private val list = state.list
@@ -206,6 +207,40 @@ class MainScreenFieldsTest {
         assertStarted(1)
     }
 
+    @Test
+    fun aRestoredRebuildWaitsForALiveScreenAndIsDroppedWithoutAWorkFile() {
+        val waiting = MainSavedFields(
+            rows = "3",
+            columns = "1",
+            margin = "0",
+            x = "",
+            y = "",
+            name = "",
+            landscape = false,
+            frame = false,
+            scale = ScaleMode.OFF,
+            password = false,
+            focus = null,
+            entered = null,
+            rebuilds = true
+        )
+        fields.restoreSaved(waiting)
+        fields.leaveRestored()
+        assertStarted(0)
+        assertTrue(fields.saved().rebuilds)
+
+        state.resumed()
+        shell.hasWorkFile = false
+        fields.leaveRestored()
+        assertFalse(fields.saved().rebuilds)
+        shell.hasWorkFile = true
+        fields.leaveRestored()
+        assertStarted(0)
+
+        fields.restoreSaved(waiting)
+        fields.leaveRestored()
+        assertStarted(1)
+    }
 
     @Test
     fun aRefusedSwitchKeepsTheBrainsStateWhileAFingerHolds() {

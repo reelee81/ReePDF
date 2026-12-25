@@ -1,10 +1,10 @@
 package hu.reelee81.reepdf
 
 import android.content.Intent
-import androidx.lifecycle.ViewModelProvider
+import hu.reelee81.reepdf.viewer.MainOwnCropper
 import hu.reelee81.reepdf.viewer.PageCropperState
 
-class ProbeCropper(private val screen: PageCropper) {
+class ProbeCropper(private val screen: MainActivity, private val own: MainOwnCropper) {
     fun run(intent: Intent): String = when (intent.getStringExtra(COMMAND)) {
         "cropper" -> state()
         "cropperSet" -> set(intent.getStringExtra(FIRST), intent.getStringExtra(SECOND))
@@ -18,11 +18,8 @@ class ProbeCropper(private val screen: PageCropper) {
         else -> "error=command"
     }
 
-    private val cropper: PageCropperState?
-        get() = ViewModelProvider(screen)[PageCropperModel::class.java].state
-
     private fun state(): String {
-        val state = cropper ?: return "cropper=1|ready=0"
+        val state = own.state
         val frame = state.frame
         return (listOf(
             "cropper=1",
@@ -47,7 +44,7 @@ class ProbeCropper(private val screen: PageCropper) {
     }
 
     private fun set(frame: String?, all: String?): String {
-        val state = cropper ?: return "error=state"
+        val state = own.state
         if (!state.isReady) return "error=ready"
         val values = frame?.split(',')?.mapNotNull(String::toFloatOrNull)?.takeIf { it.size == 4 } ?: return "error=frame"
         state.resume(values[0], values[1], values[2], values[3], all = all == "1", question = false, spot = null)
@@ -55,19 +52,18 @@ class ProbeCropper(private val screen: PageCropper) {
     }
 
     private fun save(): String {
-        val state = cropper ?: return "error=state"
-        if (!state.isReady) return "error=ready"
-        screen.onSave()
+        if (!own.state.isReady) return "error=ready"
+        own.onSave()
         return "ok=1"
     }
 
     private fun back() {
-        screen.onBack()
+        own.onBack()
     }
 
     private fun discard(): String {
-        if (cropper?.isReady != true) return "error=ready"
-        screen.onDiscard()
+        if (!own.state.isReady) return "error=ready"
+        own.onDiscard()
         return "ok=1"
     }
 

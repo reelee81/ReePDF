@@ -61,19 +61,18 @@ import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.WriterProperties
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
-import hu.reelee81.reepdf.core.AppInstances
 import hu.reelee81.reepdf.core.AppSettings
+import hu.reelee81.reepdf.core.ChosenFile
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.IncomingFileKind
 import hu.reelee81.reepdf.core.IncomingFileKind.isSupportedImageFileName
 import hu.reelee81.reepdf.core.IncomingFileKind.isSupportedImageMime
-import hu.reelee81.reepdf.core.MainCropResult
+import hu.reelee81.reepdf.core.IncomingFiles
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainFailure
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainOperations
 import hu.reelee81.reepdf.core.MainPages
-import hu.reelee81.reepdf.core.MainPlacerResult
 import hu.reelee81.reepdf.core.MainProgressText
 import hu.reelee81.reepdf.core.MainScreenSaved
 import hu.reelee81.reepdf.core.MainSettings
@@ -122,7 +121,6 @@ import hu.reelee81.reepdf.viewer.MainListCells
 import hu.reelee81.reepdf.viewer.MainListPlatform
 import hu.reelee81.reepdf.viewer.MainListView
 import hu.reelee81.reepdf.viewer.MainOperationShell
-import hu.reelee81.reepdf.viewer.MainPlacerRequest
 import hu.reelee81.reepdf.viewer.MainReload
 import hu.reelee81.reepdf.viewer.MainRootView
 import hu.reelee81.reepdf.viewer.MainScreenMessage
@@ -137,6 +135,7 @@ import hu.reelee81.reepdf.viewer.MainStart
 import hu.reelee81.reepdf.viewer.MainStarter
 import hu.reelee81.reepdf.viewer.MainStartupShell
 import hu.reelee81.reepdf.viewer.MainTick
+import hu.reelee81.reepdf.viewer.MainViewerRequest
 import hu.reelee81.reepdf.viewer.MainWork
 import hu.reelee81.reepdf.viewer.MainWorkKind
 import hu.reelee81.reepdf.viewer.MainWorkspaceRead
@@ -150,6 +149,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
@@ -183,6 +183,7 @@ class MainActivity : AppCompatActivity() {
         private val pendingIncomingFiles = HashSet<String>()
         private var incomingSequence = 0L
         private val signatureNames = Any()
+        private val sessions = AtomicInteger()
 
         private fun isPendingIncoming(file: File): Boolean =
             synchronized(pendingIncomingFiles) { file.name in pendingIncomingFiles }
@@ -194,14 +195,8 @@ class MainActivity : AppCompatActivity() {
 
     private val cacheRoot: File by lazy { File(applicationInfo.dataDir, "cache") }
     private val settings: AppSettings by lazy { AndroidSettings.of(this) }
-    private val instances: AppInstances by lazy { AndroidInstances.of(this) }
-    private val instance = object : AppInstances.Window {
-        override val isClosing: Boolean
-            get() = isFinishing && !isChangingConfigurations
-
-        override fun seesEarlier(): Boolean =
-            (!isTaskRoot && !AndroidInstances.isCleared(intent)) || AndroidInstances.hasOtherTask(this@MainActivity)
-    }
+    private val task = AndroidTask(this)
+    private var session = 0
 
     private lateinit var frame: FrameLayout
     private lateinit var locales: LocaleList
@@ -212,7 +207,8 @@ class MainActivity : AppCompatActivity() {
     internal val panelPlaces = MainPanelPlaces()
     internal val mainRoot = MainRootView()
 
-    private val touches = MainTouchFilter({ screen.list.dragging }, { screen.fingerUp() }, ::dispatchOwnerTouch)
+    private val touches =
+        MainTouchFilter({ screen.own }, { screen.list.dragging }, { screen.fingerUp() }, ::dispatchOwnerTouch) { super.dispatchTouchEvent(it) }
 
     internal val hasFinger: Boolean
         get() = touches.isDown
@@ -284,8 +280,6 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this@MainActivity, getString(R.string.signature_image_invalid), Toast.LENGTH_LONG).show()
                 MainScreenMessage.TemporaryPdfNotFound ->
                     Toast.makeText(this@MainActivity, getString(R.string.temporary_pdf_not_found), Toast.LENGTH_LONG).show()
-                MainScreenMessage.EditorOpenError ->
-                    Toast.makeText(this@MainActivity, getString(R.string.editor_open_error), Toast.LENGTH_LONG).show()
                 MainScreenMessage.SignatureDeleteFailed ->
                     Toast.makeText(this@MainActivity, getString(R.string.failed_to_delete_signature), Toast.LENGTH_SHORT).show()
             }
@@ -401,7 +395,7 @@ class MainActivity : AppCompatActivity() {
 
         override fun clearWorkspace() = clearCacheDir()
 
-        override fun cleanupAfterSave() {
+        override fun cleanupOutput() {
             lifecycleScope.launch(Dispatchers.IO) { runCatching { cleanupCacheExceptTemps() } }
         }
 
@@ -425,19 +419,11 @@ class MainActivity : AppCompatActivity() {
             get() = isFinishing || isDestroyed
 
         override val covered: Boolean
-            get() = AndroidInstances.isCovered(this@MainActivity)
+            get() = task.isCovered
 
-        override val waitingFiles: StateFlow<Int>
-            get() = instances.waiting.count
-
-        override fun takeWaiting(): SharedFiles? = instances.take(instance)
-
-        override suspend fun readShared(work: MainWork, files: SharedFiles) {
-            try {
-                readSharedFiles(work, files)
-            } finally {
-                instances.waiting.done(files)
-            }
+        override suspend fun readFiles(work: MainWork, files: IncomingFiles) = when (files) {
+            is SharedFiles -> readSharedFiles(work, files)
+            is ChosenFile -> importUris(work, listOf(files.address.toUri()), detectImages = true)
         }
 
         override suspend fun readSavedArrays(): PageArrays? {
@@ -464,7 +450,7 @@ class MainActivity : AppCompatActivity() {
 
         override fun scrollRoot(y: Int) = mainRoot.scrollTo(y)
 
-        override fun editedInViewer(uri: String) = handleEditedPdfFromViewer(uri.toUri())
+        override fun editedInViewer(path: String) = handleEditedPdfFromViewer(File(path))
 
         override fun abandonWorkspace(ready: suspend () -> Boolean) = clearCacheDir(ready)
     }
@@ -474,7 +460,7 @@ class MainActivity : AppCompatActivity() {
             if (shown) securePasswordWindow() else releasePasswordWindow()
         }
 
-        override fun exitApp() = finishAndRemoveTask()
+        override fun exitApp() = task.close()
 
         override fun openBatterySettings() {
             try {
@@ -555,26 +541,6 @@ class MainActivity : AppCompatActivity() {
             signaturePickerLauncher.launch(intent)
         }
 
-        override fun openPlacer(request: MainPlacerRequest): Boolean = runCatching {
-            signaturePlacerLauncher.launch(
-                Intent(this@MainActivity, SignaturePlacer::class.java)
-                    .putExtra(SignaturePlacer.EXTRA_PATH, nupTempFile().absolutePath)
-                    .putExtra(SignaturePlacer.EXTRA_PAGE_INDEX, request.group)
-                    .putExtra(SignaturePlacer.EXTRA_SIGNATURE, request.path)
-                    .putExtra(SignaturePlacer.EXTRA_PAGE_WIDTH_MM, request.pageWidthMm)
-                    .putExtra(SignaturePlacer.EXTRA_PAGE_HEIGHT_MM, request.pageHeightMm)
-                    .putExtra(SignaturePlacer.EXTRA_SIGNATURE_WIDTH_MM, request.signatureWidthMm)
-                    .putExtra(SignaturePlacer.EXTRA_SIGNATURE_HEIGHT_MM, request.signatureHeightMm)
-                    .putExtra(SignaturePlacer.EXTRA_MAX_X_MM, request.maxXMm)
-                    .putExtra(SignaturePlacer.EXTRA_MAX_Y_MM, request.maxYMm)
-                    .putExtra(SignaturePlacer.EXTRA_START_X_MM, request.startXMm)
-                    .putExtra(SignaturePlacer.EXTRA_START_Y_MM, request.startYMm)
-                    .putExtra(SignaturePlacer.EXTRA_DPI_INDEX, request.dpiIndex)
-                    .putExtra(SignaturePlacer.EXTRA_SCAN_EFFECT, request.scanEffect)
-                    .putExtra(SignaturePlacer.EXTRA_GRAYSCALE, request.grayscale)
-            )
-        }.isSuccess
-
         override fun sign(request: MainSignRequest) = signSelectedPagesOnSourceTemp(request)
     }
 
@@ -598,7 +564,7 @@ class MainActivity : AppCompatActivity() {
     private val listActions = object : MainListActions {
         override fun open(slot: Int) = openNupPdf(screen.list.group(slot))
 
-        override fun crop(slot: Int) = openPageCropper(slot)
+        override fun crop(slot: Int) = screen.own.openCropper(slot)
     }
 
     private val panelActions = object : MainPanelActions {
@@ -613,12 +579,12 @@ class MainActivity : AppCompatActivity() {
         screen.thumbnails.finished(key, image)
     }
 
-    internal val screen: MainScreenState by lazy {
-        MainScreenState(
-            lifecycleScope, screenSettings, screenProfiles, screenShell, screenRunner, screenWork, screenStartup, PdfOperations.stateBackup,
-            screenDialogs, screenSignatures, listView, thumbnailRenderer, BuildConfig.VERSION_NAME
-        )
-    }
+    private val ownScreens = AndroidOwnScreens(this, ::nupTempFile, ::sourceDir, ::leaveFields, ::applySystemBars)
+
+    internal val screen: MainScreenState = MainScreenState(
+        lifecycleScope, screenSettings, screenProfiles, screenShell, screenRunner, screenWork, screenStartup, PdfOperations.stateBackup, screenDialogs,
+        screenSignatures, ownScreens, listView, thumbnailRenderer, BuildConfig.VERSION_NAME
+    )
 
     internal val orientationLocked: Boolean
         get() = orientationLockPrevRequested != null
@@ -675,21 +641,7 @@ class MainActivity : AppCompatActivity() {
 
     private val pdfPickerLauncher = AwayLauncher { result ->
         if (result.resultCode == RESULT_OK && result.data != null) {
-            result.data?.data?.let { handlePdfUri(it) }
-        }
-    }
-
-    private val pdfViewerLauncher = AwayLauncher { result ->
-        val editedUri = result.data
-            ?.getStringExtra(PdfViewer.EXTRA_OUTPUT_URI)
-            ?.toUri()
-
-        if (result.resultCode == RESULT_OK && editedUri != null) {
-            screen.startup.viewerArrived(editedUri.toString())
-        } else {
-            lifecycleScope.launch(Dispatchers.IO) {
-                cleanupCacheExceptTemps()
-            }
+            result.data?.data?.let { screen.works.receive(ChosenFile(it.toString())) }
         }
     }
 
@@ -698,14 +650,6 @@ class MainActivity : AppCompatActivity() {
             val uri = result.data?.data
             uri?.let { copySignatureToAppDir(it) }
         }
-    }
-
-    private val signaturePlacerLauncher = AwayLauncher { result ->
-        screen.startup.placerArrived(placerResultOf(result.data, result.resultCode == RESULT_OK))
-    }
-
-    private val pageCropperLauncher = AwayLauncher { result ->
-        screen.startup.cropArrived(cropResultOf(result.data, result.resultCode == RESULT_OK))
     }
 
     private val saveDocumentLauncher = AwayLauncher { result ->
@@ -725,14 +669,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
 
-        val received = savedInstanceState == null && receiveShared(intent)
-        if (received || !instances.begin(instance, restored = savedInstanceState != null)) {
-            super.onCreate(savedInstanceState)
-            if (received) passToEntry() else stepAside()
-            return
-        }
-
         serviceScreen.show()
+        session = if (savedInstanceState == null) sessions.incrementAndGet() else sessions.get()
         if (savedInstanceState == null) {
             screen.operations.freshStart()
         }
@@ -779,6 +717,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
         setContentView(frame)
+        ownScreens.follow(frame)
         frame.post {
             Looper.myQueue().addIdleHandler {
                 if (!isDestroyed) mainRoot.prepareLayer()
@@ -799,10 +738,11 @@ class MainActivity : AppCompatActivity() {
 
         frame.post { screen.thumbnails.requestFirst() }
 
+        if (savedInstanceState == null) receiveShared(intent)
         intent = Intent()
 
         savedInstanceState?.let(::adoptOrientationLock)
-        screen.startup.restore(savedInstanceState?.mainScreen())
+        screen.restore(savedInstanceState?.mainWindow())
 
         if (savedInstanceState == null) {
             requestNotificationPermissionIfNeeded()
@@ -811,26 +751,6 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = screen.back()
         })
-    }
-
-    private fun passToEntry() {
-        startActivity(AndroidInstances.entryIntent(this))
-        finishAndRemoveTask()
-    }
-
-    private fun stepAside() {
-        if (!isTaskRoot) {
-            AndroidInstances.openBack(this)
-            finish()
-            return
-        }
-        if (Build.VERSION.SDK_INT >= VERSION_CODES.Q) {
-            AndroidInstances.otherTasks(this).firstOrNull()?.moveToFront()
-            finishAndRemoveTask()
-        } else {
-            finishAndRemoveTask()
-            if (AndroidInstances.otherTasks(this).isNotEmpty()) startActivity(AndroidInstances.launchIntent(this))
-        }
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -862,7 +782,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (!::frame.isInitialized) return
         applySystemBars()
 
         val current = resources.configuration.locales
@@ -873,8 +792,11 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch { settings.inBackground { screenProfiles.localizeTemplates() } }
     }
 
-    private fun applySystemBars() = SystemBarsCompat.applyBars(this, R.color.app_background_color) {
-        onApplyThemeResource(resources.newTheme(), R.style.Theme_ReePDF, false)
+    private fun applySystemBars() {
+        val own = screen.own.isOpen
+        SystemBarsCompat.applyBars(this, if (own) R.color.pdf_viewer_sb_bg_color else R.color.app_background_color) {
+            onApplyThemeResource(resources.newTheme(), if (own) R.style.Theme_ReePDF_PdfViewer else R.style.Theme_ReePDF, false)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -885,7 +807,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             null
         }
-        outState.putMainScreen(screen.startup.saved(spot))
+        outState.putMainWindow(screen.saved(spot))
         orientationLockPrevRequested?.let {
             outState.putInt(STATE_ORIENTATION_PREVIOUS, it)
             outState.putInt(STATE_ORIENTATION_FIXED, orientationLockFixed)
@@ -942,10 +864,8 @@ class MainActivity : AppCompatActivity() {
         setIntent(Intent())
     }
 
-    private fun receiveShared(intent: Intent): Boolean {
-        val files = intent.sharedFiles() ?: return false
-        instances.receive(files)
-        return true
+    private fun receiveShared(intent: Intent) {
+        intent.sharedFiles()?.let(screen.works::receive)
     }
 
     private suspend fun readSharedFiles(work: MainWork, files: SharedFiles) {
@@ -1005,7 +925,7 @@ class MainActivity : AppCompatActivity() {
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean = touches.dispatch(ev)
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode != KeyEvent.KEYCODE_MENU) return super.dispatchKeyEvent(event)
+        if (event.keyCode != KeyEvent.KEYCODE_MENU || screen.own.isOpen) return super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_UP) screen.menu.keyPressed()
         return true
     }
@@ -1040,6 +960,11 @@ class MainActivity : AppCompatActivity() {
         return handled
     }
 
+    private fun leaveFields() {
+        hideKeyboard()
+        leavePanelField()
+    }
+
     private fun leavePanelField() {
         val root = findViewById<View>(android.R.id.content) ?: return
         val focusable = root.isFocusableInTouchMode
@@ -1056,10 +981,7 @@ class MainActivity : AppCompatActivity() {
     override fun onRestoreInstanceState(savedInstanceState: Bundle) {
         super.onRestoreInstanceState(savedInstanceState)
 
-        window?.decorView?.post {
-            hideKeyboard()
-            leavePanelField()
-        }
+        if (!screen.own.isOpen) window?.decorView?.post(::leaveFields)
     }
 
     private fun watchFreeArea() {
@@ -1067,6 +989,7 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(decor) { view, insets ->
             val applied = ViewCompat.onApplyWindowInsets(view, insets)
             showFreeArea(insets)
+            ownScreens.decorInsetsApplied(insets)
             applied
         }
         decor.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ -> showFreeArea(ViewCompat.getRootWindowInsets(view)) }
@@ -1082,20 +1005,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun fileNameTemplates(): FileNameTemplates =
         FileNameTemplates(getString(R.string.default_tmpl_reeprofile1), getString(R.string.default_tmpl_reeprofile2))
-
-    private fun placerResultOf(intent: Intent?, saved: Boolean): MainPlacerResult? {
-        val path = intent?.getStringExtra(SignaturePlacer.EXTRA_SIGNATURE) ?: return null
-        if (saved && (!intent.hasExtra(SignaturePlacer.EXTRA_X_MM) || !intent.hasExtra(SignaturePlacer.EXTRA_Y_MM))) return null
-        return MainPlacerResult(
-            saved,
-            intent.getFloatExtra(SignaturePlacer.EXTRA_X_MM, 0f),
-            intent.getFloatExtra(SignaturePlacer.EXTRA_Y_MM, 0f),
-            path,
-            intent.getIntExtra(SignaturePlacer.EXTRA_DPI_INDEX, 0),
-            intent.getBooleanExtra(SignaturePlacer.EXTRA_SCAN_EFFECT, false),
-            intent.getBooleanExtra(SignaturePlacer.EXTRA_GRAYSCALE, false)
-        )
-    }
 
     private fun copySignatureToAppDir(uri: Uri) {
         screen.works.startWhenFree(MainWorkKind.SIGNATURE_IMAGE) { work ->
@@ -1179,21 +1088,18 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
 
-        if (!::frame.isInitialized) {
-            instances.end(instance)
-            super.onDestroy()
-            return
-        }
-
         serviceScreen.hide()
+        ownScreens.destroyed()
 
         runCatching {
-            frame.removeCallbacks(progressTicker)
-            frame.removeCallbacks(workspaceFilesCheck)
+            if (::frame.isInitialized) {
+                frame.removeCallbacks(progressTicker)
+                frame.removeCallbacks(workspaceFilesCheck)
+            }
         }.onFailure {
         }
 
-        screen.destroyed(finishing = instance.isClosing, owner = instances.end(instance))
+        screen.destroyed(finishing = isFinishing && !isChangingConfigurations, newest = session == sessions.get())
         super.onDestroy()
     }
 
@@ -1247,10 +1153,6 @@ class MainActivity : AppCompatActivity() {
             )
         }
         pdfPickerLauncher.launch(i)
-    }
-
-    private fun handlePdfUri(uri: Uri) {
-        screen.works.startWhenFree(MainWorkKind.READING_FILE) { work -> importUris(work, listOf(uri), detectImages = true) }
     }
 
     private suspend fun importUris(work: MainWork, uris: List<Uri>, detectImages: Boolean) {
@@ -1631,31 +1533,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-    private fun openPageCropper(slot: Int) {
-        val start = screen.list.cropperStart(slot) ?: return
-        pageCropperLauncher.launch(
-            Intent(this, PageCropper::class.java)
-                .putExtra(PageCropper.EXTRA_SOURCE_DIR, sourceDir().absolutePath)
-                .putExtra(PageCropper.EXTRA_SOURCE_PAGE, start.firstPage)
-                .putExtra(PageCropper.EXTRA_TURNS, start.quarterTurns)
-                .putExtra(PageCropper.EXTRA_GROUP, screen.list.group(slot))
-                .putExtra(PageCropper.EXTRA_FRAME, start.frame)
-                .putExtra(PageCropper.EXTRA_ALL_PAGES, start.allPages)
-        )
-    }
-
-    private fun cropResultOf(intent: Intent?, saved: Boolean): MainCropResult? {
-        if (intent == null || !intent.hasExtra(PageCropper.EXTRA_ALL_PAGES)) return null
-        val frame = intent.getFloatArrayExtra(PageCropper.EXTRA_FRAME)?.takeIf { it.size == 4 }
-        if (saved && frame == null) return null
-        return MainCropResult(
-            intent.getIntExtra(PageCropper.EXTRA_GROUP, -1),
-            intent.getIntExtra(PageCropper.EXTRA_TURNS, 0),
-            intent.getBooleanExtra(PageCropper.EXTRA_ALL_PAGES, false),
-            if (saved) frame else null
-        )
-    }
-
     private fun startLayoutChange(start: MainStart): Long? {
         val change = when (val change = start.change ?: return null) {
             is MainChange.Crop -> PdfLayoutChangeOperation.Change.Crop(change.group, change.crop, change.allPages)
@@ -1784,16 +1661,6 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-    private fun ownCacheFileFor(uri: Uri): File? {
-        if (uri.scheme != "content" || uri.authority != "$packageName.provider") return null
-        val segments = uri.pathSegments
-        if (segments.size != 2 || segments[0] != "cache") return null
-        val name = segments[1]
-        if (name.isEmpty() || name.contains('/') || name == "." || name == "..") return null
-        val file = File(cacheDir, name)
-        return file.takeIf { it.isFile && it.parentFile?.canonicalPath == cacheDir.canonicalPath }
-    }
-
     override fun onStart() {
         super.onStart()
 
@@ -1821,7 +1688,7 @@ class MainActivity : AppCompatActivity() {
         PdfOperations.cleaner.clear({ app.cacheDir }, { it.name in keep || isPendingIncoming(it) }, { !runner.state.value.isBusy })
     }
 
-    private fun handleEditedPdfFromViewer(uri: Uri) {
+    private fun handleEditedPdfFromViewer(edited: File) {
         screen.operations.start(PdfOperationKind.VIEWER_EDIT, MainStarter.RESULT) { start ->
             val operation = PdfViewerEditOperation(
                 files = operationFiles(),
@@ -1836,24 +1703,11 @@ class MainActivity : AppCompatActivity() {
                     selected = start.selected
                 ),
                 progress = operationProgress(ProgressMath.THUMBNAIL_PHASE_START),
-                copyEdited = { work -> copyEditedFromViewer(uri, work) },
+                copyEdited = { work -> if (!edited.renameTo(work)) edited.copyTo(work, overwrite = true) },
                 warn = { warning, error -> Log.w("PdfMuPdfFitBounds", warning, error) }
             )
 
             runOperation(start, onCancelled = operation::restoreIfBackedUp, work = operation::execute)
-        }
-    }
-
-    @WorkerThread
-    private fun copyEditedFromViewer(uri: Uri, work: File) {
-        val editedFile = ownCacheFileFor(uri)
-        if (editedFile == null || !editedFile.renameTo(work)) {
-            contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(work).use { output ->
-                    input.copyTo(output)
-                    output.flush()
-                }
-            } ?: throw IOException(getString(R.string.input_stream_is_null))
         }
     }
 
@@ -1874,20 +1728,6 @@ class MainActivity : AppCompatActivity() {
                     OpenResult(opened.file, initialPageIndex, opened.name)
                 }
             )
-        }
-    }
-
-    private fun openInViewer(result: OpenResult) {
-        try {
-            pdfViewerLauncher.launch(
-                Intent(this, PdfViewer::class.java).apply {
-                    putExtra(PdfViewer.EXTRA_PATH, result.file.absolutePath)
-                    putExtra(PdfViewer.EXTRA_TITLE, result.name)
-                    putExtra(PdfViewer.EXTRA_INITIAL_PAGE_INDEX, result.pageIndex)
-                }
-            )
-        } catch (e: Exception) {
-            Toast.makeText(this, getString(R.string.failed_to_open_pdf_with_msg, e.message), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1920,7 +1760,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun deliverOutput(kind: PdfOperationKind?, result: PdfOperationResult?) {
         if (result is OpenResult) {
-            openInViewer(result)
+            screen.own.openViewer(MainViewerRequest(result.file.absolutePath, result.name, result.pageIndex))
             return
         }
 
@@ -2119,9 +1959,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        screen.own.trimMemory()
+    }
+
     override fun onResume() {
         super.onResume()
         resumeProcessingService()
+        ownScreens.resumed()
         screen.menu.notificationsTurned(PdfProcessingNotifications.areOn(this))
         screen.resumed()
 

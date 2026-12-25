@@ -56,7 +56,6 @@ interface MainSignatureShell {
     suspend fun size(path: String): MainImageSize
     suspend fun delete(path: String): Boolean
     fun pickNew()
-    fun openPlacer(request: MainPlacerRequest): Boolean
     fun sign(request: MainSignRequest)
 }
 
@@ -193,7 +192,7 @@ class MainScreenSignatures internal constructor(
                 scanEffect = chooser.scanEffect,
                 grayscale = chooser.grayscale
             )
-            if (!files.openPlacer(request)) shell.tell(MainScreenMessage.EditorOpenError)
+            screen.own.openPlacer(request)
         }
     }
 

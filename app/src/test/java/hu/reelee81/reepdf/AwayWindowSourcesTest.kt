@@ -16,18 +16,29 @@ class AwayWindowSourcesTest {
             uses("""registerForActivityResult\(ActivityResultContracts\.StartActivityForResult\(\)\) \{ result ->\s+screen\.away\.answered\(\)\s+onAnswer\(result\)""")
         )
         assertEquals(mapOf("MainActivity.kt" to 1), uses("""screen\.away\.open \{ launcher\.launch\(intent\) }"""))
-        assertEquals(mapOf("MainActivity.kt" to 8), uses(""" = AwayLauncher \{ result ->"""))
+        assertEquals(mapOf("MainActivity.kt" to 5), uses(""" = AwayLauncher \{ result ->"""))
         assertEquals(mapOf("MainActivity.kt" to 1), uses("""\.away\.answered\("""))
         assertEquals(emptyMap<String, Int>(), uses("""\b(startActivityForResult)\("""))
     }
 
     @Test
-    fun theSystemTellsWhetherAWindowIsAboveTheMainScreen() {
+    fun theSystemTellsWhetherAWindowIsAboveTheMainScreenAlsoWhenOneWasLeftBelowIt() {
+        assertEquals(mapOf("MainActivity.kt" to 1), uses("""override val covered: Boolean\s+get\(\) = task\.isCovered"""))
+        assertEquals(mapOf("AndroidTask.kt" to 1), uses("""info\.numActivities > if \(info\.baseActivity == screen\.componentName\) 1 else 2 }"""))
         assertEquals(
-            mapOf("MainActivity.kt" to 1),
-            uses("""override val covered: Boolean\s+get\(\) = AndroidInstances\.isCovered\(this@MainActivity\)""")
+            mapOf("AndroidTask.kt" to 1),
+            uses("""info\.numActivities > 0 && \(Build\.VERSION\.SDK_INT < Build\.VERSION_CODES\.Q \|\| info\.taskId == screen\.taskId\)""")
         )
-        assertEquals(mapOf("AndroidInstances.kt" to 1), uses("""info\.taskId == screen\.taskId\) && info\.numActivities > 1"""))
+    }
+
+    @Test
+    fun theExitClosesTheTaskWithAWindowLeftBelowAndInAnyCaseTheScreen() {
+        assertEquals(mapOf("MainActivity.kt" to 1), uses("""override fun exitApp\(\) = task\.close\(\)"""))
+        assertEquals(
+            mapOf("AndroidTask.kt" to 1),
+            uses("""if \(screen\.isTaskRoot \|\| own \{ task, _ -> task\.finishAndRemoveTask\(\) } == null\) screen\.finishAndRemoveTask\(\)""")
+        )
+        assertEquals(mapOf("AndroidTask.kt" to 2), uses("""\b(finishAndRemoveTask)\(\)"""))
     }
 
     @Test
@@ -42,111 +53,37 @@ class AwayWindowSourcesTest {
     }
 
     @Test
-    fun theMainScreenPassesAFileOnAndAsksWhoOwnsTheAppBeforeAnythingElse() {
+    fun aFileGoesIntoTheQueueOfTheBrainOnceAndBeforeTheScreenIsRestored() {
         assertEquals(
             mapOf("MainActivity.kt" to 1),
-            uses(
-                """override fun onCreate\(savedInstanceState: Bundle\?\) \{\s+val received = savedInstanceState == null && receiveShared\(intent\)\s+""" +
-                    """if \(received \|\| !instances\.begin\(instance, restored = savedInstanceState != null\)\) \{"""
-            )
+            uses("""if \(savedInstanceState == null\) receiveShared\(intent\)\s+intent = Intent\(\)\s+savedInstanceState\?\.let\(::adoptOrientationLock\)\s+screen\.restore\(""")
         )
-        assertEquals(mapOf("MainActivity.kt" to 2), uses("""\b(receiveShared)\(intent\)"""))
-        assertEquals(mapOf("MainActivity.kt" to 1), uses("""super\.onNewIntent\(intent\)\s+receiveShared\(intent\)"""))
+        assertEquals(mapOf("MainActivity.kt" to 1), uses("""super\.onNewIntent\(intent\)\s+receiveShared\(intent\)\s+setIntent\(Intent\(\)\)"""))
+        assertEquals(mapOf("MainActivity.kt" to 1), uses("""intent\.sharedFiles\(\)\?\.let\(screen\.works::receive\)"""))
+        assertEquals(mapOf("MainActivity.kt" to 1), uses("""result\.data\?\.data\?\.let \{ screen\.works\.receive\(ChosenFile\(it\.toString\(\)\)\) }"""))
+        assertEquals(mapOf("MainActivity.kt" to 1), uses("""is ChosenFile -> importUris\(work, listOf\(files\.address\.toUri\(\)\), detectImages = true\)"""))
     }
 
     @Test
-    fun aMainScreenStartedIntoAClearedTaskNeverStartsAnother() {
+    fun onlyTheNewestScreenAnswersForTheWorkFolder() {
         assertEquals(
             mapOf("MainActivity.kt" to 1),
-            uses("""\(!isTaskRoot && !AndroidInstances\.isCleared\(intent\)\) \|\| AndroidInstances\.hasOtherTask\(this@MainActivity\)""")
+            uses("""session = if \(savedInstanceState == null\) sessions\.incrementAndGet\(\) else sessions\.get\(\)""")
         )
-        assertEquals(mapOf("AndroidInstances.kt" to 1), uses("""CLEARED = Intent\.FLAG_ACTIVITY_NEW_TASK or Intent\.FLAG_ACTIVITY_CLEAR_TASK"""))
-        assertEquals(mapOf("AndroidInstances.kt" to 1), uses("""start\.flags and CLEARED == CLEARED"""))
-    }
-
-    @Test
-    fun theAppIsOpenedOnlyByTheRuleThatClosesAWindowLeftAlone() {
-        assertEquals(mapOf("FileEntry.kt" to 1, "MainActivity.kt" to 1), uses("""AndroidInstances\.openBack\("""))
-        assertEquals(mapOf("MainActivity.kt" to 1), uses("""if \(!isTaskRoot\) \{\s+AndroidInstances\.openBack\(this\)\s+finish\(\)\s+return"""))
         assertEquals(
             mapOf("MainActivity.kt" to 1),
-            uses("""AndroidInstances\.otherTasks\(this\)\.isNotEmpty\(\)\) startActivity\(AndroidInstances\.launchIntent\(this\)\)""")
-        )
-        assertEquals(mapOf("MainActivity.kt" to 1), uses("""AndroidInstances\.launchIntent\("""))
-        assertEquals(mapOf("AndroidInstances.kt" to 1), uses("""FileTarget\.Cleared -> launchIntent\(context\)\.addFlags\(Intent\.FLAG_ACTIVITY_CLEAR_TASK\)"""))
-        assertEquals(mapOf("AndroidInstances.kt" to 1), uses("""name\?\.packageName != screen\.packageName -> FileTarget\.Window\.FOREIGN"""))
-    }
-
-    @Test
-    fun besideAWindowLeftAloneEveryWayBackNamesTheTaskOfTheApp() {
-        assertEquals(
-            mapOf("AndroidInstances.kt" to 1),
-            uses(
-                """own = FileTarget\.taskOf\(target, left\)\?\.let \{ tasks\[it]\.first }\s+""" +
-                    """if \(own == null \|\| !reaches\(own\) \{ it\.startActivity\(from, start, null\) }\) from\.startActivity\(start\)"""
-            )
-        )
-        assertEquals(mapOf("AndroidInstances.kt" to 2, "AndroidTextApps.kt" to 1), uses("""\.startActivity\("""))
-        assertEquals(
-            mapOf("AndroidInstances.kt" to 1),
-            uses("""ownTask\(leftOf\(tasks, screen\)\)\?\.let \{ reaches\(tasks\[it]\.first, ActivityManager\.AppTask::moveToFront\) }""")
-        )
-        assertEquals(
-            mapOf("NotificationReturn.kt" to 1),
-            uses("""if \(isTaskRoot\) \{\s+startActivity\(Intent\.makeRestartActivityTask\(.*\)\s+} else \{\s+AndroidInstances\.raiseOwn\(this\)\s+}\s+finish\(\)""")
-        )
-        assertEquals(mapOf("AndroidInstances.kt" to 4, "PdfProcessingNotifications.kt" to 1), uses("""FLAG_ACTIVITY_NEW_TASK"""))
-    }
-
-    @Test
-    fun theProbeComesBackAsTheNotificationDoes() {
-        val notification = sources.single { it.name == "NotificationReturn.kt" }.readText()
-        assertEquals(notification.replace("NotificationReturn", "ProbeReturn"), File("src/debug/java/hu/reelee81/reepdf/ProbeReturn.kt").readText())
-    }
-
-    @Test
-    fun theFileEntryKeepsTheFilesBeforeItOpensTheAppAndCloses() {
-        assertEquals(
-            mapOf("FileEntry.kt" to 1),
-            uses(
-                """files = intent\.sharedFiles\(\)\s+files\?\.let\(AndroidInstances\.of\(this\)::receive\)\s+""" +
-                    """if \(files != null \|\| intent\.action == ACTION_RECEIVED\) AndroidInstances\.openFiles\(this\) else """ +
-                    """AndroidInstances\.openBack\(this\)\s+finish\(\)"""
-            )
+            uses("""screen\.destroyed\(finishing = isFinishing && !isChangingConfigurations, newest = session == sessions\.get\(\)\)""")
         )
     }
 
     @Test
-    fun onlyTheEntryDecidesWhatAFileClosesAndAlwaysFromATaskOfItsOwn() {
-        assertEquals(mapOf("FileEntry.kt" to 1), uses("""AndroidInstances\.openFiles\("""))
-        assertEquals(mapOf("MainActivity.kt" to 1), uses("""AndroidInstances\.entryIntent\("""))
-        assertEquals(mapOf("MainActivity.kt" to 1), uses("""if \(received\) passToEntry\(\) else stepAside\(\)\s+return"""))
+    fun theNotificationOpensTheAppAsTheIconDoes() {
         assertEquals(
-            mapOf("MainActivity.kt" to 1),
-            uses("""fun passToEntry\(\) \{\s+startActivity\(AndroidInstances\.entryIntent\(this\)\)\s+finishAndRemoveTask\(\)""")
+            mapOf("PdfProcessingNotifications.kt" to 1),
+            uses("""Intent\.makeMainActivity\(ComponentName\(context, MainActivity::class\.java\)\)\.addFlags\(Intent\.FLAG_ACTIVITY_NEW_TASK\)""")
         )
-        assertEquals(
-            mapOf("AndroidInstances.kt" to 1),
-            uses("""ACTION_RECEIVED, null, context, FileEntry::class\.java\)\s+\.addFlags\(Intent\.FLAG_ACTIVITY_NEW_TASK or Intent\.FLAG_ACTIVITY_MULTIPLE_TASK\)""")
-        )
-        assertEquals(
-            mapOf("AndroidInstances.kt" to 1),
-            uses("""screen is FileEntry && name == screen\.componentName && !screen\.isTaskRoot -> FileTarget\.Window\.ENTRY""")
-        )
-    }
-
-    @Test
-    fun everyOwnScreenOpenedAboveTheMainOneFollowsTheWaitingFiles() {
-        val main = sources.single { it.name == "MainActivity.kt" }.readText()
-        val opened = Regex("""Intent\(this(?:@MainActivity)?, (\w+)::class\.java\)""").findAll(main).map { it.groupValues[1] }.toSet()
-        assertEquals(setOf("PdfViewer", "SignaturePlacer", "PageCropper"), opened)
-        assertEquals(opened.associate { "$it.kt" to 1 }, uses("""AndroidInstances\.follow\(this, state\.waitingFiles\)"""))
-    }
-
-    @Test
-    fun aRightToASharedFileIsTakenBackOnlyFromThisApp() {
-        assertEquals(mapOf("AndroidInstances.kt" to 1), uses("""\.revokeUriPermission\("""))
-        assertEquals(mapOf("AndroidInstances.kt" to 1), uses("""\.revokeUriPermission\(context\.packageName, """))
+        assertEquals(mapOf("PdfProcessingNotifications.kt" to 1), uses("""FLAG_ACTIVITY_NEW_TASK"""))
+        assertEquals(mapOf("AndroidTextApps.kt" to 1), uses("""\.startActivity\("""))
     }
 
     private fun uses(pattern: String): Map<String, Int> =

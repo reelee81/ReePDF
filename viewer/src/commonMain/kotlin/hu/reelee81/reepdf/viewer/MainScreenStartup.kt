@@ -1,5 +1,6 @@
 package hu.reelee81.reepdf.viewer
 
+import hu.reelee81.reepdf.core.IncomingFiles
 import hu.reelee81.reepdf.core.MainCropResult
 import hu.reelee81.reepdf.core.MainPlacerResult
 import hu.reelee81.reepdf.core.MainScreenRestore
@@ -7,12 +8,10 @@ import hu.reelee81.reepdf.core.MainScreenSaved
 import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PdfCrops
 import hu.reelee81.reepdf.core.PdfOperationScreen
-import hu.reelee81.reepdf.core.SharedFiles
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -21,14 +20,12 @@ class MainWorkspaceRead(val nup: Boolean, val parts: Boolean, val current: Boole
 interface MainStartupShell {
     val ending: Boolean
     val covered: Boolean
-    val waitingFiles: StateFlow<Int>
-    fun takeWaiting(): SharedFiles?
-    suspend fun readShared(work: MainWork, files: SharedFiles)
+    suspend fun readFiles(work: MainWork, files: IncomingFiles)
     suspend fun readSavedArrays(): PageArrays?
     suspend fun readWorkspace(): MainWorkspaceRead
     fun observe()
     fun scrollRoot(y: Int)
-    fun editedInViewer(uri: String)
+    fun editedInViewer(path: String)
     fun abandonWorkspace(ready: suspend () -> Boolean)
 }
 
@@ -77,15 +74,15 @@ class MainScreenStartup internal constructor(
                 if (plan.recreated) {
                     operations.showUpdate(null)
                     work.lockOrientation()
+                } else {
+                    finish()
                 }
                 operations.reload(
                     MainReload(plan.firstVisible, plan.firstOffset, restorePrevious = !plan.recreated, selected = plan.selected, thumbnailsFrom = 0)
                 ) {
-                    afterArrays {
-                        if (plan.recreated) {
-                            operations.hideUpdate()
-                            work.unlockOrientation()
-                        }
+                    if (plan.recreated) afterArrays {
+                        operations.hideUpdate()
+                        work.unlockOrientation()
                         finish()
                     }
                 }
@@ -97,18 +94,18 @@ class MainScreenStartup internal constructor(
         if (saved != null) screen.works.takeWaiting()
     }
 
-    fun placerArrived(result: MainPlacerResult?) {
+    fun placerArrived(result: MainPlacerResult) {
         placer = result
         applyResults()
     }
 
-    fun cropArrived(result: MainCropResult?) {
+    fun cropArrived(result: MainCropResult) {
         takeCrop(result)
         applyResults()
     }
 
-    fun viewerArrived(uri: String) {
-        viewer = uri
+    fun viewerArrived(path: String) {
+        viewer = path
         applyResults()
     }
 
@@ -241,7 +238,6 @@ class MainScreenStartup internal constructor(
 
     private fun applyCrop(result: MainCropResult) {
         val frame = result.frame ?: return
-        if (result.group < 0) return
         val crop = PdfCrops.fromDisplay(frame[0], frame[1], frame[2], frame[3], result.quarterTurns)
         screen.operations.crop(result.group, crop, result.allPages)
     }
@@ -249,7 +245,7 @@ class MainScreenStartup internal constructor(
     private fun workspaceDecision(): MainScreenRestore.WorkspaceCheck {
         val operations = screen.operations
         return MainScreenRestore.workspaceCheck(
-            ending = shell.ending || screen.away.isOpen,
+            ending = shell.ending || screen.isAway,
             pages = screen.list.count,
             takesIncoming = operations.busy().takesIncoming,
             rebuilding = operations.rebuilding

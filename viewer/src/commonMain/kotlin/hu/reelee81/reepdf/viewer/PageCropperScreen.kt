@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -66,6 +68,7 @@ fun PageCropperScreen(
     val edgeStep = with(density) { AUTO_SCROLL_STEP.toPx() }
     val motion = remember { ViewerMotion() }
     val clock = rememberCoroutineScope()
+    val title = stringResource(Res.string.crop_title)
     var origin by remember { mutableStateOf(Offset.Zero) }
     val currentExclude by rememberUpdatedState(excludeGestures)
     LaunchedEffect(state, markSlop) {
@@ -73,7 +76,7 @@ fun PageCropperScreen(
             .collect { currentExclude(it) }
     }
     ViewerTooltipHost(colors, fontFamily, SCREEN_SIDE) {
-        Box(Modifier.fillMaxSize().background(colors.background)) {
+        Box(Modifier.fillMaxSize().background(colors.background).semantics { paneTitle = title }) {
             Column(Modifier.fillMaxSize()) {
                 val allPages = ViewerBarAction(
                     icon = if (state.allPages) ViewerIcons.allPagesOn else ViewerIcons.allPagesOff,
@@ -89,7 +92,7 @@ fun PageCropperScreen(
                     if (state.isReady) actions.onSave()
                 }
                 ViewerTopBar(
-                    title = stringResource(Res.string.crop_title),
+                    title = title,
                     actions = listOf(save, allPages, reset),
                     colors = colors,
                     background = colors.background,

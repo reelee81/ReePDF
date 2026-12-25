@@ -38,7 +38,7 @@ class MainScreenMenuTest {
     private val work = FakeWork(runner, calls)
     private val state = MainScreenState(
         scope, FakeSettings(store), FakeProfiles(), shell, runner, work, FakeStartup(calls), MainOperationBackup(), FakeDialogShell(calls),
-        FakeSignatureShell(calls), FakeListShell(calls), FakeRenderer(calls), "3.35"
+        FakeSignatureShell(calls), FakeOwnShell(calls), FakeListShell(calls), FakeRenderer(calls), "3.35"
     )
     private val menu = state.menu
     private val dialogs = state.dialogs

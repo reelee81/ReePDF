@@ -1,6 +1,7 @@
 package hu.reelee81.reepdf
 
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
@@ -8,6 +9,7 @@ import android.os.SystemClock
 
 object ProbeBurst {
     private const val LIMIT_MS = 8_000L
+    private const val ICON_FLAGS = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
     private val NAMES = listOf("k", "a", "b")
     private val handler = Handler(Looper.getMainLooper())
 
@@ -21,7 +23,7 @@ object ProbeBurst {
     fun withIcon(intent: Intent): String {
         val screen = ProbeScreens.main ?: return "main=0"
         val tap = command(intent.getStringExtra("a")) ?: return "error=args"
-        screen.startActivity(AndroidInstances.launchIntent(screen))
+        screen.startActivity(Intent.makeMainActivity(ComponentName(screen, MainActivity::class.java)).addFlags(ICON_FLAGS))
         return ProbeCommands(screen).run(tap)
     }
 
