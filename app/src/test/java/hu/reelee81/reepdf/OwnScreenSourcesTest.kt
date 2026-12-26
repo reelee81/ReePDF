@@ -43,6 +43,12 @@ class OwnScreenSourcesTest {
         assertEquals(1, uses(manifest, """android:windowSoftInputMode="""))
     }
 
+    @Test
+    fun thePlanOfASaveIsMadeInTheBackground() {
+        assertEquals(1, uses(shell, """withContext\(Dispatchers\.IO\) \{ document\.markPlan\(plan\) }"""))
+        assertEquals(1, uses(shell, """\.markPlan\("""))
+    }
+
     private fun source(name: String): String = File("src/main/java/hu/reelee81/reepdf/$name").readText()
 
     private fun uses(text: String, pattern: String): Int = Regex(pattern).findAll(text).count()

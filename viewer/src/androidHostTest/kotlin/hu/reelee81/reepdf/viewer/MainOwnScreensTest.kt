@@ -253,7 +253,7 @@ class MainOwnScreensTest {
         settle()
 
         assertFalse(own.isOpen)
-        assertEquals(1, calls.count { it == "cleanupOutput" })
+        assertEquals(1, calls.count { it == "cleanupLeftovers" })
         assertTrue(calls.none { it.startsWith("viewer ") })
     }
 
@@ -273,7 +273,7 @@ class MainOwnScreensTest {
         assertFalse("journal discard" in calls)
         state.back()
         assertEquals("viewer $EDITED", calls.last { it.startsWith("viewer ") })
-        assertFalse("cleanupOutput" in calls)
+        assertFalse("cleanupLeftovers" in calls)
     }
 
     @Test
@@ -301,7 +301,7 @@ class MainOwnScreensTest {
         assertSame(ViewerEditMessage.NothingToSave, viewer.state.editMessage)
         assertEquals(VIEWER.path, viewer.path)
         state.back()
-        assertEquals("cleanupOutput", calls.last { it.startsWith("viewer ") || it == "cleanupOutput" })
+        assertEquals("cleanupLeftovers", calls.last { it.startsWith("viewer ") || it == "cleanupLeftovers" })
     }
 
     @Test
@@ -316,7 +316,7 @@ class MainOwnScreensTest {
         viewer().onCancelWait()
 
         assertFalse(own.isOpen)
-        assertTrue("cleanupOutput" in calls)
+        assertTrue("cleanupLeftovers" in calls)
     }
 
     @Test
@@ -659,7 +659,7 @@ class MainOwnScreensTest {
         state.destroyed(finishing = false, newest = true)
 
         assertTrue("close pdf ${VIEWER.path}" in calls)
-        assertTrue(calls.none { it.startsWith("journal ") || it.startsWith("viewer ") || it == "cleanupOutput" })
+        assertTrue(calls.none { it.startsWith("journal ") || it.startsWith("viewer ") || it == "cleanupLeftovers" })
         assertNull(viewer.state.editor.journal)
     }
 
@@ -682,22 +682,6 @@ class MainOwnScreensTest {
         settle()
 
         assertNotNull(ownShell.settings.values.reader().text(EditorSettings.signature(0)))
-    }
-
-    @Test
-    fun aCleanupLeftForTheReturnWaitsUntilTheOwnScreenCloses() {
-        started()
-        var cleaned = 0
-        startupShell.covered = true
-        state.away.afterReturn { cleaned++ }
-        openedViewer()
-        startupShell.covered = false
-        state.paused()
-        state.resumed()
-        assertEquals(0, cleaned)
-
-        state.back()
-        assertEquals(1, cleaned)
     }
 
     @Test
@@ -764,7 +748,7 @@ class MainOwnScreensTest {
         val cropper = openedCropper()
         viewer.onCancelWait()
         assertSame(cropper, own.shown)
-        assertEquals(1, calls.count { it == "cleanupOutput" })
+        assertEquals(1, calls.count { it == "cleanupLeftovers" })
     }
 
     @Test
@@ -936,7 +920,8 @@ class MainOwnScreensTest {
             crop = null,
             viewerResult = null,
             fields = null,
-            away = false
+            away = false,
+            awaySeen = false
         )
     }
 }

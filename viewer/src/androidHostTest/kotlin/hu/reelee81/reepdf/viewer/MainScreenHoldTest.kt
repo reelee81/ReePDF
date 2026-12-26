@@ -1,5 +1,7 @@
 package hu.reelee81.reepdf.viewer
 
+import hu.reelee81.reepdf.core.ChosenSettings
+import hu.reelee81.reepdf.core.ChosenSignature
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainBack
 import hu.reelee81.reepdf.core.MainDialog
@@ -137,12 +139,13 @@ class MainScreenHoldTest {
         state.dialogs.openTimestamp()
         state.fingerDown()
         assertBack(MainBack.Ignore)
-        state.works.startWhenFree(MainWorkKind.SETTINGS_LOAD) { calls += "settings" }
+        state.works.takeWaiting()
+        state.works.receive(ChosenSettings("settings", saves = false))
         elapse(2_000)
-        assertFalse("settings" in calls)
+        assertFalse("read load settings" in calls)
         state.fingerUp()
         elapse(RETRY_MS)
-        assertTrue("settings" in calls)
+        assertTrue("read load settings" in calls)
         assertBack(MainBack.Close(MainDialog.TIMESTAMP))
     }
 
@@ -319,7 +322,7 @@ class MainScreenHoldTest {
     @Test
     fun aWindowThatClosesWithoutAnAnswerLetsTheScreenGoAtTheReturn() {
         for ((name, goesAway) in listOf("paused" to state::paused, "stopped" to state::stopped)) {
-            startupShell.covered = state.away.open {}
+            state.away.open { startupShell.covered = true }
             goesAway()
             state.started()
             state.resumed()
@@ -334,18 +337,20 @@ class MainScreenHoldTest {
     }
 
     @Test
-    fun whatIsLeftForTheReturnWaitsUntilTheScreenIsBack() {
-        var steps = 0
-        state.away.afterReturn { steps++ }
-        startupShell.covered = true
+    fun aWindowTheSystemHidesFromTheAppHoldsTheScreenUntilItsAnswerAlsoAfterARecreation() {
+        assertTrue(state.away.open {})
         startedAgain()
-        assertEquals(0, steps)
         leave()
-        startupShell.covered = false
         state.started()
         state.resumed()
-        startedAgain()
-        assertEquals(1, steps)
+        assertTrue(state.isHeld)
+        val saved = state.startup.saved(null)
+        assertEquals(listOf(true, false), listOf(saved.away, saved.awaySeen))
+
+        state.away.answered()
+        assertFalse(state.isHeld)
+        state.away.open { startupShell.covered = true }
+        assertEquals(listOf(true, true), state.startup.saved(null).let { listOf(it.away, it.awaySeen) })
     }
 
     @Test
@@ -557,7 +562,9 @@ class MainScreenHoldTest {
     fun aChooserComingBackFromTheImagePickerOrThePlacerOpensOnlyAfterTheDrop() {
         list.select(1, checked = true)
         operations.dragStarted()
-        state.works.startWhenFree(MainWorkKind.SIGNATURE_IMAGE) { state.signatures.reopen(it) }
+        startupShell.reads = { copying, _ -> state.signatures.reopen(copying) }
+        state.works.takeWaiting()
+        state.works.receive(ChosenSignature(SIGNATURE, again = false))
         elapse(2_000)
         assertTrue(state.dialogs.shown.isEmpty())
         assertFalse(list.dragEnded())
@@ -646,7 +653,7 @@ class MainScreenHoldTest {
         state.startup.restore(null)
         work.releaseReload()
         elapse(2_000)
-        work.delivers = { startupShell.covered = state.away.open {} }
+        work.delivers = { state.away.open { startupShell.covered = true } }
         startupShell.viewerStarts = { operations.start(PdfOperationKind.VIEWER_EDIT, MainStarter.RESULT, work::launch) }
         operations.start(PdfOperationKind.OPEN, MainStarter.USER, work::launch)
         leave()

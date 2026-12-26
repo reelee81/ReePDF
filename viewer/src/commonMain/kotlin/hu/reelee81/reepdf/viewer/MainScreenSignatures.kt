@@ -51,13 +51,18 @@ class MainPlacerRequest(
     val grayscale: Boolean
 )
 
-interface MainSignatureShell {
+interface MainSignaturePlatform {
+    fun pickNew()
+}
+
+interface MainSignatureCommon {
     suspend fun signatures(): List<MainSignatureFile>
     suspend fun size(path: String): MainImageSize
     suspend fun delete(path: String): Boolean
-    fun pickNew()
     fun sign(request: MainSignRequest)
 }
+
+interface MainSignatureShell : MainSignaturePlatform, MainSignatureCommon
 
 class MainScreenSignatures internal constructor(
     private val settings: MainScreenSettings,

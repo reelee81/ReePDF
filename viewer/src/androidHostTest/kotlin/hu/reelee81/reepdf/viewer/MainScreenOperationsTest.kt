@@ -531,7 +531,7 @@ class MainScreenOperationsTest {
         calls.clear()
         runner.cancelled()
         operations.onState(runner.state.value)
-        assertCalls("acknowledge 1", "clearWorkspace", "hideUpdate", "unlock")
+        assertCalls("acknowledge 1", "clearAll", "hideUpdate", "unlock")
         assertFalse(operations.blocked)
     }
 
@@ -541,10 +541,10 @@ class MainScreenOperationsTest {
         runner.finish(null)
         calls.clear()
         operations.freshStart()
-        assertCalls("acknowledge 1", "clearWorkspace")
+        assertCalls("acknowledge 1", "clearAll")
         calls.clear()
         operations.freshStart()
-        assertCalls("clearWorkspace")
+        assertCalls("clearAll")
     }
 
     @Test

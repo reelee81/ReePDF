@@ -53,6 +53,7 @@ plugins {
 rootProject.name = "ReePDF"
 include(":app")
 include(":core")
+include(":operations")
 include(":pdf")
 include(":rules")
 include(":viewer")

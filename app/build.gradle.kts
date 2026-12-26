@@ -31,8 +31,8 @@ android {
         applicationId = "hu.reelee81.reepdf"
         minSdk = 26
         targetSdk = 37
-        versionCode = 364
-        versionName = "3.64"
+        versionCode = 365
+        versionName = "3.65"
     }
 
     buildTypes {
@@ -89,6 +89,7 @@ android {
 dependencies {
 
     implementation(project(":core"))
+    implementation(project(":operations"))
     implementation(project(":pdf"))
     implementation(project(":viewer"))
     implementation(libs.androidx.core.ktx)

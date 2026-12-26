@@ -48,16 +48,23 @@ sealed interface MainScreenMessage {
     data object SignatureImageInvalid : MainScreenMessage
     data object TemporaryPdfNotFound : MainScreenMessage
     data object SignatureDeleteFailed : MainScreenMessage
+    data class SignatureCopyFailed(val reason: String?) : MainScreenMessage
+    data object UnsupportedImage : MainScreenMessage
 }
 
-interface MainScreenShell {
+interface MainScreenPlatform {
     val templates: FileNameTemplates
     val languages: List<FileNameTemplates>
-    val hasWorkFile: Boolean
     fun clearFocus(fields: List<MainField>)
     fun chooseFile()
     fun tell(message: MainScreenMessage)
 }
+
+interface MainScreenCommon {
+    val hasWorkFile: Boolean
+}
+
+interface MainScreenShell : MainScreenPlatform, MainScreenCommon
 
 class MainScreenState(
     scope: CoroutineScope,

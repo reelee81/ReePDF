@@ -329,7 +329,7 @@ class PdfSharingFlowTest {
             password = password,
             packed = true,
             batchSize = 2,
-            messages = PdfOutputOperation.Messages("layout missing", "replace failed", "rename failed"),
+            messages = PdfOutputOperation.Messages("layout missing", "rename failed"),
             budget = Long.MAX_VALUE,
             direct = false
         ),

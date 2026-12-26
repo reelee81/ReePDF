@@ -77,7 +77,8 @@ class MainScreenSaved(
     val crop: MainCropResult?,
     val viewerResult: String?,
     val fields: MainSavedFields?,
-    val away: Boolean
+    val away: Boolean,
+    val awaySeen: Boolean
 ) {
     class Spot(val first: Int, val offset: Int, val rootScroll: Int)
 
@@ -126,6 +127,7 @@ class MainScreenSaved(
             if (it.rebuilds) add(MainSavedEntry(FIELD_REBUILDS, MainSavedValue.Flag(true)))
         }
         if (away) add(MainSavedEntry(AWAY, MainSavedValue.Flag(true)))
+        if (awaySeen) add(MainSavedEntry(AWAY_SEEN, MainSavedValue.Flag(true)))
     }
 
     companion object {
@@ -163,6 +165,7 @@ class MainScreenSaved(
         const val FIELD_ENTERED = "state_field_entered"
         const val FIELD_REBUILDS = "state_field_rebuilds"
         const val AWAY = "state_away"
+        const val AWAY_SEEN = "state_away_seen"
         private const val LAYOUT_VALUES = 7
         private const val FRAME_VALUES = 4
 
@@ -215,7 +218,8 @@ class MainScreenSaved(
                     rebuilds = reader.flag(FIELD_REBUILDS)
                 )
             },
-            away = reader.flag(AWAY)
+            away = reader.flag(AWAY),
+            awaySeen = reader.flag(AWAY_SEEN)
         )
 
         fun selectionBytes(words: LongArray): ByteArray? {

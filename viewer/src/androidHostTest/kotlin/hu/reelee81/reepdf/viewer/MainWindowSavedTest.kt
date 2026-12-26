@@ -1,9 +1,10 @@
 package hu.reelee81.reepdf.viewer
 
 import hu.reelee81.reepdf.core.ChosenFile
+import hu.reelee81.reepdf.core.ChosenSettings
+import hu.reelee81.reepdf.core.ChosenSignature
 import hu.reelee81.reepdf.core.CropperStart
 import hu.reelee81.reepdf.core.IncomingFiles
-import hu.reelee81.reepdf.core.MainSavedReader
 import hu.reelee81.reepdf.core.MainSavedValue
 import hu.reelee81.reepdf.core.MainScreenSaved
 import hu.reelee81.reepdf.core.SharedFiles
@@ -22,7 +23,8 @@ class MainWindowSavedTest {
         crop = null,
         viewerResult = null,
         fields = null,
-        away = false
+        away = false,
+        awaySeen = false
     )
     private val spot = ViewerSpot(2, 123.456789012345, 5.000000000001, 1.75f)
     private val editing = MainOwnSaved.Viewer(
@@ -146,7 +148,9 @@ class MainWindowSavedTest {
             SharedFiles(listOf("content://mail/1"), "content://mail/1"),
             ChosenFile("content://documents/2"),
             SharedFiles(listOf("content://files/a", "content://files/b"), null),
-            ChosenFile("content://documents/4")
+            ChosenFile("content://documents/4"),
+            ChosenSettings("content://documents/5", saves = true),
+            ChosenSettings("content://documents/6", saves = false)
         )
 
         val read = readBack(null, waiting)
@@ -154,6 +158,18 @@ class MainWindowSavedTest {
         assertEquals(waiting, read.waiting)
         assertNull(read.own)
         assertMain(read)
+    }
+
+    @Test
+    fun aWaitingSignatureComesBackAsOneThatMayHaveBeenCopiedAlready() {
+        val waiting = listOf(ChosenFile("content://documents/1"), ChosenSignature("content://documents/2", again = false), ChosenFile("content://documents/3"))
+
+        val read = readBack(null, waiting)
+        val readAgain = readBack(null, read.waiting)
+
+        val expected = listOf(waiting.first(), ChosenSignature("content://documents/2", again = true), waiting.last())
+        assertEquals(expected, read.waiting)
+        assertEquals(expected, readAgain.waiting)
     }
 
     @Test
@@ -166,7 +182,9 @@ class MainWindowSavedTest {
 
     @Test
     fun noKeyIsWrittenTwice() {
-        val waiting = listOf(SharedFiles(listOf("content://mail/1"), null), ChosenFile("content://documents/2"))
+        val waiting = listOf(
+            SharedFiles(listOf("content://mail/1"), null), ChosenFile("content://documents/2"), ChosenSignature("content://documents/3", again = false)
+        )
         for (own in listOf(editing, cropping, placing)) {
             val keys = MainWindowSaved(main, own, waiting + waiting).entries().map { it.key }
 
@@ -182,7 +200,7 @@ class MainWindowSavedTest {
     }
 
     private fun readBack(own: MainOwnSaved?, waiting: List<IncomingFiles> = emptyList()): MainWindowSaved =
-        MainWindowSaved.read(SavedValues(MainWindowSaved(main, own, waiting).entries().associate { it.key to it.value }))
+        MainWindowSaved(main, own, waiting).readBack()
 
     private fun assertSpot(actual: ViewerSpot?) {
         val read = checkNotNull(actual)
@@ -196,27 +214,5 @@ class MainWindowSavedTest {
         val place = checkNotNull(read.main.spot)
         assertEquals(listOf(12, -240, 291), listOf(place.first, place.offset, place.rootScroll))
         assertEquals("/cache/output/Label.pdf", read.main.savePath)
-    }
-
-    private class SavedValues(private val values: Map<String, MainSavedValue>) : MainSavedReader {
-        override fun has(key: String): Boolean = key in values
-
-        override fun flag(key: String): Boolean = (values[key] as? MainSavedValue.Flag)?.value ?: false
-
-        override fun whole(key: String, default: Int): Int = (values[key] as? MainSavedValue.Whole)?.value ?: default
-
-        override fun fraction(key: String): Float = (values[key] as? MainSavedValue.Fraction)?.value ?: 0f
-
-        override fun exact(key: String): Double = (values[key] as? MainSavedValue.Exact)?.value ?: 0.0
-
-        override fun text(key: String): String? = (values[key] as? MainSavedValue.Text)?.value
-
-        override fun texts(key: String): List<String>? = (values[key] as? MainSavedValue.Texts)?.value
-
-        override fun bytes(key: String): ByteArray? = (values[key] as? MainSavedValue.Bytes)?.value
-
-        override fun wholes(key: String): IntArray? = (values[key] as? MainSavedValue.Wholes)?.value
-
-        override fun fractions(key: String): FloatArray? = (values[key] as? MainSavedValue.Fractions)?.value
     }
 }

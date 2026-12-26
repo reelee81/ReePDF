@@ -52,7 +52,8 @@ class MainScreenSavedTest {
             entered = "1",
             rebuilds = true
         ),
-        away = true
+        away = true,
+        awaySeen = true
     )
 
     @Test
@@ -66,7 +67,7 @@ class MainScreenSavedTest {
                 "state_viewer_result", "state_list_first", "state_list_offset", "state_root_scroll",
                 "state_field_rows", "state_field_columns", "state_field_margin", "state_field_x", "state_field_y", "state_field_name",
                 "state_field_landscape", "state_field_frame", "state_field_scale", "state_field_password",
-                "state_field_focus", "state_field_entered", "state_field_rebuilds", "state_away"
+                "state_field_focus", "state_field_entered", "state_field_rebuilds", "state_away", "state_away_seen"
             ),
             full.entries().map { it.key }
         )
@@ -117,7 +118,8 @@ class MainScreenSavedTest {
                 entered = null,
                 rebuilds = false
             ),
-            away = false
+            away = false,
+            awaySeen = false
         )
         val keys = unfocused.entries().map { it.key }
         assertEquals(10, keys.size)
@@ -145,7 +147,8 @@ class MainScreenSavedTest {
             crop = MainCropResult(group = 0, quarterTurns = 0, allPages = false, frame = null),
             viewerResult = null,
             fields = null,
-            away = false
+            away = false,
+            awaySeen = false
         )
         assertKeys(listOf("state_crop_group", "state_crop_turns", "state_crop_all_pages"), bare.entries().map { it.key })
     }
@@ -191,6 +194,15 @@ class MainScreenSavedTest {
         assertEquals("1", fields.entered)
         assertTrue(fields.rebuilds)
         assertTrue(read.away)
+        assertTrue(read.awaySeen)
+    }
+
+    @Test
+    fun aWindowTheSystemDidNotTellAboutIsRememberedAsSuch() {
+        val read = MainScreenSaved.read(MapReader(written(full) - MainScreenSaved.AWAY_SEEN))
+
+        assertTrue(read.away)
+        assertFalse(read.awaySeen)
     }
 
     @Test
@@ -206,6 +218,7 @@ class MainScreenSavedTest {
         assertNull(read.viewerResult)
         assertNull(read.fields)
         assertFalse(read.away)
+        assertFalse(read.awaySeen)
     }
 
     @Test

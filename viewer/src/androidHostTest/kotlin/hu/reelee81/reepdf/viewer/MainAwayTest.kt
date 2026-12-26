@@ -17,14 +17,14 @@ class MainAwayTest {
 
     @Test
     fun onlyOneWindowIsOpenedUntilItAnswers() {
-        assertTrue(away.open { opened += "viewer" })
-        assertFalse(away.open { opened += "cropper" })
+        assertTrue(open("viewer"))
+        assertFalse(open("cropper"))
         assertTrue(away.isOpen)
 
         away.answered()
 
         assertFalse(away.isOpen)
-        assertTrue(away.open { opened += "placer" })
+        assertTrue(open("placer"))
         assertEquals(listOf("viewer", "placer"), opened)
     }
 
@@ -32,7 +32,7 @@ class MainAwayTest {
     fun aWindowAskedForWhileAnotherIsBeingOpenedDoesNotOpen() {
         away.open {
             opened += "viewer"
-            assertFalse(away.open { opened += "cropper" })
+            assertFalse(open("cropper"))
         }
 
         assertEquals(listOf("viewer"), opened)
@@ -45,45 +45,78 @@ class MainAwayTest {
 
         assertEquals("no app can open it", error.message)
         assertFalse(away.isOpen)
-        assertTrue(away.open { opened += "viewer" })
+        assertEquals(0, questions)
+        assertTrue(open("viewer"))
         away.answered()
         assertFalse(away.isOpen)
-        assertEquals(0, questions)
     }
 
     @Test
     fun aReturnFreesTheScreenOnlyWhenNothingIsAboveIt() {
-        away.open { opened += "viewer" }
-        isCovered = true
+        open("viewer")
 
         away.returned()
         assertTrue(away.isOpen)
-        assertFalse(away.open { opened += "cropper" })
+        assertFalse(open("cropper"))
 
         isCovered = false
         away.returned()
         assertFalse(away.isOpen)
-        assertTrue(away.open { opened += "placer" })
+        assertTrue(open("placer"))
         assertEquals(listOf("viewer", "placer"), opened)
     }
 
     @Test
+    fun aWindowTheSystemDidNotTellAboutIsEndedOnlyByItsOwnAnswer() {
+        open("viewer", tells = false)
+
+        repeat(2) { away.returned() }
+        assertTrue(away.isOpen)
+        assertFalse(open("cropper"))
+
+        away.answered()
+        assertFalse(away.isOpen)
+        assertEquals(1, questions)
+    }
+
+    @Test
+    fun aRecreatedScreenKeepsWhetherTheSystemToldAboutItsWindow() {
+        away.restore(open = true, seen = false)
+        away.returned()
+        assertTrue(away.isOpen)
+        assertEquals(0, questions)
+        away.answered()
+        assertFalse(away.isOpen)
+
+        away.restore(open = true, seen = true)
+        away.returned()
+        assertFalse(away.isOpen)
+        assertEquals(1, questions)
+    }
+
+    @Test
     fun theLateAnswerOfAWindowThatIsGoneDoesNotEndTheNextOne() {
-        away.open { opened += "cropper" }
-        assertLateAnswerEndsNothing()
+        for (tells in listOf(true, false)) {
+            open("cropper")
+            assertLateAnswerEndsNothing(tells)
+        }
     }
 
     @Test
     fun theLateAnswerOfAWindowTheScreenWasRecreatedUnderDoesNotEndTheNextOne() {
-        away.restore(true)
-        assertLateAnswerEndsNothing()
+        for (tells in listOf(true, false)) {
+            away.restore(open = true, seen = true)
+            assertLateAnswerEndsNothing(tells)
+        }
     }
 
     @Test
     fun aWindowThatNeverAnsweredDoesNotDelayTheAnswerOfTheNextOne() {
-        away.open { opened += "cropper" }
+        open("cropper")
+        isCovered = false
         away.returned()
-        away.open { opened += "viewer" }
+        open("viewer")
+        isCovered = false
 
         away.answered()
         assertFalse(away.isOpen)
@@ -91,7 +124,7 @@ class MainAwayTest {
 
     @Test
     fun theAnswerOfAWindowTheScreenWasRecreatedUnderEndsIt() {
-        away.restore(true)
+        away.restore(open = true, seen = true)
         isCovered = true
 
         away.answered()
@@ -101,7 +134,7 @@ class MainAwayTest {
 
     @Test
     fun aScreenRecreatedUnderAWindowStaysUnderItUntilTheWindowIsGone() {
-        away.restore(true)
+        away.restore(open = true, seen = true)
         isCovered = true
         away.returned()
         assertTrue(away.isOpen)
@@ -112,62 +145,34 @@ class MainAwayTest {
     }
 
     @Test
-    fun theSystemIsAskedOnlyWhenTheAnswerMatters() {
+    fun theSystemIsAskedAfterAnOpeningAndThenOnlyWhenTheAnswerMatters() {
         away.returned()
-        away.answered()
-        away.open { opened += "viewer" }
-        away.answered()
-        away.returned()
-        away.restore(false)
-        away.returned()
-        away.open { opened += "cropper" }
         away.answered()
         assertEquals(0, questions)
-
-        away.restore(true)
+        open("viewer")
+        assertEquals(1, questions)
+        away.answered()
+        away.returned()
+        away.restore(open = false, seen = false)
         away.returned()
         assertEquals(1, questions)
-        assertFalse(away.isOpen)
-    }
-
-    @Test
-    fun aStepLeftForTheReturnRunsOnceAndOnlyWhenNothingIsAboveTheScreen() {
-        var steps = 0
-        away.afterReturn { steps++ }
-        isCovered = true
-        away.returned()
-        assertEquals(0, steps)
 
         isCovered = false
+        away.restore(open = true, seen = true)
         away.returned()
-        away.returned()
-        assertEquals(1, steps)
         assertEquals(2, questions)
-    }
-
-    @Test
-    fun aStepLeftForTheReturnFindsTheScreenFreeAndMayLeaveAnother() {
-        val steps = mutableListOf<String>()
-        away.restore(true)
-        away.afterReturn {
-            steps += "first"
-            away.afterReturn { steps += "second" }
-            assertTrue(away.open { opened += "viewer" })
-        }
-
-        away.returned()
-        assertEquals(listOf("first"), steps)
-        assertTrue(away.isOpen)
-
-        away.returned()
-        assertEquals(listOf("first", "second"), steps)
         assertFalse(away.isOpen)
     }
 
-    private fun assertLateAnswerEndsNothing() {
+    private fun open(name: String, tells: Boolean = true): Boolean = away.open {
+        opened += name
+        isCovered = tells
+    }
+
+    private fun assertLateAnswerEndsNothing(tells: Boolean) {
+        isCovered = false
         away.returned()
-        assertTrue(away.open { opened += "viewer" })
-        isCovered = true
+        assertTrue(open("viewer", tells))
 
         away.answered()
         assertTrue(away.isOpen)

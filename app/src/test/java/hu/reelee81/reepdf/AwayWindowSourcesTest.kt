@@ -42,14 +42,10 @@ class AwayWindowSourcesTest {
     }
 
     @Test
-    fun theFileHandedOverIsCleanedUpOnlyAfterTheReturn() {
-        for (start in listOf("""startActivity\(chooser\)""", """printManager\.print\(.*\)""")) {
-            assertEquals(start, mapOf("MainActivity.kt" to 1), uses("""$start\s+scheduleCacheCleanupAfterExternalReturn\(\)"""))
-        }
-        assertEquals(
-            mapOf("MainActivity.kt" to 1),
-            uses("""fun scheduleCacheCleanupAfterExternalReturn\(\) = screen\.away\.afterReturn \{\s+lifecycleScope\.launch\(Dispatchers\.IO\) \{\s+cleanupCacheExceptTemps\(\)""")
-        )
+    fun aPrintedFileIsRemovedWhenThePrintWindowIsDoneWithIt() {
+        assertEquals(mapOf("MainActivity.kt" to 1), uses("""PdfDocumentAdapter\(file\.absolutePath, file\.name, done\)"""))
+        assertEquals(mapOf("MainActivity.kt" to 1), uses("""if \(printManager == null\) \{\s+done\(\)"""))
+        assertEquals(mapOf("PdfDocumentAdapter.kt" to 1), uses("""override fun onFinish\(\) = done\(\)"""))
     }
 
     @Test
@@ -60,8 +56,21 @@ class AwayWindowSourcesTest {
         )
         assertEquals(mapOf("MainActivity.kt" to 1), uses("""super\.onNewIntent\(intent\)\s+receiveShared\(intent\)\s+setIntent\(Intent\(\)\)"""))
         assertEquals(mapOf("MainActivity.kt" to 1), uses("""intent\.sharedFiles\(\)\?\.let\(screen\.works::receive\)"""))
-        assertEquals(mapOf("MainActivity.kt" to 1), uses("""result\.data\?\.data\?\.let \{ screen\.works\.receive\(ChosenFile\(it\.toString\(\)\)\) }"""))
-        assertEquals(mapOf("MainActivity.kt" to 1), uses("""is ChosenFile -> importUris\(work, listOf\(files\.address\.toUri\(\)\), detectImages = true\)"""))
+    }
+
+    @Test
+    fun everyAnswerGoesToItsOwnStep() {
+        for ((launcher, step) in listOf(
+            "savePrefsLauncher" to "settingsTargetChosen", "loadPrefsLauncher" to "settingsFileChosen", "pdfPickerLauncher" to "fileChosen",
+            "signaturePickerLauncher" to "signatureChosen"
+        )) {
+            assertEquals(step, mapOf("MainActivity.kt" to 1), uses("""val $launcher = AwayLauncher \{ result -> result\.address\(\)\?\.let\(operations::$step\) }"""))
+        }
+        assertEquals(
+            mapOf("MainActivity.kt" to 1),
+            uses("""val saveDocumentLauncher = AwayLauncher \{ result -> operations\.saveTargetChosen\(result\.address\(\)\) }""")
+        )
+        assertEquals(mapOf("MainActivity.kt" to 1), uses("""data\?\.data\?\.takeIf \{ resultCode == RESULT_OK }\?\.toString\(\)"""))
     }
 
     @Test

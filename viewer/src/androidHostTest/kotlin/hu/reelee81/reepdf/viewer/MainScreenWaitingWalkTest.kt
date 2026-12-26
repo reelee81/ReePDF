@@ -2,6 +2,8 @@ package hu.reelee81.reepdf.viewer
 
 import androidx.compose.runtime.snapshots.Snapshot
 import hu.reelee81.reepdf.core.ChosenFile
+import hu.reelee81.reepdf.core.ChosenSettings
+import hu.reelee81.reepdf.core.ChosenSignature
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.IncomingFiles
 import hu.reelee81.reepdf.core.MainField
@@ -13,6 +15,7 @@ import hu.reelee81.reepdf.core.PdfOperationState
 import hu.reelee81.reepdf.core.SettingsProfile
 import hu.reelee81.reepdf.core.SettingsStore
 import hu.reelee81.reepdf.core.SettingsValue
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
@@ -54,7 +57,11 @@ class MainScreenWaitingWalkTest {
         private val story = mutableListOf<String>()
         private val arrived = mutableListOf<String>()
         private val read = mutableListOf<String>()
+        private val signatures = mutableListOf<String>()
+        private val dropped = mutableListOf<String>()
+        private var wasThere = false
         private val results = mutableListOf<String>()
+        private val hides = random.nextInt(3) == 0
         private var windowOpen = false
         private var own: Own? = null
         private var windowStarted = false
@@ -65,6 +72,8 @@ class MainScreenWaitingWalkTest {
         private var typed: Int? = null
         private var typedAt = 0
         private var leftUnder: Int? = null
+        private lateinit var kept: MainWindowSaved
+        private var keptReads = 0
 
         private class Own(val page: String) {
             var edited = false
@@ -73,7 +82,7 @@ class MainScreenWaitingWalkTest {
         }
 
         fun walk() {
-            startupShell.reads = ::import
+            startupShell.reads = ::take
             startupShell.arraysArrive(null)
             startupShell.viewerStarts = { state.operations.start(PdfOperationKind.VIEWER_EDIT, MainStarter.RESULT, work::launch) }
             work.delivers = { kind -> if (kind == PdfOperationKind.OPEN) open(Own("page${++pages}")) { openViewer(MainViewerRequest(it, it, 0)) } }
@@ -86,14 +95,14 @@ class MainScreenWaitingWalkTest {
             show()
             repeat(STEPS) {
                 when (next()) {
-                    0 -> share()
+                    SHARE -> share()
                     1 -> press("rotate") { state.operations.rotate(0) }
                     2 -> press("profile") {
                         state.fields.loadProfile(SettingsProfile.ONE)
                         if (state.works.current?.kind == MainWorkKind.PROFILE_LOAD) typed = null
                     }
-                    3 -> press("window") { openWindow() }
-                    4 -> if (windowOpen && windowStarted) cover()
+                    3, 8, 9 -> press("window") { openWindow() }
+                    COVER -> if (windowOpen && windowStarted) cover()
                     CLOSE -> if (windowOpen) closeWindow()
                     END -> endOperation()
                     RELOADED -> reloaded()
@@ -104,9 +113,10 @@ class MainScreenWaitingWalkTest {
                     15 -> press("placer") { if (isFree()) open(Own("placer")) { openPlacer(PLACER) } }
                     CHANGE -> if (windowStarted) own?.let(::change)
                     LEAVE -> if (windowStarted) own?.let(::leave)
-                    18 -> if (random.nextBoolean()) press("started again") { startedAgain() } else if (lateAnswers > 0) lateAnswer()
+                    AGAIN -> if (random.nextBoolean()) press("started again") { startedAgain() } else if (lateAnswers > 0) lateAnswer()
                     RECREATE -> recreate()
                     NUMBER -> press("number") { if (isFree()) type() }
+                    CANCEL -> if (windowStarted) cancelCopying()
                     else -> elapse(random.nextLong(1_200))
                 }
                 check()
@@ -115,9 +125,12 @@ class MainScreenWaitingWalkTest {
         }
 
         private fun next(): Int = when {
+            own?.edited == true && !windowStarted && random.nextBoolean() -> SHARE
             own != null && random.nextBoolean() -> ABOVE.random(random)
+            windowOpen && random.nextInt(3) == 0 -> if (windowStarted) UNDER.random(random) else RECREATE
             windowOpen && random.nextBoolean() -> CLOSE
             isReading() && random.nextBoolean() -> LEFT.random(random)
+            !windowStarted && read.size > keptReads && !isReading() && random.nextBoolean() -> RECREATE
             isRunning() && random.nextBoolean() -> END
             work.pendingReloads > 0 && random.nextBoolean() -> RELOADED
             else -> random.nextInt(EVENTS)
@@ -132,7 +145,7 @@ class MainScreenWaitingWalkTest {
             listShell, FakeRenderer(calls), "3.64"
         )
 
-        private suspend fun import(reading: MainWork, files: IncomingFiles) {
+        private suspend fun take(reading: MainWork, files: IncomingFiles) {
             val file = files.name
             expect(
                 "$file is read alone",
@@ -140,9 +153,43 @@ class MainScreenWaitingWalkTest {
                 listOf(state.startup.hasResults, isRunning(), state.isHeld, state.operations.progressShown)
             )
             read += file
-            if (random.nextBoolean()) delay(random.nextLong(1_000).milliseconds)
+            if (files is ChosenSignature) {
+                copy(reading, files)
+                return
+            }
+            pass()
+            if (files is ChosenSettings) return
             reading.awaitStart(MainStarter.INCOMING)
             reading.proceed { state.operations.start(PdfOperationKind.IMPORT, MainStarter.INCOMING, work::launch) }
+        }
+
+        private suspend fun copy(copying: MainWork, image: ChosenSignature) {
+            var added = false
+            wasThere = image.name in signatures
+            try {
+                pass()
+                added = !image.again || image.name !in signatures
+                if (added) signatures += image.name else reach("a signature is copied again although it is there")
+                pass()
+            } catch (e: CancellationException) {
+                if (added && copying.isCancelled) signatures -= image.name
+                throw e
+            }
+        }
+
+        private suspend fun pass() {
+            if (random.nextBoolean()) delay(random.nextLong(1_000).milliseconds)
+        }
+
+        private fun cancelCopying() {
+            val copying = state.works.current?.takeIf { it.kind == MainWorkKind.SIGNATURE_IMAGE } ?: return
+            story += "cancel the copying"
+            reach("a copying is cancelled")
+            state.works.cancelPressed()
+            expect("the copying is over", true, copying.isCancelled)
+            settle()
+            expect("a cancelled signature stays only if it was there before", wasThere, read.last() in signatures)
+            if (!wasThere) dropped += read.last()
         }
 
         private fun share() {
@@ -151,6 +198,23 @@ class MainScreenWaitingWalkTest {
             own?.due = true
             state.works.share(arrived.last())
             settle()
+            if (!windowStarted) keep()
+        }
+
+        private fun chooseSettings() {
+            val settings = ChosenSettings("settings${arrived.size}", saves = random.nextBoolean())
+            story += "choose settings"
+            arrived += settings.name
+            state.works.receive(settings)
+            reach("a settings file is chosen")
+        }
+
+        private fun chooseSignature() {
+            val image = ChosenSignature("image${arrived.size}", again = false)
+            story += "choose a signature"
+            arrived += image.name
+            state.works.receive(image)
+            reach("a signature is chosen")
         }
 
         private fun choose() {
@@ -274,8 +338,7 @@ class MainScreenWaitingWalkTest {
 
         private fun openWindow() {
             if (state.refusesInput || state.operations.progressShown) return
-            windowOpen = state.away.open {}
-            startupShell.covered = windowOpen
+            windowOpen = state.away.open { startupShell.covered = !hides }
             expect("the window opens", true, windowOpen)
             begun = busyCalls()
         }
@@ -286,7 +349,7 @@ class MainScreenWaitingWalkTest {
         }
 
         private fun closeWindow() {
-            val answers = random.nextInt(4) > 0
+            val answers = hides || random.nextInt(4) > 0
             story += "close, answer: $answers"
             windowOpen = false
             startupShell.covered = false
@@ -296,7 +359,9 @@ class MainScreenWaitingWalkTest {
             }
             if (answers) {
                 state.away.answered()
-                if (random.nextBoolean()) choose()
+                if (random.nextInt(4) > 0) {
+                    if (random.nextInt(5) == 0) chooseSettings() else if (random.nextBoolean()) chooseSignature() else choose()
+                }
             } else if (random.nextBoolean()) {
                 lateAnswers++
             }
@@ -312,6 +377,7 @@ class MainScreenWaitingWalkTest {
         }
 
         private fun startedAgain() {
+            if (windowOpen) reach(if (hides) "a new start under a hidden window" else "a new start under a window")
             state.paused()
             state.resumed()
         }
@@ -329,6 +395,12 @@ class MainScreenWaitingWalkTest {
             finger = false
             state.paused()
             state.stopped()
+            keep()
+        }
+
+        private fun keep() {
+            kept = state.saved(null).readBack()
+            keptReads = if (isReading()) read.size - 1 else read.size
         }
 
         private fun homeOrBack() {
@@ -342,12 +414,21 @@ class MainScreenWaitingWalkTest {
             if (windowStarted || isRunning() || (state.works.isWorking && !reads) || lateAnswers > 0) return
             story += "recreate"
             if (reads) {
-                val file = read.removeAt(read.lastIndex)
-                reach(if (file.startsWith("file")) "a recreation during a reading" else "a recreation while a chosen file is read")
+                reach(
+                    when {
+                        read.last().startsWith("file") -> "a recreation during a reading"
+                        read.last().startsWith("signature") -> "a recreation while a signature is copied"
+                        "settings" in read.last() -> "a recreation while a settings file is used"
+                        else -> "a recreation while a chosen file is read"
+                    }
+                )
+            } else if (read.size > keptReads) {
+                reach(if ("settings" in read.last()) "a recreation after a settings file was used in the background" else "a recreation after a signature was copied in the background")
             }
+            while (read.size > keptReads) read.removeAt(read.lastIndex)
             reach(if (own != null) "a recreation under an own screen" else "a recreation")
             if (!state.isRestored) reach("a second recreation under an own screen")
-            val saved = state.saved(null)
+            if (windowOpen && hides) reach("a recreation under a hidden window")
             if (leftUnder != null && leftUnder == typed && !isBuilt()) reach("a recreation while a number waits")
             val drawn = own?.changed == true
             ownShell.edits = if (drawn) ViewerEditJournalRead.Found(ViewerEditRestore(listOf(STROKE), 1, null, complete = true)) else ViewerEditJournalRead.None
@@ -356,10 +437,17 @@ class MainScreenWaitingWalkTest {
             scope = newScope()
             state = brain()
             state.fields.loadCurrent()
-            state.restore(saved)
+            state.restore(kept)
             state.own.shown?.let(::lay)
             own?.due = state.works.waiting.value > 0
-            settle()
+            if (random.nextBoolean()) {
+                state.started()
+                state.resumed()
+                hide()
+                settle()
+            } else {
+                show()
+            }
         }
 
         private fun touch() {
@@ -438,6 +526,7 @@ class MainScreenWaitingWalkTest {
                 elapse(1_500)
             }
             expect("every file came in", arrived, read)
+            expect("every signature is there once", arrived.filter { it.startsWith("signature") && it !in dropped }, signatures)
             expect("the last number $typed is built", true, isBuilt())
             expect("every result came in", results, calls.filter { call -> RESULTS.any(call::startsWith) }.map { it.removeSuffix(" RESULT") })
         }
@@ -448,7 +537,7 @@ class MainScreenWaitingWalkTest {
 
         private fun isRunning(): Boolean = runner.state.value !is PdfOperationState.Idle
 
-        private fun isReading(): Boolean = state.works.current?.kind == MainWorkKind.READING_FILE
+        private fun isReading(): Boolean = state.works.current?.kind in READS
 
         private fun busyCalls(): Int = calls.count { call -> BUSY.any(call::startsWith) }
 
@@ -490,17 +579,23 @@ class MainScreenWaitingWalkTest {
         const val STEPS = 150
         const val LEAST = 20
         const val RETRY_MS = 500L
-        const val EVENTS = 22
+        const val EVENTS = 23
+        const val SHARE = 0
+        const val COVER = 4
         const val CLOSE = 5
         const val END = 6
         const val RELOADED = 7
         const val HOME = 11
         const val CHANGE = 16
         const val LEAVE = 17
+        const val AGAIN = 18
+        const val ELAPSE = 19
         const val RECREATE = 20
         const val NUMBER = 21
+        const val CANCEL = 22
         val ABOVE = listOf(HOME, HOME, CHANGE, CHANGE, CHANGE, LEAVE, RECREATE, RECREATE)
-        val LEFT = listOf(HOME, RECREATE)
+        val UNDER = listOf(AGAIN, COVER)
+        val LEFT = listOf(HOME, RECREATE, CANCEL, ELAPSE, ELAPSE)
         const val SIGNATURE = "/files/Signatures/sign_label.png"
         val BUSY = listOf("launch ", "read ", "viewer ", "sign ")
         val RESULTS = listOf("launch CROP", "viewer ", "sign ")
@@ -508,8 +603,11 @@ class MainScreenWaitingWalkTest {
             "a share waits behind an own screen", "an own screen gives way at once", "an edit is saved", "an edit goes on",
             "an edit goes on in the background", "a recreation", "a recreation under an own screen", "a second recreation under an own screen",
             "a recreation during a reading", "a number is left at an opening", "a recreation while a number waits", "a file is chosen",
-            "a recreation while a chosen file is read"
+            "a recreation while a chosen file is read", "a signature is chosen", "a copying is cancelled", "a recreation while a signature is copied",
+            "a recreation after a signature was copied in the background", "a signature is copied again although it is there",
+            "a settings file is chosen", "a new start under a window", "a new start under a hidden window", "a recreation under a hidden window"
         )
+        val READS = setOf(MainWorkKind.READING_FILE, MainWorkKind.SIGNATURE_IMAGE, MainWorkKind.SETTINGS_SAVE, MainWorkKind.SETTINGS_LOAD)
         val STROKE = ViewerEditSession.Action.Add(
             ViewerMark(0, ViewerMarkKind.PEN, 0, 2f, ViewerMarkPath(byteArrayOf(ViewerMarkPath.MOVE, ViewerMarkPath.LINE), floatArrayOf(10f, 10f, 50f, 10f)))
         )

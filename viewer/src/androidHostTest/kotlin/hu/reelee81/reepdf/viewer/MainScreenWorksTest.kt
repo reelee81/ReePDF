@@ -1,6 +1,8 @@
 package hu.reelee81.reepdf.viewer
 
 import hu.reelee81.reepdf.core.ChosenFile
+import hu.reelee81.reepdf.core.ChosenSettings
+import hu.reelee81.reepdf.core.ChosenSignature
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainBack
 import hu.reelee81.reepdf.core.MainDialog
@@ -478,6 +480,70 @@ class MainScreenWorksTest {
         elapse(2_000)
         assertEquals(listOf("read one", "read chosen two", "read three"), calls)
         assertEquals(emptyList<String>(), waiting())
+    }
+
+    @Test
+    fun aChosenSignatureWaitsForItsTurnAndIsCopiedByAWorkOfItsOwn() {
+        works.takeWaiting()
+        val first = CompletableDeferred<Unit>()
+        startupShell.reading = first
+        works.receive(ChosenFile("one"))
+        works.receive(ChosenSignature("two", again = false))
+        works.share("three")
+        elapse(2_000)
+        assertEquals(listOf("read chosen one"), calls)
+        assertEquals(MainWorkKind.READING_FILE, works.current?.kind)
+        assertEquals(listOf("chosen one", "signature two", "three"), waiting())
+
+        startupShell.reading = CompletableDeferred()
+        first.complete(Unit)
+        elapse(RETRY_MS)
+        assertEquals(listOf("read chosen one", "read signature two"), calls)
+        assertEquals(MainWorkKind.SIGNATURE_IMAGE, works.current?.kind)
+        assertEquals(listOf("signature two", "three"), waiting())
+
+        works.cancelPressed()
+        assertEquals(listOf("three"), waiting())
+        elapse(RETRY_MS)
+        assertEquals(listOf("read chosen one", "read signature two", "read three"), calls)
+        assertEquals(MainWorkKind.READING_FILE, works.current?.kind)
+    }
+
+    @Test
+    fun aChosenSettingsFileIsSavedOrLoadedInItsTurnAndKeptUntilItsEnd() {
+        works.takeWaiting()
+        for ((saves, kind) in listOf(true to MainWorkKind.SETTINGS_SAVE, false to MainWorkKind.SETTINGS_LOAD)) {
+            val using = CompletableDeferred<Unit>()
+            startupShell.reading = using
+            works.receive(ChosenSettings("file", saves))
+            settle()
+            assertEquals(kind, works.current?.kind)
+            assertEquals(1, waiting().size)
+
+            using.complete(Unit)
+            settle()
+            assertNull(works.current)
+            assertEquals(emptyList<String>(), waiting())
+        }
+        assertEquals(listOf("read save file", "read load file"), calls)
+    }
+
+    @Test
+    fun aWorkKnowsWhetherTheUserStoppedItOrTheEndOfItsScreen() {
+        val stopped = mutableListOf<Boolean>()
+        for (stop in listOf(works::cancelPressed, { scope.cancel() })) {
+            works.start(MainWorkKind.SIGNATURE_IMAGE) { work ->
+                assertFalse(work.isCancelled)
+                try {
+                    CompletableDeferred<Unit>().await()
+                } finally {
+                    stopped += work.isCancelled
+                }
+            }
+            stop()
+            settle()
+        }
+        assertEquals(listOf(true, false), stopped)
     }
 
     @Test

@@ -3,13 +3,13 @@ package hu.reelee81.reepdf.pdf
 import com.itextpdf.kernel.pdf.EncryptionConstants
 import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfVersion
-import hu.reelee81.reepdf.core.OutputExports
 import hu.reelee81.reepdf.core.OutputFileName
 import hu.reelee81.reepdf.core.PdfOperationResult
 import hu.reelee81.reepdf.core.ProgressTicker
 import hu.reelee81.reepdf.core.WorkFiles
 import java.io.File
 import java.io.IOException
+import kotlin.io.path.createTempDirectory
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,7 +23,7 @@ class PdfOutputOperation(
 ) {
     class Files(val dir: File, val nup: File)
 
-    class Messages(val layoutMissing: String, val replaceFailed: String, val renameFailed: String)
+    class Messages(val layoutMissing: String, val renameFailed: String)
 
     class Input(
         val baseName: String,
@@ -37,7 +37,7 @@ class PdfOutputOperation(
 
     class Result(val file: File, val name: String = file.name) : PdfOperationResult
 
-    @Volatile private var output: File? = null
+    @Volatile private var folder: File? = null
 
     suspend fun execute(report: (Int?) -> Unit): Result = withContext(Dispatchers.IO) {
         val tracker = ProgressTracker(progress.clock)
@@ -52,7 +52,7 @@ class PdfOutputOperation(
         ) {
             if (!files.nup.exists()) throw IllegalStateException(input.messages.layoutMissing)
 
-            if (input.direct) return@run Result(files.nup, namedTarget().name)
+            if (input.direct) return@run Result(files.nup, outputName())
 
             val named = if (input.packed || input.password != null) {
                 packNamed(input.password, tracker::stage) { job?.ensureActive() }
@@ -65,21 +65,19 @@ class PdfOutputOperation(
     }
 
     suspend fun discard() {
-        val named = output ?: return
-        withContext(Dispatchers.IO) {
-            runCatching { packWork().delete() }
-            if (named != files.nup && named.isFile) runCatching { named.delete() }
-        }
+        val own = folder ?: return
+        withContext(Dispatchers.IO) { own.deleteRecursively() }
     }
 
-    private fun namedTarget(): File {
-        val safe = OutputFileName.sanitizeBase(input.baseName)
-        files.dir.mkdirs()
-        OutputExports.removeOld(files.dir)
+    private fun outputName(): String = "${OutputFileName.sanitizeBase(input.baseName)}.pdf"
 
-        val out = File(files.dir, "$safe.pdf")
-        output = out
-        return out
+    private fun namedTarget(): File {
+        files.dir.deleteRecursively()
+        files.dir.mkdirs()
+
+        val own = createTempDirectory(files.dir.toPath()).toFile()
+        folder = own
+        return File(own, outputName())
     }
 
     private fun copyNamed(ensureActive: () -> Unit): File {
@@ -88,12 +86,9 @@ class PdfOutputOperation(
         return out
     }
 
-    private fun packWork(): File = File(files.dir, PACK_WORK_NAME)
-
     private fun packNamed(password: ByteArray?, stage: (Long) -> PdfProgress, ensureActive: () -> Unit): File {
         val out = namedTarget()
-        val work = packWork()
-        if (work.exists()) work.delete()
+        val work = File(out.parentFile, PACK_WORK_NAME)
 
         val wp = PdfIo.writerProperties().apply {
             if (password != null) {
@@ -142,10 +137,6 @@ class PdfOutputOperation(
             throw e
         }
 
-        if (out.exists() && !(out.isFile && out.delete())) {
-            runCatching { work.delete() }
-            throw IOException(input.messages.replaceFailed)
-        }
         if (!work.renameTo(out)) {
             runCatching { work.delete() }
             throw IOException(input.messages.renameFailed)

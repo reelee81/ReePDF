@@ -24,10 +24,7 @@ import android.os.StrictMode
 import android.os.SystemClock
 import android.print.PrintAttributes
 import android.print.PrintManager
-import android.provider.DocumentsContract
-import android.provider.OpenableColumns
 import android.provider.Settings
-import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -59,107 +56,51 @@ import com.itextpdf.kernel.geom.PageSize
 import com.itextpdf.kernel.geom.Rectangle
 import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfWriter
-import com.itextpdf.kernel.pdf.WriterProperties
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import hu.reelee81.reepdf.core.AppSettings
-import hu.reelee81.reepdf.core.ChosenFile
 import hu.reelee81.reepdf.core.FileNameTemplates
-import hu.reelee81.reepdf.core.IncomingFileKind
-import hu.reelee81.reepdf.core.IncomingFileKind.isSupportedImageFileName
-import hu.reelee81.reepdf.core.IncomingFileKind.isSupportedImageMime
-import hu.reelee81.reepdf.core.IncomingFiles
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainFailure
 import hu.reelee81.reepdf.core.MainField
-import hu.reelee81.reepdf.core.MainOperations
-import hu.reelee81.reepdf.core.MainPages
 import hu.reelee81.reepdf.core.MainProgressText
 import hu.reelee81.reepdf.core.MainScreenSaved
 import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.MainTheme
-import hu.reelee81.reepdf.core.NupConfig
-import hu.reelee81.reepdf.core.OutputFileName
-import hu.reelee81.reepdf.core.PageArrays
-import hu.reelee81.reepdf.core.PageArraysFile
-import hu.reelee81.reepdf.core.PageBatch
-import hu.reelee81.reepdf.core.PageSizes
-import hu.reelee81.reepdf.core.PdfOperationKind
-import hu.reelee81.reepdf.core.PdfOperationResult
-import hu.reelee81.reepdf.core.PdfOperationRunner
-import hu.reelee81.reepdf.core.PdfOperationState
-import hu.reelee81.reepdf.core.ProgressMath
-import hu.reelee81.reepdf.core.SettingsFileRead
-import hu.reelee81.reepdf.core.SettingsFormat
 import hu.reelee81.reepdf.core.SettingsStore
-import hu.reelee81.reepdf.core.SettingsValue
-import hu.reelee81.reepdf.core.SharedFiles
-import hu.reelee81.reepdf.core.SignatureGeometry.refPxForSignatureDpi
-import hu.reelee81.reepdf.core.WorkFileBackup
-import hu.reelee81.reepdf.core.WorkspacePresence
-import hu.reelee81.reepdf.pdf.MuPdfSignedPageRenderer
-import hu.reelee81.reepdf.pdf.PdfImportOperation
+import hu.reelee81.reepdf.operations.ExternalFile
+import hu.reelee81.reepdf.operations.HostRunner
+import hu.reelee81.reepdf.operations.OperationHost
+import hu.reelee81.reepdf.operations.OperationPlatform
+import hu.reelee81.reepdf.operations.OperationText
+import hu.reelee81.reepdf.operations.ScreenOperations
 import hu.reelee81.reepdf.pdf.PdfIo
-import hu.reelee81.reepdf.pdf.PdfLayoutChangeOperation
-import hu.reelee81.reepdf.pdf.PdfOutputOperation
-import hu.reelee81.reepdf.pdf.PdfPageSizes
-import hu.reelee81.reepdf.pdf.PdfPasswords
-import hu.reelee81.reepdf.pdf.PdfProgress
-import hu.reelee81.reepdf.pdf.PdfSignOperation
-import hu.reelee81.reepdf.pdf.PdfSourceParts
-import hu.reelee81.reepdf.pdf.PdfViewerEditOperation
-import hu.reelee81.reepdf.pdf.ProgressTracker
-import hu.reelee81.reepdf.pdf.SignedPageRenderer
-import hu.reelee81.reepdf.viewer.ChosenSettingsFile
-import hu.reelee81.reepdf.viewer.MainApplied
-import hu.reelee81.reepdf.viewer.MainArraysRead
-import hu.reelee81.reepdf.viewer.MainChange
 import hu.reelee81.reepdf.viewer.MainDialogShell
 import hu.reelee81.reepdf.viewer.MainImageSize
-import hu.reelee81.reepdf.viewer.MainImportWarning
-import hu.reelee81.reepdf.viewer.MainListActions
-import hu.reelee81.reepdf.viewer.MainListCells
 import hu.reelee81.reepdf.viewer.MainListPlatform
 import hu.reelee81.reepdf.viewer.MainListView
+import hu.reelee81.reepdf.viewer.MainOperationCommon
 import hu.reelee81.reepdf.viewer.MainOperationShell
-import hu.reelee81.reepdf.viewer.MainReload
 import hu.reelee81.reepdf.viewer.MainRootView
 import hu.reelee81.reepdf.viewer.MainScreenMessage
-import hu.reelee81.reepdf.viewer.MainScreenRunner
 import hu.reelee81.reepdf.viewer.MainScreenSettings
 import hu.reelee81.reepdf.viewer.MainScreenShell
 import hu.reelee81.reepdf.viewer.MainScreenState
-import hu.reelee81.reepdf.viewer.MainSignRequest
-import hu.reelee81.reepdf.viewer.MainSignatureFile
+import hu.reelee81.reepdf.viewer.MainSignatureCommon
 import hu.reelee81.reepdf.viewer.MainSignatureShell
-import hu.reelee81.reepdf.viewer.MainStart
-import hu.reelee81.reepdf.viewer.MainStarter
+import hu.reelee81.reepdf.viewer.MainStartupCommon
 import hu.reelee81.reepdf.viewer.MainStartupShell
 import hu.reelee81.reepdf.viewer.MainTick
-import hu.reelee81.reepdf.viewer.MainViewerRequest
-import hu.reelee81.reepdf.viewer.MainWork
-import hu.reelee81.reepdf.viewer.MainWorkKind
-import hu.reelee81.reepdf.viewer.MainWorkspaceRead
-import hu.reelee81.reepdf.viewer.MainPanelActions
 import hu.reelee81.reepdf.viewer.MainPanelPlaces
 import hu.reelee81.reepdf.viewer.SettingsProfiles
 import hu.reelee81.reepdf.viewer.mainScreenView
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.Locale
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlin.math.min
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -167,41 +108,22 @@ import kotlinx.coroutines.withContext
 class MainActivity : AppCompatActivity() {
 
     private companion object {
-        private const val SOURCE_TEMP_NAME = "source_temp"
-        private const val NUP_TEMP_NAME = "nup_temp.pdf"
-        private const val SOURCE_TEMP_COPY_NAME = "source_temp_copy"
-        private const val NUP_TEMP_COPY_NAME = "nup_temp_copy.pdf"
-        private const val OUTPUT_DIR_NAME = "output"
-        private const val EMPTY_THEN_WRITE = "wt"
-        private const val MAX_IMG_W = 8411
-        private const val MAX_IMG_H = 8411
-        private const val PROGRESS_TICK_MS = 500L
-        private const val PROGRESS_IDLE_MS = 5_000L
         private const val STATE_ORIENTATION_PREVIOUS = "state_orientation_previous"
         private const val STATE_ORIENTATION_FIXED = "state_orientation_fixed"
 
-        private val pendingIncomingFiles = HashSet<String>()
-        private var incomingSequence = 0L
-        private val signatureNames = Any()
         private val sessions = AtomicInteger()
-
-        private fun isPendingIncoming(file: File): Boolean =
-            synchronized(pendingIncomingFiles) { file.name in pendingIncomingFiles }
-
-        @WorkerThread
-        private fun workspaceFiles(nup: File, parts: File): WorkspacePresence.Files =
-            WorkspacePresence.Files(nup.exists(), PdfSourceParts.exists(parts))
     }
 
-    private val cacheRoot: File by lazy { File(applicationInfo.dataDir, "cache") }
+    private val host: OperationHost by lazy { PdfOperations.of(this) }
+    internal val operations: ScreenOperations by lazy {
+        ScreenOperations(host, operationPlatform, File(File(applicationInfo.dataDir, "files"), "Signatures"), { screenShell.tell(it) }) { screen }
+    }
     private val settings: AppSettings by lazy { AndroidSettings.of(this) }
     private val task = AndroidTask(this)
     private var session = 0
 
     private lateinit var frame: FrameLayout
     private lateinit var locales: LocaleList
-    private lateinit var timeStamp: String
-    private lateinit var signaturesDir: File
 
     private var restoreKeyboardField: MainField? = null
     internal val panelPlaces = MainPanelPlaces()
@@ -219,10 +141,9 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var deferOrientationUnlockUntilThumbnailsReady: Boolean = false
     @Volatile private var deferredOrientationUnlockRequested: Boolean = false
 
-    private val progressTracker = ProgressTracker(SystemClock::uptimeMillis)
     private val progressTicker = object : Runnable {
         override fun run() {
-            if (renderProgress()) frame.postDelayed(this, PROGRESS_TICK_MS)
+            if (renderProgress()) frame.postDelayed(this, OperationHost.PROGRESS_TICK_MS)
         }
     }
 
@@ -240,7 +161,7 @@ class MainActivity : AppCompatActivity() {
             get() = defaultFileNameTemplatesOfAllLanguages()
 
         override val hasWorkFile: Boolean
-            get() = hasNupTemp()
+            get() = operations.hasWorkFile
 
         override fun clearFocus(fields: List<MainField>) {
             if (panelPlaces.focused !in fields) return
@@ -282,6 +203,10 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this@MainActivity, getString(R.string.temporary_pdf_not_found), Toast.LENGTH_LONG).show()
                 MainScreenMessage.SignatureDeleteFailed ->
                     Toast.makeText(this@MainActivity, getString(R.string.failed_to_delete_signature), Toast.LENGTH_SHORT).show()
+                is MainScreenMessage.SignatureCopyFailed ->
+                    Toast.makeText(this@MainActivity, getString(R.string.error_copying_signature_with_msg, message.reason), Toast.LENGTH_LONG).show()
+                MainScreenMessage.UnsupportedImage ->
+                    Toast.makeText(this@MainActivity, getString(R.string.unsupported_image), Toast.LENGTH_LONG).show()
             }
         }
 
@@ -291,29 +216,57 @@ class MainActivity : AppCompatActivity() {
 
     private val screenProfiles = SettingsProfiles({ settings }, screenShell)
 
-    private val screenRunner: MainScreenRunner = object : MainScreenRunner {
-        private val runner: PdfOperationRunner
-            get() = PdfOperations.runner(this@MainActivity)
+    private val operationPlatform = object : OperationPlatform {
+        override fun text(text: OperationText): String = getString(operationText(text))
 
-        override val state: StateFlow<PdfOperationState>
-            get() = runner.state
+        override fun external(address: String): ExternalFile = AndroidExternalFile(this@MainActivity, address.toUri())
 
-        override val isHolding: Boolean
-            get() = runner.isHolding
+        override fun imageSize(image: File): MainImageSize {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(image.absolutePath, opts)
+            return MainImageSize(opts.outWidth, opts.outHeight)
+        }
 
-        override fun cancel(id: Long) = runner.cancel(id)
+        override fun pngToPdf(image: File, target: File, size: MainImageSize) = createPdfFromPngTiled(image, target, size.width, size.height)
 
-        override fun acknowledge(id: Long) = runner.acknowledge(id)
+        override suspend fun awaitWindow() {
+            val decor = window?.decorView
+            val isWarmStart = try { decor?.isShown == true && hasWindowFocus() } catch (_: Exception) { false }
+            if (!isWarmStart && decor != null) suspendCancellableCoroutine { posted -> decor.post { posted.resume(Unit) } }
+        }
 
-        override fun handOver(id: Long) = runner.handOver(id)
+        override fun print(file: File, done: () -> Unit) {
+            val printManager = getSystemService(PrintManager::class.java)
+            if (printManager == null) {
+                done()
+                Toast.makeText(this@MainActivity, getString(R.string.print_service_not_available), Toast.LENGTH_LONG).show()
+                return
+            }
 
-        override fun abandon(id: Long) = runner.abandon(id)
+            val adapter = PdfDocumentAdapter(file.absolutePath, file.name, done)
+            printManager.print(file.name, adapter, PrintAttributes.Builder().build())
+        }
+
+        override suspend fun share(file: File): Boolean {
+            val uri = withContext(Dispatchers.IO) {
+                FileProvider.getUriForFile(this@MainActivity, "$packageName.provider", file)
+            }
+            return sharePdfWithViewOptions(uri, file.name)
+        }
+
+        override fun askSaveLocation(name: String) {
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_TITLE, name)
+            }
+            saveDocumentLauncher.launch(intent)
+        }
     }
 
-    private val screenWork: MainOperationShell = object : MainOperationShell {
-        override val hasSourceParts: Boolean
-            get() = hasSourceParts()
+    private val screenWork: MainOperationShell by lazy { OperationShell() }
 
+    private inner class OperationShell : MainOperationShell, MainOperationCommon by operations {
         override val workingText: String
             get() = getString(R.string.in_progress_my)
 
@@ -321,13 +274,6 @@ class MainActivity : AppCompatActivity() {
             get() = getString(R.string.in_progress_ui)
 
         override fun text(text: MainProgressText): String = getString(progressText(text))
-
-        override fun launchChange(start: MainStart): Long? = startLayoutChange(start)
-
-        override fun changeOf(result: PdfOperationResult?): MainApplied? =
-            (result as? PdfLayoutChangeOperation.Result)?.let {
-                MainApplied(PageArrays(it.rotation, it.position, it.crops), it.defaultPosition, it.config, it.selected, it.cleared, it.pageSizes)
-            }
 
         override fun showOperationWindow() {
             window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -347,19 +293,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun resetProgress() {
-            progressTracker.reset()
+            operations.progressTracker.reset()
             frame.removeCallbacks(progressTicker)
-            frame.postDelayed(progressTicker, PROGRESS_TICK_MS)
-        }
-
-        override fun acceptProgress() {
-            progressTracker.accepting = true
-        }
-
-        override fun cancelProgress() = progressTracker.cancel()
-
-        override fun continueProgress(result: PdfOperationResult?) {
-            (result as? PdfLayoutChangeOperation.Result)?.let { progressTracker.continueFrom(it.progress) }
+            frame.postDelayed(progressTicker, OperationHost.PROGRESS_TICK_MS)
         }
 
         override fun lockOrientation() = lockScreenOrientation()
@@ -384,75 +320,20 @@ class MainActivity : AppCompatActivity() {
             deferredOrientationUnlockRequested = false
             unlockScreenOrientation()
         }
-
-        override suspend fun readCells(reload: MainReload, per: Int, layout: NupConfig): MainListCells =
-            readListCells(per, layout, reload.pageSizes)
-
-        override fun dropCancelCopies() {
-            val app = applicationContext
-            PdfOperations.cleaner.delete({ app.cacheDir }, listOf(SOURCE_TEMP_COPY_NAME, NUP_TEMP_COPY_NAME, PageArraysFile.COPY_NAME))
-        }
-
-        override fun clearWorkspace() = clearCacheDir()
-
-        override fun cleanupOutput() {
-            lifecycleScope.launch(Dispatchers.IO) { runCatching { cleanupCacheExceptTemps() } }
-        }
-
-        override suspend fun readArrays(): MainArraysRead {
-            val pages = pageArrays()
-            val nup = nupTempFile()
-            val (arrays, workspaceLeft) = withContext(Dispatchers.IO) { pages.read(nup) to nup.exists() }
-            return MainArraysRead(arrays, workspaceLeft)
-        }
-
-        override fun showImportWarnings(result: PdfOperationResult?) {
-            val warnings = (result as? PdfLayoutChangeOperation.Result)?.importWarnings.orEmpty()
-            screen.dialogs.showImportWarnings(warnings.map { MainImportWarning(it.name, it.skippedPages, it.missingContent, it.earlierRevision) })
-        }
-
-        override fun deliver(kind: PdfOperationKind?, result: PdfOperationResult?) = deliverOutput(kind, result)
     }
 
-    private val screenStartup: MainStartupShell = object : MainStartupShell {
+    private val screenStartup: MainStartupShell by lazy { StartupShell() }
+
+    private inner class StartupShell : MainStartupShell, MainStartupCommon by operations {
         override val ending: Boolean
             get() = isFinishing || isDestroyed
 
         override val covered: Boolean
             get() = task.isCovered
 
-        override suspend fun readFiles(work: MainWork, files: IncomingFiles) = when (files) {
-            is SharedFiles -> readSharedFiles(work, files)
-            is ChosenFile -> importUris(work, listOf(files.address.toUri()), detectImages = true)
-        }
-
-        override suspend fun readSavedArrays(): PageArrays? {
-            val pages = pageArrays()
-            val nup = nupTempFile()
-            val parts = sourceDir()
-            val workspace = PdfOperations.workspace
-            val workspaceRead = workspace.mark()
-            val (arrays, found) = withContext(Dispatchers.IO) { pages.read(nup) to workspaceFiles(nup, parts) }
-            workspace.confirm(workspaceRead, found)
-            return arrays
-        }
-
-        override suspend fun readWorkspace(): MainWorkspaceRead {
-            val workspace = PdfOperations.workspace
-            val read = workspace.mark()
-            val nup = nupTempFile()
-            val parts = sourceDir()
-            val found = withContext(Dispatchers.IO) { workspaceFiles(nup, parts) }
-            return MainWorkspaceRead(found.nup, found.parts, workspace.isCurrent(read))
-        }
-
         override fun observe() = observeOperations()
 
         override fun scrollRoot(y: Int) = mainRoot.scrollTo(y)
-
-        override fun editedInViewer(path: String) = handleEditedPdfFromViewer(File(path))
-
-        override fun abandonWorkspace(ready: suspend () -> Boolean) = clearCacheDir(ready)
     }
 
     private val screenDialogs: MainDialogShell = object : MainDialogShell {
@@ -515,24 +396,9 @@ class MainActivity : AppCompatActivity() {
         override fun chooseSettingsFile() = launchLoadSettings()
     }
 
-    private val screenSignatures: MainSignatureShell = object : MainSignatureShell {
-        override suspend fun signatures(): List<MainSignatureFile> {
-            val dir = signaturesDir
-            return withContext(Dispatchers.IO) {
-                (dir.listFiles { file -> file.isFile }?.toList() ?: emptyList())
-                    .sortedBy { it.lastModified() }
-                    .map { MainSignatureFile(it.absolutePath, it.name) }
-            }
-        }
+    private val screenSignatures: MainSignatureShell by lazy { SignatureShell() }
 
-        override suspend fun size(path: String): MainImageSize = withContext(Dispatchers.IO) {
-            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(path, opts)
-            MainImageSize(opts.outWidth, opts.outHeight)
-        }
-
-        override suspend fun delete(path: String): Boolean = withContext(Dispatchers.IO) { File(path).delete() }
-
+    private inner class SignatureShell : MainSignatureShell, MainSignatureCommon by operations {
         override fun pickNew() {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
@@ -540,8 +406,6 @@ class MainActivity : AppCompatActivity() {
             }
             signaturePickerLauncher.launch(intent)
         }
-
-        override fun sign(request: MainSignRequest) = signSelectedPagesOnSourceTemp(request)
     }
 
     internal val listView = MainListView(object : MainListPlatform {
@@ -561,30 +425,18 @@ class MainActivity : AppCompatActivity() {
         override fun redraw() = frame.invalidate()
     })
 
-    private val listActions = object : MainListActions {
-        override fun open(slot: Int) = openNupPdf(screen.list.group(slot))
-
-        override fun crop(slot: Int) = screen.own.openCropper(slot)
-    }
-
-    private val panelActions = object : MainPanelActions {
-        override fun print() = printNupPdf()
-
-        override fun save() = saveNupPdf()
-
-        override fun share() = shareNupPdf()
-    }
-
-    private val thumbnailRenderer = AndroidThumbnails({ nupTempFile().absolutePath }, { resources.displayMetrics.density }) { key, image ->
+    private val thumbnailRenderer = AndroidThumbnails({ host.folder.nup.absolutePath }, { resources.displayMetrics.density }) { key, image ->
         screen.thumbnails.finished(key, image)
     }
 
-    private val ownScreens = AndroidOwnScreens(this, ::nupTempFile, ::sourceDir, ::leaveFields, ::applySystemBars)
+    private val ownScreens = AndroidOwnScreens(this, { host.folder }, ::leaveFields, ::applySystemBars)
 
-    internal val screen: MainScreenState = MainScreenState(
-        lifecycleScope, screenSettings, screenProfiles, screenShell, screenRunner, screenWork, screenStartup, PdfOperations.stateBackup, screenDialogs,
-        screenSignatures, ownScreens, listView, thumbnailRenderer, BuildConfig.VERSION_NAME
-    )
+    internal val screen: MainScreenState by lazy {
+        MainScreenState(
+            lifecycleScope, screenSettings, screenProfiles, screenShell, HostRunner(host.runner), screenWork, screenStartup, host.stateBackup, screenDialogs,
+            screenSignatures, ownScreens, listView, thumbnailRenderer, BuildConfig.VERSION_NAME
+        )
+    }
 
     internal val orientationLocked: Boolean
         get() = orientationLockPrevRequested != null
@@ -600,70 +452,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val savePrefsLauncher = AwayLauncher { result ->
-        if (result.resultCode == RESULT_OK && result.data?.data != null) {
-            screen.settingsFile.save(chosenSettings(result.data!!.data!!))
-        }
-    }
+    private val savePrefsLauncher = AwayLauncher { result -> result.address()?.let(operations::settingsTargetChosen) }
 
-    internal fun chosenSettings(uri: Uri): ChosenSettingsFile = object : ChosenSettingsFile {
-        private val resolver = contentResolver
-
-        override suspend fun read(): SettingsFileRead = cancellableIo {
-            resolver.openInputStream(uri)?.use(SettingsFormat::read) ?: throw IOException(getString(R.string.input_stream_is_null))
-        }
-
-        override suspend fun write(values: Map<String, SettingsValue>) = cancellableIo {
-            val bytes = SettingsFormat.encode(values)
-            resolver.openOutputStream(uri, EMPTY_THEN_WRITE)?.use { it.write(bytes) } ?: throw IOException(getString(R.string.output_stream_is_null))
-        }
-
-        override suspend fun delete() {
-            withContext(Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(resolver, uri) } }
-        }
-    }
-
-    private suspend fun <T> cancellableIo(block: suspend CoroutineScope.() -> T): T =
-        try {
-            withContext(Dispatchers.IO, block)
-        } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
-            throw e
-        }
-
-    private val loadPrefsLauncher = AwayLauncher { result ->
-        if (result.resultCode == RESULT_OK && result.data?.data != null) {
-            screen.settingsFile.load(chosenSettings(result.data!!.data!!))
-        }
-    }
+    private val loadPrefsLauncher = AwayLauncher { result -> result.address()?.let(operations::settingsFileChosen) }
 
     private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
-    private val pdfPickerLauncher = AwayLauncher { result ->
-        if (result.resultCode == RESULT_OK && result.data != null) {
-            result.data?.data?.let { screen.works.receive(ChosenFile(it.toString())) }
-        }
-    }
+    private val pdfPickerLauncher = AwayLauncher { result -> result.address()?.let(operations::fileChosen) }
 
-    private val signaturePickerLauncher = AwayLauncher { result ->
-        if (result.resultCode == RESULT_OK && result.data != null) {
-            val uri = result.data?.data
-            uri?.let { copySignatureToAppDir(it) }
-        }
-    }
+    private val signaturePickerLauncher = AwayLauncher { result -> result.address()?.let(operations::signatureChosen) }
 
-    private val saveDocumentLauncher = AwayLauncher { result ->
-        if (result.resultCode == RESULT_OK && result.data != null) {
-            val uri = result.data?.data
-            if (uri != null) {
-                screen.operations.startWhenFree(MainStarter.RESULT) { startSaveWrite(uri) }
-            } else {
-                screen.operations.saveTargetCancelled()
-            }
-        } else {
-            screen.operations.saveTargetCancelled()
-        }
-    }
+    private val saveDocumentLauncher = AwayLauncher { result -> operations.saveTargetChosen(result.address()) }
+
+    private fun ActivityResult.address(): String? = data?.data?.takeIf { resultCode == RESULT_OK }?.toString()
 
     private val serviceScreen = PdfProcessingForegroundService.screen()
 
@@ -712,7 +513,7 @@ class MainActivity : AppCompatActivity() {
             fitsSystemWindows = true
             addView(
                 mainScreenView(
-                    this@MainActivity, screen, mainRoot, listView, panelPlaces, listActions, panelActions, R.dimen.dp_9999_main, R.dimen.dp_9999_main_gap
+                    this@MainActivity, screen, mainRoot, listView, panelPlaces, operations, operations, R.dimen.dp_9999_main, R.dimen.dp_9999_main_gap
                 )
             )
         }
@@ -729,12 +530,8 @@ class MainActivity : AppCompatActivity() {
 
         applySystemBars()
 
-        signaturesDir = File(File(applicationInfo.dataDir, "files"), "Signatures")
-
         screenProfiles.localizeTemplates()
         screen.fields.loadCurrent()
-
-        timeStamp = System.currentTimeMillis().toString()
 
         frame.post { screen.thumbnails.requestFirst() }
 
@@ -760,25 +557,6 @@ class MainActivity : AppCompatActivity() {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
-
-    private fun clearCacheDir(ready: suspend () -> Boolean = { true }) {
-        val app = applicationContext
-        PdfOperations.workspace.cleared()
-        PdfOperations.cleaner.clear({ app.cacheDir }, { isPendingIncoming(it) }, ready)
-    }
-
-    private fun sourceDir(): File = File(cacheRoot, SOURCE_TEMP_NAME)
-    private fun nupTempFile(): File = File(cacheRoot, NUP_TEMP_NAME)
-
-    private fun hasNupTemp(): Boolean = PdfOperations.workspace.nup
-    private fun hasSourceParts(): Boolean = PdfOperations.workspace.parts
-
-    private fun pageArrays(): PageArraysFile = PageArraysFile(cacheRoot)
-
-    private fun workFileBackup(): WorkFileBackup =
-        WorkFileBackup(cacheRoot, SOURCE_TEMP_NAME, NUP_TEMP_NAME, SOURCE_TEMP_COPY_NAME, NUP_TEMP_COPY_NAME, pageArrays()) { f ->
-            synchronized(pendingIncomingFiles) { f.name in pendingIncomingFiles }
-        }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -852,12 +630,6 @@ class MainActivity : AppCompatActivity() {
         requestedOrientation = prev
     }
 
-    private fun readableSource(): PdfSourceParts {
-        val dir = sourceDir()
-        if (!PdfSourceParts.exists(dir)) return PdfSourceParts.empty(dir)
-        return try { PdfSourceParts.open(dir) } catch (_: Exception) { PdfSourceParts.empty(dir) }
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         receiveShared(intent)
@@ -866,52 +638,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun receiveShared(intent: Intent) {
         intent.sharedFiles()?.let(screen.works::receive)
-    }
-
-    private suspend fun readSharedFiles(work: MainWork, files: SharedFiles) {
-        val candidates = files.addresses.map(String::toUri)
-        val single = files.single?.toUri()
-        when (val incoming = withContext(Dispatchers.IO) { classifyIncomingShare(candidates, single) }) {
-            is IncomingShare.Pdfs -> readIncoming(work, incoming.uris)
-            is IncomingShare.Image -> readIncoming(work, listOf(incoming.uri))
-            IncomingShare.UnsupportedImage ->
-                Toast.makeText(this, getString(R.string.unsupported_image), Toast.LENGTH_LONG).show()
-            IncomingShare.Ignored -> Unit
-        }
-    }
-
-    private suspend fun readIncoming(work: MainWork, uris: List<Uri>) {
-        val decor = window?.decorView
-        val isWarmStart = try { decor?.isShown == true && hasWindowFocus() } catch (_: Exception) { false }
-        if (!isWarmStart && decor != null) suspendCancellableCoroutine { posted -> decor.post { posted.resume(Unit) } }
-        importUris(work, uris, detectImages = uris.size == 1)
-    }
-
-    private sealed interface IncomingShare {
-        class Pdfs(val uris: List<Uri>) : IncomingShare
-        class Image(val uri: Uri) : IncomingShare
-        data object UnsupportedImage : IncomingShare
-        data object Ignored : IncomingShare
-    }
-
-    @WorkerThread
-    private fun classifyIncomingShare(candidates: List<Uri>, single: Uri?): IncomingShare {
-        val collected = LinkedHashSet<Uri>()
-        for (uri in candidates) {
-            val mt = try { contentResolver.getType(uri) } catch (_: Exception) { null }
-            val mtLc = mt?.lowercase(Locale.ROOT)
-            val nameLc = try { extractFileName(uri).lowercase(Locale.ROOT) } catch (_: Exception) { "" }
-
-            if (IncomingFileKind.looksLikePdf(mtLc, nameLc)) collected.add(uri)
-        }
-        if (collected.isNotEmpty()) return IncomingShare.Pdfs(collected.toList())
-
-        if (single == null) return IncomingShare.Ignored
-        val mtLc = try { contentResolver.getType(single)?.lowercase(Locale.ROOT) } catch (_: Exception) { null }
-        val nameLc = try { extractFileName(single).lowercase(Locale.ROOT) } catch (_: Exception) { "" }
-        if (isSupportedImageMime(mtLc) || isSupportedImageFileName(nameLc)) return IncomingShare.Image(single)
-        val looksImageByMime = (mtLc?.startsWith("image/") == true)
-        return if (looksImageByMime) IncomingShare.UnsupportedImage else IncomingShare.Ignored
     }
 
     private fun leaveFocusedField(ev: MotionEvent): Boolean {
@@ -1006,62 +732,6 @@ class MainActivity : AppCompatActivity() {
     private fun fileNameTemplates(): FileNameTemplates =
         FileNameTemplates(getString(R.string.default_tmpl_reeprofile1), getString(R.string.default_tmpl_reeprofile2))
 
-    private fun copySignatureToAppDir(uri: Uri) {
-        screen.works.startWhenFree(MainWorkKind.SIGNATURE_IMAGE) { work ->
-            var published: File? = null
-            try {
-                val copied = cancellableIo {
-                    contentResolver.openInputStream(uri)?.use { inputStream ->
-                        var fileName = extractFileName(uri)
-                        if (!fileName.startsWith("sign_")) fileName = "sign_$fileName"
-                        if (!fileName.endsWith(".png", ignoreCase = true)) {
-                            fileName = fileName.substringBeforeLast('.') + ".png"
-                        }
-
-                        val copy = newIncomingFile()
-                        try {
-                            FileOutputStream(copy).use { outputStream ->
-                                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                                var read = inputStream.read(buffer)
-                                while (read >= 0) {
-                                    ensureActive()
-                                    outputStream.write(buffer, 0, read)
-                                    read = inputStream.read(buffer)
-                                }
-                            }
-                            published = publishSignature(copy, fileName)
-                        } finally {
-                            discardIncomingFile(copy)
-                        }
-                        true
-                    } ?: false
-                }
-                if (copied) screen.signatures.reopen(work)
-            } catch (e: CancellationException) {
-                published?.let { file -> withContext(NonCancellable + Dispatchers.IO) { runCatching { file.delete() } } }
-                throw e
-            } catch (e: Exception) {
-                Toast.makeText(this@MainActivity, getString(R.string.error_copying_signature_with_msg, e.message), Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
-    private fun CoroutineScope.publishSignature(copy: File, fileName: String): File = synchronized(signatureNames) {
-        ensureActive()
-        if (!signaturesDir.exists()) {
-            signaturesDir.mkdirs()
-        }
-        var uniqueFile = File(signaturesDir, fileName)
-        var counter = 1
-        while (uniqueFile.exists()) {
-            val baseName = fileName.substringBeforeLast('.')
-            val extension = fileName.substringAfterLast('.', "png")
-            uniqueFile = File(signaturesDir, "${baseName}_${counter}.$extension"); counter++
-        }
-        Files.move(copy.toPath(), uniqueFile.toPath())
-        uniqueFile
-    }
-
     override fun onPause() {
         super.onPause()
 
@@ -1114,13 +784,12 @@ class MainActivity : AppCompatActivity() {
         frame.removeCallbacks(progressTicker)
     }
 
-    private fun progressStage(remaining: Long): PdfProgress = progressTracker.stage(remaining)
-
     private fun renderProgress(): Boolean {
         if (!::frame.isInitialized || isFinishing || isDestroyed) return false
 
         val now = SystemClock.uptimeMillis()
-        val tick = screen.operations.tick(now, progressTracker.startedAt) { progressTracker.percent(now, PROGRESS_IDLE_MS) }
+        val tracker = operations.progressTracker
+        val tick = screen.operations.tick(now, tracker.startedAt) { tracker.percent(now, OperationHost.PROGRESS_IDLE_MS) }
         val draw = when (tick) {
             MainTick.Stop -> return false
             MainTick.Wait -> return true
@@ -1153,191 +822,6 @@ class MainActivity : AppCompatActivity() {
             )
         }
         pdfPickerLauncher.launch(i)
-    }
-
-    private suspend fun importUris(work: MainWork, uris: List<Uri>, detectImages: Boolean) {
-        val sources = ArrayList<PdfImportOperation.Source>()
-        var handedOver = false
-        try {
-            withContext(Dispatchers.IO) {
-                for (uri in uris) {
-                    ensureActive()
-                    prepareImport(uri, detectImages, work)?.let { sources += it }
-                }
-            }
-            if (sources.isEmpty()) return
-            work.awaitStart(MainStarter.INCOMING)
-            work.proceed { handedOver = startImport(sources) }
-        } finally {
-            if (handedOver) {
-                PdfOperations.cleaner.afterEarlier { for (source in sources) releaseIncomingFile(source.file) }
-            } else if (sources.isNotEmpty()) {
-                withContext(NonCancellable + Dispatchers.IO) {
-                    for (source in sources) discardIncomingFile(source.file)
-                }
-            }
-        }
-    }
-
-    private fun newIncomingFile(): File = synchronized(pendingIncomingFiles) {
-        incomingSequence++
-        File(cacheDir, "${timeStamp}_in_$incomingSequence").also { pendingIncomingFiles += it.name }
-    }
-
-    private fun releaseIncomingFile(file: File) {
-        synchronized(pendingIncomingFiles) { pendingIncomingFiles -= file.name }
-    }
-
-    private fun discardIncomingFile(file: File) {
-        runCatching { file.delete() }
-        releaseIncomingFile(file)
-    }
-
-    private suspend fun prepareImport(uri: Uri, detectImages: Boolean, work: MainWork): PdfImportOperation.Source? {
-        val fileName = extractFileName(uri)
-        val tempSrc = newIncomingFile()
-        try {
-            val isImage = detectImages && run {
-                val mtLc = try { contentResolver.getType(uri)?.lowercase(Locale.ROOT) } catch (_: Exception) { null }
-                isSupportedImageMime(mtLc) || isSupportedImageFileName(fileName.lowercase(Locale.ROOT))
-            }
-
-            val context = currentCoroutineContext()
-            contentResolver.openInputStream(uri)?.use { inputStream ->
-                FileOutputStream(tempSrc).use { outputStream ->
-                    val buffer = ByteArray(4096)
-                    var bytesRead: Int
-                    while (inputStream.read(buffer).also { bytesRead = it } > 0) {
-                        context.ensureActive()
-                        outputStream.write(buffer, 0, bytesRead)
-                    }
-                }
-            } ?: throw IOException(getString(R.string.input_stream_is_null))
-            context.ensureActive()
-
-            if (isImage) return PdfImportOperation.Source(tempSrc, null, null, isImage = true, name = fileName)
-
-            var typed: String? = null
-            var attempt = 0
-            var openFailure: Exception? = null
-            var pages: Int
-            var password: ByteArray?
-
-            while (true) {
-                val probe = PdfImportOperation.probe(tempSrc, typed, context::ensureActive)
-                pages = probe.pages
-                password = probe.password
-                if (probe.noPages) openFailure = IOException(getString(R.string.no_source_pages))
-                probe.failure?.let { openFailure = it }
-
-                if (probe.canOpen) break
-
-                val entered: String? = withContext(Dispatchers.Main) {
-                    work.askInputPassword(fileName, wrong = attempt > 0)
-                }
-
-                if (entered == null) {
-                    discardIncomingFile(tempSrc)
-                    return null
-                }
-
-                typed = entered
-                attempt++
-            }
-
-            return PdfImportOperation.Source(tempSrc, password, openFailure, name = fileName, pages = pages)
-        } catch (e: CancellationException) {
-            discardIncomingFile(tempSrc)
-            throw e
-        } catch (e: Exception) {
-            discardIncomingFile(tempSrc)
-            withContext(Dispatchers.Main) {
-                Toast.makeText(this@MainActivity, getString(R.string.error_loading_pdf_with_msg, e.message), Toast.LENGTH_LONG).show()
-            }
-            return null
-        }
-    }
-
-    private fun startImport(sources: List<PdfImportOperation.Source>): Boolean =
-        screen.operations.start(PdfOperationKind.IMPORT, MainStarter.INCOMING) { start ->
-            val operation = PdfImportOperation(
-                files = operationFiles(),
-                input = PdfImportOperation.Input(
-                    sources = sources,
-                    oldPerGroup = start.per,
-                    config = start.layout,
-                    crops = start.arrays.crops,
-                    rotation = start.arrays.rotation.copyOf(),
-                    position = start.arrays.position.copyOf(),
-                    defaultPosition = start.defaultPosition,
-                    batchSize = PageBatch.PAGES,
-                    selected = start.selected
-                ),
-                progress = operationProgress(ProgressMath.THUMBNAIL_PHASE_START),
-                imageToPdf = ::createTempPdfFromImageFile,
-                warn = { warning, error -> Log.w("PdfMuPdfFitBounds", warning, error) }
-            )
-
-            runOperation(start, onCancelled = operation::restoreIfBackedUp, work = operation::execute)
-        }
-
-    @WorkerThread
-    @Throws(IOException::class)
-    private fun createTempPdfFromImageFile(imageFile: File): File {
-        val out = File(cacheDir, "${timeStamp}_from_image_${System.currentTimeMillis()}.pdf")
-
-        val bounds0 = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(imageFile.absolutePath, bounds0)
-        val w0 = bounds0.outWidth
-        val h0 = bounds0.outHeight
-
-        if (w0 <= 0 || h0 <= 0) throw IOException(getString(R.string.image_decode_failed))
-
-        if (w0 > MAX_IMG_W || h0 > MAX_IMG_H) {
-            throw IOException(getString(R.string.large_image))
-        }
-
-        return try {
-            if (imageFile.isLikelyPng()) {
-                createPdfFromPngTiled(imageFile, out, w0, h0)
-            } else {
-                val imageData = ImageDataFactory.create(imageFile.absolutePath)
-                val imgW = imageData.width.coerceAtLeast(1f)
-                val imgH = imageData.height.coerceAtLeast(1f)
-                val pageRect = Rectangle(imgW, imgH)
-
-                PdfDocument(PdfWriter(out.absolutePath, writerProps())).use { destDoc ->
-                    destDoc.setFlushUnusedObjects(true)
-                    val pg = destDoc.addNewPage(PageSize(pageRect))
-                    PdfCanvas(pg).addImageFittedIntoRectangle(imageData, pageRect, false)
-                    pg.flush()
-                }
-                out
-            }
-        } catch (e: OutOfMemoryError) {
-            throw e
-        } catch (e: Throwable) {
-            throw e
-        }
-    }
-
-    private fun File.isLikelyPng(): Boolean {
-        return try {
-            FileInputStream(this).use { fis ->
-                val header = ByteArray(8)
-                fis.read(header) == 8 &&
-                        header[0] == 0x89.toByte() &&
-                        header[1] == 0x50.toByte() &&
-                        header[2] == 0x4E.toByte() &&
-                        header[3] == 0x47.toByte() &&
-                        header[4] == 0x0D.toByte() &&
-                        header[5] == 0x0A.toByte() &&
-                        header[6] == 0x1A.toByte() &&
-                        header[7] == 0x0A.toByte()
-            }
-        } catch (_: Throwable) {
-            name.lowercase().endsWith(".png")
-        }
     }
 
     private object BitmapRegionDecoderCompat {
@@ -1385,11 +869,11 @@ class MainActivity : AppCompatActivity() {
         outFile: File,
         width: Int,
         height: Int
-    ): File {
+    ) {
         val pageRect = Rectangle(width.toFloat(), height.toFloat())
         val tileHeight = pickTileHeight(width)
 
-        PdfDocument(PdfWriter(outFile.absolutePath, writerProps())).use { pdf ->
+        PdfDocument(PdfWriter(outFile.absolutePath, PdfIo.writerProperties())).use { pdf ->
             pdf.setFlushUnusedObjects(true)
             val page = pdf.addNewPage(PageSize(pageRect))
             val canvas = PdfCanvas(page)
@@ -1452,8 +936,6 @@ class MainActivity : AppCompatActivity() {
                 decoder.recycle()
             }
         }
-
-        return outFile
     }
 
     private fun securePasswordWindow() {
@@ -1473,152 +955,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun extractFileName(uri: Uri): String {
-        var result: String? = null
-        try {
-            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0) result = cursor.getString(idx)
-                }
-            }
-        } catch (_: Exception) { }
-        return result ?: uri.lastPathSegment ?: getString(R.string.unknown_pdf)
-    }
-
-    private fun writerProps(): WriterProperties = PdfIo.writerProperties()
-
-    private suspend fun readListCells(per: Int, cfg: NupConfig, pageSizes: PageSizes?): MainListCells =
-        withContext(Dispatchers.IO) {
-            PdfOperations.cleaner.awaitIdle()
-            try {
-                val nup = nupTempFile()
-                if (!nup.exists() || !PdfSourceParts.exists(sourceDir())) return@withContext MainListCells.EMPTY
-
-                val source = readableSource()
-                val totalSrcPages = source.total
-                if (totalSrcPages <= 0) return@withContext MainListCells.EMPTY
-
-                val nupPages = MainPages.groupCount(totalSrcPages, per)
-                val (fallbackW, fallbackH) = PdfPageSizes.fallback(cfg)
-
-                val skipReadingAnyPdfSize = !PdfPageSizes.isNeeded(cfg)
-
-                if (skipReadingAnyPdfSize) {
-                    MainListCells(nupPages, null, null, fallbackW, fallbackH)
-                } else {
-                    val sizes = pageSizes?.takeIf { it.widths.size == totalSrcPages }
-                        ?: PdfPageSizes.read(
-                            source,
-                            totalSrcPages,
-                            PageBatch.PAGES,
-                            fallbackW,
-                            fallbackH,
-                            progressStage(totalSrcPages.toLong())
-                        )
-
-                    val widths = FloatArray(nupPages)
-                    val heights = FloatArray(nupPages)
-                    for (g in 0 until nupPages) {
-                        val (wPtsForLabel, hPtsForLabel) = MainPages.cellSize(g, per, totalSrcPages, sizes, fallbackW, fallbackH)
-                        widths[g] = wPtsForLabel
-                        heights[g] = hPtsForLabel
-                    }
-                    MainListCells(nupPages, widths, heights, fallbackW, fallbackH)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                MainListCells.EMPTY
-            }
-        }
-
-    private fun startLayoutChange(start: MainStart): Long? {
-        val change = when (val change = start.change ?: return null) {
-            is MainChange.Crop -> PdfLayoutChangeOperation.Change.Crop(change.group, change.crop, change.allPages)
-            is MainChange.Rotate -> PdfLayoutChangeOperation.Change.Rotate(change.groups)
-            is MainChange.Position -> PdfLayoutChangeOperation.Change.Position(change.groups, change.position)
-            is MainChange.Rebuild -> PdfLayoutChangeOperation.Change.Rebuild(change.oldPer, resetPositions = change.resetPositions)
-            is MainChange.DeleteGroups -> PdfLayoutChangeOperation.Change.DeleteGroups(change.groups)
-            MainChange.AddEmptyPage -> PdfLayoutChangeOperation.Change.AddEmptyPage
-            is MainChange.Reorder -> PdfLayoutChangeOperation.Change.Reorder(change.order)
-        }
-
-        val operation = PdfLayoutChangeOperation(
-            files = operationFiles(),
-            input = PdfLayoutChangeOperation.Input(
-                change = change,
-                perGroup = start.per,
-                config = start.layout,
-                crops = start.arrays.crops,
-                rotation = start.arrays.rotation.copyOf(),
-                position = start.arrays.position.copyOf(),
-                defaultPosition = start.defaultPosition,
-                batchSize = PageBatch.PAGES,
-                selected = start.selected
-            ),
-            progress = operationProgress(ProgressMath.THUMBNAIL_PHASE_START),
-            warn = { warning, error -> Log.w("PdfMuPdfFitBounds", warning, error) }
-        )
-
-        return runOperation(start, onCancelled = operation::restoreIfBackedUp, work = operation::execute)
-    }
-
-
-    private fun operationFiles(): PdfLayoutChangeOperation.Files =
-        PdfLayoutChangeOperation.Files(cacheRoot, sourceDir(), nupTempFile(), workFileBackup(), pageArrays())
-
-    private fun operationProgress(share: Int = 100): PdfLayoutChangeOperation.Progress =
-        PdfLayoutChangeOperation.Progress(SystemClock::uptimeMillis, PROGRESS_TICK_MS, PROGRESS_IDLE_MS, share)
-
-    private fun runOperation(
-        start: MainStart,
-        onCancelled: suspend () -> Unit,
-        work: suspend (report: (percent: Int?) -> Unit) -> PdfOperationResult?
-    ): Long? {
-        val kind = start.kind
-        val app = applicationContext
-        val workspace = PdfOperations.workspace.takeUnless { MainOperations.isOutput(kind) }
-        val nup = nupTempFile()
-        val parts = sourceDir()
-        var started: WorkspacePresence.Mark? = null
-        suspend fun readWorkspace() {
-            val mark = started ?: return
-            val found = withContext(Dispatchers.IO) { workspaceFiles(nup, parts) }
-            workspace?.update(mark, found)
-        }
-        return PdfOperations.runner(this).start(kind, start.message, onCancelled = {
-            try {
-                onCancelled()
-            } finally {
-                readWorkspace()
-            }
-        }) { report ->
-            started = workspace?.operationStarted()
-            OpenViewerDocuments.awaitClosing()
-            PdfOperations.cleaner.awaitIdle()
-            withContext(Dispatchers.IO) { app.cacheDir }
-            val result = try {
-                work(report)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                readWorkspace()
-                throw e
-            }
-            val mark = started
-            val changed = result as? PdfLayoutChangeOperation.Result
-            when {
-                mark == null -> Unit
-                changed == null -> readWorkspace()
-                else -> workspace?.update(mark, if (changed.cleared) WorkspacePresence.Files.NONE else WorkspacePresence.Files.BOTH)
-            }
-            result
-        }
-    }
-
     private fun observeOperations() {
-        val runner = PdfOperations.runner(this)
+        val runner = host.runner
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 runner.state.collect(screen.operations::onState)
@@ -1644,6 +982,16 @@ class MainActivity : AppCompatActivity() {
         MainFailure.CROP -> R.string.failed_to_crop_selected_groups_with_msg
     }
 
+    private fun operationText(text: OperationText): Int = when (text) {
+        OperationText.LAYOUT_MISSING -> R.string.temporary_pdf_not_found
+        OperationText.RENAME_FAILED -> R.string.failed_to_rename_encrypted_pdf
+        OperationText.INPUT_MISSING -> R.string.input_stream_is_null
+        OperationText.OUTPUT_MISSING -> R.string.output_stream_is_null
+        OperationText.NO_PAGES -> R.string.no_source_pages
+        OperationText.IMAGE_UNREADABLE -> R.string.image_decode_failed
+        OperationText.IMAGE_TOO_LARGE -> R.string.large_image
+    }
+
     private fun progressText(text: MainProgressText): Int = when (text) {
         MainProgressText.CROP -> R.string.in_progress_crop
         MainProgressText.ROTATION -> R.string.in_progress_rotation
@@ -1665,13 +1013,13 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
 
         serviceScreen.show()
-        PdfOperations.runner(this).screenStarted()
+        host.runner.screenStarted()
 
         screen.started()
     }
 
     override fun onStop() {
-        PdfOperations.runner(this).screenStopped()
+        host.runner.screenStopped()
         serviceScreen.hide()
 
         screen.stopped()
@@ -1681,219 +1029,7 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
     }
 
-    private fun cleanupCacheExceptTemps() {
-        val app = applicationContext
-        val runner = PdfOperations.runner(this)
-        val keep = setOf(SOURCE_TEMP_NAME, NUP_TEMP_NAME, PageArraysFile.NAME, PageArraysFile.PREPARED_NAME)
-        PdfOperations.cleaner.clear({ app.cacheDir }, { it.name in keep || isPendingIncoming(it) }, { !runner.state.value.isBusy })
-    }
-
-    private fun handleEditedPdfFromViewer(edited: File) {
-        screen.operations.start(PdfOperationKind.VIEWER_EDIT, MainStarter.RESULT) { start ->
-            val operation = PdfViewerEditOperation(
-                files = operationFiles(),
-                input = PdfViewerEditOperation.Input(
-                    config = start.layout,
-                    builtConfig = start.built,
-                    crops = start.arrays.crops,
-                    rotation = start.arrays.rotation.copyOf(),
-                    position = start.arrays.position.copyOf(),
-                    defaultPosition = start.defaultPosition,
-                    batchSize = PageBatch.PAGES,
-                    selected = start.selected
-                ),
-                progress = operationProgress(ProgressMath.THUMBNAIL_PHASE_START),
-                copyEdited = { work -> if (!edited.renameTo(work)) edited.copyTo(work, overwrite = true) },
-                warn = { warning, error -> Log.w("PdfMuPdfFitBounds", warning, error) }
-            )
-
-            runOperation(start, onCancelled = operation::restoreIfBackedUp, work = operation::execute)
-        }
-    }
-
-    private fun scheduleCacheCleanupAfterExternalReturn() = screen.away.afterReturn {
-        lifecycleScope.launch(Dispatchers.IO) {
-            cleanupCacheExceptTemps()
-        }
-    }
-
-    private fun openNupPdf(initialPageIndex: Int) {
-        screen.operations.start(PdfOperationKind.OPEN, MainStarter.USER) { start ->
-            val operation = outputOperation(password = null, packed = false, direct = true)
-            runOperation(
-                start,
-                onCancelled = operation::discard,
-                work = { report ->
-                    val opened = operation.execute(report)
-                    OpenResult(opened.file, initialPageIndex, opened.name)
-                }
-            )
-        }
-    }
-
-    private class OpenResult(val file: File, val pageIndex: Int, val name: String) : PdfOperationResult
-
-    private fun outputOperation(password: ByteArray?, packed: Boolean, direct: Boolean = false): PdfOutputOperation =
-        PdfOutputOperation(
-            files = PdfOutputOperation.Files(File(cacheRoot, OUTPUT_DIR_NAME), nupTempFile()),
-            input = PdfOutputOperation.Input(
-                baseName = buildOutputFileName().ifBlank { OutputFileName.defaultDate() },
-                password = password,
-                packed = packed,
-                batchSize = PageBatch.PAGES,
-                messages = PdfOutputOperation.Messages(
-                    layoutMissing = getString(R.string.temporary_pdf_not_found),
-                    replaceFailed = getString(R.string.failed_to_replace_original_pdf_with_encrypted_version),
-                    renameFailed = getString(R.string.failed_to_rename_encrypted_pdf)
-                ),
-                direct = direct
-            ),
-            progress = operationProgress()
-        )
-
-    private fun startOutput(kind: PdfOperationKind, password: ByteArray?) {
-        screen.operations.start(kind, MainStarter.USER) { start ->
-            val operation = outputOperation(password, packed = kind == PdfOperationKind.SAVE_EXPORT || kind == PdfOperationKind.SEND)
-            runOperation(start, onCancelled = operation::discard, work = operation::execute)
-        }
-    }
-
-    private fun deliverOutput(kind: PdfOperationKind?, result: PdfOperationResult?) {
-        if (result is OpenResult) {
-            screen.own.openViewer(MainViewerRequest(result.file.absolutePath, result.name, result.pageIndex))
-            return
-        }
-
-        val file = (result as? PdfOutputOperation.Result)?.file ?: return
-
-        when (kind) {
-            PdfOperationKind.PRINT -> printExported(file)
-            PdfOperationKind.SEND -> shareExported(file)
-            PdfOperationKind.SAVE_EXPORT -> askSaveLocation(file)
-            else -> Unit
-        }
-    }
-
-    private fun printNupPdf() {
-        startOutput(PdfOperationKind.PRINT, password = null)
-    }
-
-    private fun printExported(named: File) {
-        try {
-            val printManager = getSystemService(PrintManager::class.java)
-            if (printManager == null) {
-                Toast.makeText(this, getString(R.string.print_service_not_available), Toast.LENGTH_LONG).show()
-                return
-            }
-
-            val adapter = PdfDocumentAdapter(named.absolutePath, named.name)
-            printManager.print(named.name, adapter, PrintAttributes.Builder().build())
-            scheduleCacheCleanupAfterExternalReturn()
-        } catch (e: Exception) {
-            Toast.makeText(
-                this,
-                getString(R.string.failed_to_generate_pdf_with_msg, e.message),
-                Toast.LENGTH_LONG
-            ).show()
-        }
-    }
-
-    private fun saveNupPdf() = startOutputAsked(PdfOperationKind.SAVE_EXPORT)
-
-    private fun startOutputAsked(kind: PdfOperationKind) {
-        if (!screen.fields.password) {
-            startOutput(kind, password = null)
-            return
-        }
-
-        screen.works.start(MainWorkKind.MOMENTARY) { work ->
-            val password = work.askOutputPassword(PdfPasswords::outputAccepted)?.let(PdfPasswords::outputBytes) ?: return@start
-            work.awaitStart(MainStarter.USER)
-            work.proceed { startOutput(kind, password) }
-        }
-    }
-
-    private fun askSaveLocation(named: File) {
-        screen.operations.saveTargetAsked(named.absolutePath, named.name)
-        try {
-            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "application/pdf"
-                putExtra(Intent.EXTRA_TITLE, named.name)
-            }
-            saveDocumentLauncher.launch(intent)
-        } catch (e: Exception) {
-            screen.operations.saveTargetCancelled()
-            Toast.makeText(
-                this,
-                getString(R.string.failed_to_generate_pdf_with_msg, e.message),
-                Toast.LENGTH_LONG
-            ).show()
-        }
-    }
-
-    private fun startSaveWrite(uri: Uri) {
-        val source = screen.operations.pendingSavePath?.takeIf { it.isNotEmpty() }?.let(::File)
-        val resolver = applicationContext.contentResolver
-        val notFound = getString(R.string.temporary_pdf_not_found)
-        val streamNull = getString(R.string.input_stream_is_null)
-        val discardTarget: suspend () -> Unit = {
-            withContext(Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(resolver, uri) } }
-        }
-
-        screen.operations.start(PdfOperationKind.SAVE_WRITE, MainStarter.RESULT) { start ->
-            runOperation(start, onCancelled = discardTarget) {
-                withContext(Dispatchers.IO) {
-                    try {
-                        if (source == null || !source.exists()) throw IllegalStateException(notFound)
-
-                        resolver.openOutputStream(uri, EMPTY_THEN_WRITE)?.use { out ->
-                            FileInputStream(source).use { inp ->
-                                val buffer = ByteArray(16 * 1024)
-                                var read: Int
-                                while (inp.read(buffer).also { read = it } > 0) {
-                                    ensureActive()
-                                    out.write(buffer, 0, read)
-                                }
-                                out.flush()
-                            }
-                        } ?: throw IOException(streamNull)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        discardTarget()
-                        throw e
-                    }
-                    null
-                }
-            }
-        }
-    }
-
-    private fun shareNupPdf() = startOutputAsked(PdfOperationKind.SEND)
-
-    private fun shareExported(named: File) {
-        screen.works.start(MainWorkKind.MOMENTARY) {
-            try {
-                val uri = withContext(Dispatchers.IO) {
-                    FileProvider.getUriForFile(this@MainActivity, "$packageName.provider", named)
-                }
-                sharePdfWithViewOptions(uri, named.name)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Toast.makeText(
-                    this@MainActivity,
-                    getString(R.string.failed_to_generate_share_pdf_with_msg, e.message),
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-        }
-    }
-
-    private fun buildOutputFileName(): String = OutputFileName.replaceTimeTokens(screen.fields.outputTemplate())
-
-    private fun sharePdfWithViewOptions(uri: Uri, name: String) {
+    private fun sharePdfWithViewOptions(uri: Uri, name: String): Boolean {
         val chooserTitle = getString(R.string.share_pdf_file)
 
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -1915,47 +1051,12 @@ class MainActivity : AppCompatActivity() {
                 putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, ownComponents)
             }
         }
-        try {
+        return try {
             startActivity(chooser)
-            scheduleCacheCleanupAfterExternalReturn()
+            true
         } catch (_: Exception) {
             Toast.makeText(this, getString(R.string.no_app_can_share_pdf), Toast.LENGTH_LONG).show()
-            lifecycleScope.launch(Dispatchers.IO) { cleanupCacheExceptTemps() }
-        }
-    }
-
-    private fun signSelectedPagesOnSourceTemp(request: MainSignRequest) {
-        screen.operations.sign(request.starter) { start ->
-            val operation = PdfSignOperation(
-                files = operationFiles(),
-                input = PdfSignOperation.Input(
-                    signature = SignedPageRenderer.Signature(
-                        file = File(request.path),
-                        width = request.width,
-                        height = request.height,
-                        refPx = refPxForSignatureDpi(request.dpiIndex),
-                        xMm = request.xMm,
-                        yMm = request.yMm,
-                        isLandscape = screen.fields.landscape,
-                        scanEffect = request.scanEffect,
-                        grayscale = request.grayscale
-                    ),
-                    highDpi = request.dpiIndex == 1,
-                    nupIndices = start.groups,
-                    perGroup = start.per,
-                    config = start.layout,
-                    crops = start.arrays.crops,
-                    rotation = start.arrays.rotation.copyOf(),
-                    position = start.arrays.position.copyOf(),
-                    defaultPosition = start.defaultPosition,
-                    batchSize = PageBatch.PAGES
-                ),
-                progress = operationProgress(ProgressMath.THUMBNAIL_PHASE_START),
-                renderer = MuPdfSignedPageRenderer(warn = { warning, error -> Log.w("MainActivity", warning, error) }),
-                warn = { warning, error -> Log.w("PdfMuPdfFitBounds", warning, error) }
-            )
-
-            runOperation(start, onCancelled = operation::restoreIfBackedUp, work = operation::execute)
+            false
         }
     }
 

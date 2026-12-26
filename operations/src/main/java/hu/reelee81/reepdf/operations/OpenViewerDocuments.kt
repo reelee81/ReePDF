@@ -1,4 +1,4 @@
-package hu.reelee81.reepdf
+package hu.reelee81.reepdf.operations
 
 import hu.reelee81.reepdf.pdf.PdfViewerDocument
 

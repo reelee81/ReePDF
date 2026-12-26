@@ -17,17 +17,22 @@ import kotlinx.coroutines.launch
 
 class MainWorkspaceRead(val nup: Boolean, val parts: Boolean, val current: Boolean)
 
-interface MainStartupShell {
+interface MainStartupPlatform {
     val ending: Boolean
     val covered: Boolean
+    fun observe()
+    fun scrollRoot(y: Int)
+}
+
+interface MainStartupCommon {
     suspend fun readFiles(work: MainWork, files: IncomingFiles)
     suspend fun readSavedArrays(): PageArrays?
     suspend fun readWorkspace(): MainWorkspaceRead
-    fun observe()
-    fun scrollRoot(y: Int)
     fun editedInViewer(path: String)
     fun abandonWorkspace(ready: suspend () -> Boolean)
 }
+
+interface MainStartupShell : MainStartupPlatform, MainStartupCommon
 
 class MainScreenStartup internal constructor(
     private val scope: CoroutineScope,
@@ -53,7 +58,7 @@ class MainScreenStartup internal constructor(
         if (saved == null) screen.works.takeWaiting()
         val list = screen.list
         val operations = screen.operations
-        screen.away.restore(saved?.away == true)
+        screen.away.restore(saved?.away == true, saved?.awaySeen == true)
         saved?.built?.let { list.built = it }
         operations.saveTargetAsked(saved?.savePath, saved?.saveName)
         placer = saved?.placer
@@ -119,7 +124,8 @@ class MainScreenStartup internal constructor(
         crop = crop,
         viewerResult = viewer,
         fields = screen.fields.saved(),
-        away = screen.away.isOpen
+        away = screen.away.isOpen,
+        awaySeen = screen.away.isSeen
     )
 
     fun checkWorkspace() {

@@ -125,7 +125,7 @@ class MainOwnViewer internal constructor(
     }
 
     override fun deliver(startup: MainScreenStartup, work: MainOperationShell) {
-        if (edited) startup.viewerArrived(path) else work.cleanupOutput()
+        if (edited) startup.viewerArrived(path) else work.cleanupLeftovers()
     }
 
     override fun onBack() = screens.back()

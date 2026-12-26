@@ -16,7 +16,8 @@ import java.io.IOException
 
 class PdfDocumentAdapter(
     private val filePath: String,
-    private val fileName: String
+    private val fileName: String,
+    private val done: () -> Unit
 ) : PrintDocumentAdapter() {
 
     override fun onLayout(
@@ -50,6 +51,8 @@ class PdfDocumentAdapter(
             main.post(outcome)
         }, "ReePDF-print").start()
     }
+
+    override fun onFinish() = done()
 
     private fun write(
         destination: ParcelFileDescriptor?,

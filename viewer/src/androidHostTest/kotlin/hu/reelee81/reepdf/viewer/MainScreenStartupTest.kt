@@ -1,5 +1,6 @@
 package hu.reelee81.reepdf.viewer
 
+import hu.reelee81.reepdf.core.ChosenSignature
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainCropResult
 import hu.reelee81.reepdf.core.MainDialog
@@ -343,6 +344,29 @@ class MainScreenStartupTest {
     }
 
     @Test
+    fun aRestoredScreenOpensTheChooserWithTheWaitingSignatureOnceItsSelectionIsBack() {
+        startupShell.reads = { copying, _ -> state.signatures.reopen(copying) }
+        state.works.receive(ChosenSignature(SIGNATURE, again = true))
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = null))
+        startupShell.arraysArrive(ARRAYS)
+        settle()
+        work.releaseReload(MainListCells(8, null, null, 595f, 842f))
+        settle()
+        state.started()
+        assertFalse("read signature $SIGNATURE" in calls)
+        listShell.runLater()
+        for (slot in 0..7) renderer.draw(state.thumbnails.key(slot))
+        listShell.shown = 0..7
+        listShell.frame()
+        elapse(500)
+
+        assertEquals(listOf(1, 3), list.selectedSlots())
+        assertTrue("read signature $SIGNATURE" in calls)
+        assertEquals(listOf(MainDialog.SIGNATURE_CHOOSER), state.dialogs.shown.map { it.kind })
+        assertFalse(calls.any { it.startsWith("tell ") })
+    }
+
+    @Test
     fun aSharedFileStaysBehindASignatureThatWaitsForTheScreen() =
         assertResultFirst(PdfOperationKind.SIGN, record(placer = SIGNED, crop = null, viewer = null, fields = null))
 
@@ -361,7 +385,8 @@ class MainScreenStartupTest {
         state.away.answered()
         assertFalse(startup.saved(EMPTY_LIST).away)
 
-        startup.restore(record(placer = null, crop = null, viewer = null, fields = null, away = true))
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = null, away = true, awaySeen = true))
+        assertEquals(listOf(true, true), startup.saved(EMPTY_LIST).let { listOf(it.away, it.awaySeen) })
         startupShell.arraysArrive(ARRAYS)
         settle()
         work.releaseReload()
@@ -898,7 +923,8 @@ class MainScreenStartupTest {
         crop: MainCropResult?,
         viewer: String?,
         fields: MainSavedFields?,
-        away: Boolean = false
+        away: Boolean = false,
+        awaySeen: Boolean = false
     ) = MainScreenSaved(
         spot = MainScreenSaved.Spot(12, -240, 291),
         selection = PageSelection.of(8, listOf(1, 3)).toLongArray(),
@@ -909,7 +935,8 @@ class MainScreenStartupTest {
         crop = crop,
         viewerResult = viewer,
         fields = fields,
-        away = away
+        away = away,
+        awaySeen = awaySeen
     )
 
     private fun savedFields(

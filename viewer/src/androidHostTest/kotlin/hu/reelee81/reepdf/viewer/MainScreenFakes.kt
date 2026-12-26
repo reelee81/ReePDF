@@ -6,9 +6,13 @@ import androidx.compose.ui.graphics.ImageBitmapConfig
 import androidx.compose.ui.graphics.colorspace.ColorSpace
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import hu.reelee81.reepdf.core.ChosenFile
+import hu.reelee81.reepdf.core.ChosenSettings
+import hu.reelee81.reepdf.core.ChosenSignature
 import hu.reelee81.reepdf.core.IncomingFiles
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainProgressText
+import hu.reelee81.reepdf.core.MainSavedReader
+import hu.reelee81.reepdf.core.MainSavedValue
 import hu.reelee81.reepdf.core.MainTheme
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.PageArrays
@@ -31,7 +35,33 @@ internal val IncomingFiles.name: String
     get() = when (this) {
         is SharedFiles -> single.orEmpty()
         is ChosenFile -> "chosen $address"
+        is ChosenSignature -> "signature $address"
+        is ChosenSettings -> (if (saves) "save " else "load ") + address
     }
+
+internal fun MainWindowSaved.readBack(): MainWindowSaved = MainWindowSaved.read(SavedValues(entries().associate { it.key to it.value }))
+
+internal class SavedValues(private val values: Map<String, MainSavedValue>) : MainSavedReader {
+    override fun has(key: String): Boolean = key in values
+
+    override fun flag(key: String): Boolean = (values[key] as? MainSavedValue.Flag)?.value ?: false
+
+    override fun whole(key: String, default: Int): Int = (values[key] as? MainSavedValue.Whole)?.value ?: default
+
+    override fun fraction(key: String): Float = (values[key] as? MainSavedValue.Fraction)?.value ?: 0f
+
+    override fun exact(key: String): Double = (values[key] as? MainSavedValue.Exact)?.value ?: 0.0
+
+    override fun text(key: String): String? = (values[key] as? MainSavedValue.Text)?.value
+
+    override fun texts(key: String): List<String>? = (values[key] as? MainSavedValue.Texts)?.value
+
+    override fun bytes(key: String): ByteArray? = (values[key] as? MainSavedValue.Bytes)?.value
+
+    override fun wholes(key: String): IntArray? = (values[key] as? MainSavedValue.Wholes)?.value
+
+    override fun fractions(key: String): FloatArray? = (values[key] as? MainSavedValue.Fractions)?.value
+}
 
 internal class FakeRunner(private val calls: MutableList<String>) : MainScreenRunner {
     private val mutableState = MutableStateFlow<PdfOperationState>(PdfOperationState.Idle)
@@ -185,8 +215,16 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
         calls += "clearWorkspace"
     }
 
+    override fun clearAll() {
+        calls += "clearAll"
+    }
+
     override fun cleanupOutput() {
         calls += "cleanupOutput"
+    }
+
+    override fun cleanupLeftovers() {
+        calls += "cleanupLeftovers"
     }
 
     override suspend fun readArrays(): MainArraysRead {

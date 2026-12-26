@@ -20,7 +20,6 @@ import com.artifex.mupdf.fitz.ColorSpace
 import com.artifex.mupdf.fitz.Document
 import com.artifex.mupdf.fitz.Matrix
 import com.artifex.mupdf.fitz.PDFDocument
-import com.itextpdf.io.image.ImageDataFactory
 import com.itextpdf.kernel.geom.PageSize
 import com.itextpdf.kernel.geom.Rectangle
 import com.itextpdf.kernel.pdf.CompressionConstants
@@ -41,11 +40,12 @@ import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.NupGeometry.A4_HEIGHT_PT
 import hu.reelee81.reepdf.core.NupGeometry.A4_WIDTH_PT
 import hu.reelee81.reepdf.core.NupGeometry.DEFAULT_POSITION
-import hu.reelee81.reepdf.core.PageArraysFile
 import hu.reelee81.reepdf.core.PageBatch
 import hu.reelee81.reepdf.core.PdfCropRect
 import hu.reelee81.reepdf.core.SignatureGeometry
-import hu.reelee81.reepdf.core.WorkFileBackup
+import hu.reelee81.reepdf.operations.ImagePages
+import hu.reelee81.reepdf.operations.OpenViewerDocuments
+import hu.reelee81.reepdf.operations.WorkFolder
 import hu.reelee81.reepdf.pdf.MuPdfSignedPageRenderer
 import hu.reelee81.reepdf.pdf.MuPdfViewerEngine
 import hu.reelee81.reepdf.pdf.PdfEditProjection
@@ -115,6 +115,7 @@ class R8SmokeActivity : Activity() {
     private lateinit var status: TextView
 
     private lateinit var dir: File
+    private lateinit var folder: WorkFolder
     private lateinit var sourceDir: File
     private lateinit var nup: File
 
@@ -149,8 +150,9 @@ class R8SmokeActivity : Activity() {
 
     private fun runAll() {
         dir = File(cacheDir, "r8smoke")
-        sourceDir = File(dir, "source_temp")
-        nup = File(dir, "nup_temp.pdf")
+        folder = WorkFolder(dir)
+        sourceDir = folder.source
+        nup = folder.nup
         val inputDir = File(checkNotNull(getExternalFilesDir(null)), "r8smoke").apply { mkdirs() }
         val resultFile = File(inputDir, "result.txt").apply { writeText("") }
         val results = ArrayList<String>()
@@ -483,17 +485,6 @@ class R8SmokeActivity : Activity() {
         }
     }
 
-    private fun files(): PdfLayoutChangeOperation.Files {
-        val pages = PageArraysFile(dir)
-        return PdfLayoutChangeOperation.Files(
-            dir,
-            sourceDir,
-            nup,
-            WorkFileBackup(dir, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf", pages),
-            pages
-        )
-    }
-
     private fun per() = (config.rows * config.cols).coerceAtLeast(1)
 
     private fun nupPages(): Int = pages(nup, null)
@@ -601,7 +592,7 @@ class R8SmokeActivity : Activity() {
             PdfImportOperation.Source(copy, probe.password, probe.failure)
         }
         val operation = PdfImportOperation(
-            files = files(),
+            files = folder.files,
             input = PdfImportOperation.Input(
                 sources = listOf(source),
                 oldPerGroup = per(),
@@ -630,7 +621,7 @@ class R8SmokeActivity : Activity() {
         big.copyTo(copy)
         val probe = PdfImportOperation.probe(copy, null, {})
         val operation = PdfImportOperation(
-            files = files(),
+            files = folder.files,
             input = PdfImportOperation.Input(
                 sources = listOf(PdfImportOperation.Source(copy, null, probe.failure)),
                 oldPerGroup = per(),
@@ -668,7 +659,7 @@ class R8SmokeActivity : Activity() {
 
     private fun change(change: PdfLayoutChangeOperation.Change, newConfig: NupConfig = config) {
         val operation = PdfLayoutChangeOperation(
-            files = files(),
+            files = folder.files,
             input = PdfLayoutChangeOperation.Input(
                 change = change,
                 perGroup = per(),
@@ -687,7 +678,7 @@ class R8SmokeActivity : Activity() {
 
     private fun sign(signature: File, highDpi: Boolean, scanEffect: Boolean, grayscale: Boolean) {
         val operation = PdfSignOperation(
-            files = files(),
+            files = folder.files,
             input = PdfSignOperation.Input(
                 signature = SignedPageRenderer.Signature(
                     file = signature,
@@ -718,13 +709,13 @@ class R8SmokeActivity : Activity() {
 
     private fun output(password: ByteArray?): File {
         val operation = PdfOutputOperation(
-            files = PdfOutputOperation.Files(File(dir, "output"), nup),
+            files = PdfOutputOperation.Files(folder.output, nup),
             input = PdfOutputOperation.Input(
                 baseName = "R8 smoke",
                 password = password,
                 packed = true,
                 batchSize = BATCH,
-                messages = PdfOutputOperation.Messages("layout missing", "replace failed", "rename failed")
+                messages = PdfOutputOperation.Messages("layout missing", "rename failed")
             ),
             progress = progress
         )
@@ -910,7 +901,7 @@ class R8SmokeActivity : Activity() {
 
     private suspend fun project(edited: File) {
         val operation = PdfViewerEditOperation(
-            files = files(),
+            files = folder.files,
             input = PdfViewerEditOperation.Input(
                 config = config,
                 builtConfig = config,
@@ -1534,12 +1525,7 @@ class R8SmokeActivity : Activity() {
 
     private fun imageToPdf(image: File): File {
         val out = File(image.parentFile, "${image.nameWithoutExtension}_image.pdf")
-        val data = ImageDataFactory.create(image.absolutePath)
-        val rect = Rectangle(data.width.coerceAtLeast(1f), data.height.coerceAtLeast(1f))
-        PdfDocument(PdfWriter(out.absolutePath, PdfIo.writerProperties())).use { pdf ->
-            val page = pdf.addNewPage(PageSize(rect))
-            PdfCanvas(page).addImageFittedIntoRectangle(data, rect, false)
-        }
+        ImagePages.jpegToPdf(image, out)
         return out
     }
 

@@ -19,8 +19,8 @@ object ProbeQueue {
         if (gate != null) return "error=held"
         val opened = CompletableDeferred<Unit>()
         gate = opened
-        val app = context.applicationContext
-        PdfOperations.cleaner.clear(dir = { app.cacheDir }, ready = {
+        val host = PdfOperations.of(context)
+        host.cleaner.clear(dir = host.folder::create, ready = {
             held = true
             try {
                 withTimeoutOrNull(LIMIT) { opened.await() }

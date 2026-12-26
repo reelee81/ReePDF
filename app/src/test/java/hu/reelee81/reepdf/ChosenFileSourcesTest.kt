@@ -9,12 +9,22 @@ class ChosenFileSourcesTest {
 
     @Test
     fun everyChosenFileIsEmptiedBeforeItIsWritten() {
-        assertEquals(mapOf("MainActivity.kt" to 1), uses("""\bEMPTY_THEN_WRITE = "wt"\n"""))
-        assertEquals(mapOf("MainActivity.kt" to 2), uses("""\.openOutputStream\("""))
-        assertEquals(uses("""\.openOutputStream\("""), uses("""\.openOutputStream\(uri, EMPTY_THEN_WRITE\)"""))
+        assertEquals(mapOf(FILE to 1), uses("""\bEMPTY_THEN_WRITE = "wt"\n"""))
+        assertEquals(mapOf(FILE to 1), uses("""\.openOutputStream\("""))
+        assertEquals(mapOf(FILE to 1), uses("""\.openOutputStream\(uri, EMPTY_THEN_WRITE\)"""))
         assertEquals(emptyMap<String, Int>(), uses("""\.open(Asset|TypedAsset)?FileDescriptor\("""))
+    }
+
+    @Test
+    fun onlyOneClassKnowsTheFilesOfOtherApps() {
+        assertEquals(setOf(FILE), uses("""contentResolver|DocumentsContract\.|OpenableColumns\.""").keys)
+        assertEquals(mapOf(FILE to 1), uses("""context\.applicationContext\.contentResolver"""))
     }
 
     private fun uses(pattern: String): Map<String, Int> =
         sources.associate { it.name to Regex(pattern).findAll(it.readText()).count() }.filterValues { it > 0 }
+
+    private companion object {
+        const val FILE = "AndroidExternalFile.kt"
+    }
 }

@@ -1,5 +1,6 @@
 package hu.reelee81.reepdf.viewer
 
+import hu.reelee81.reepdf.core.ChosenSettings
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.SettingsFileRead
@@ -27,8 +28,9 @@ class MainScreenSettingsFileTest {
     private val settings = MemorySettings()
     private val shell = FakeShell()
     private val runner = FakeRunner(calls)
+    private val startupShell = FakeStartup(calls)
     private val state = MainScreenState(
-        scope, FakeSettings(settings), SettingsProfiles({ settings }, shell), shell, runner, FakeWork(runner, calls), FakeStartup(calls),
+        scope, FakeSettings(settings), SettingsProfiles({ settings }, shell), shell, runner, FakeWork(runner, calls), startupShell,
         MainOperationBackup(), FakeDialogShell(calls), FakeSignatureShell(calls), FakeOwnShell(calls), FakeListShell(calls), FakeRenderer(calls), "3.35"
     )
     private val works = state.works
@@ -38,6 +40,10 @@ class MainScreenSettingsFileTest {
         state.fields.loadCurrent()
         state.started()
         state.resumed()
+        startupShell.reads = { work, chosen ->
+            if (chosen == TARGET) state.settingsFile.save(work, file) else state.settingsFile.load(work, file)
+        }
+        works.takeWaiting()
     }
 
     @After
@@ -48,13 +54,13 @@ class MainScreenSettingsFileTest {
     private fun settle() = scheduler.runCurrent()
 
     private fun save() {
-        state.settingsFile.save(file)
+        works.receive(TARGET)
         settle()
     }
 
     private fun load(read: SettingsFileRead) {
         file.content = read
-        state.settingsFile.load(file)
+        works.receive(ChosenSettings("file", saves = false))
         settle()
     }
 
@@ -97,6 +103,18 @@ class MainScreenSettingsFileTest {
         assertTrue(file.deleted)
         assertMessages()
         assertNull(works.current)
+    }
+
+    @Test
+    fun aSaveStoppedByTheEndOfItsScreenLeavesTheFileToTheNextOne() {
+        file.gate = CompletableDeferred()
+        save()
+
+        scope.cancel()
+        settle()
+
+        assertFalse(file.deleted)
+        assertMessages()
     }
 
     @Test
@@ -203,6 +221,10 @@ class MainScreenSettingsFileTest {
 
         assertEquals(40 + 1, file.written?.size)
         assertMessages(MainScreenMessage.ProfileSaved, MainScreenMessage.SettingsFileSaved)
+    }
+
+    private companion object {
+        val TARGET = ChosenSettings("file", saves = true)
     }
 
     private class FakeFile : ChosenSettingsFile {

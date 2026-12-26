@@ -105,34 +105,41 @@ class MainProgressWindow internal constructor(val text: String) {
         internal set
 }
 
-interface MainOperationShell {
-    val hasSourceParts: Boolean
+interface MainOperationPlatform {
     val workingText: String
     val updatingText: String
     fun text(text: MainProgressText): String
-    fun launchChange(start: MainStart): Long?
-    fun changeOf(result: PdfOperationResult?): MainApplied?
     fun showOperationWindow()
     fun hideWindows()
     fun hideUpdateWindow()
     fun showNotification(message: String, percent: Int)
     fun resetProgress()
-    fun acceptProgress()
-    fun cancelProgress()
-    fun continueProgress(result: PdfOperationResult?)
     fun lockOrientation()
     fun unlockOrientation()
     fun holdUnlock(): Boolean
     fun endUnlockHold()
     fun unlockIfAsked()
+}
+
+interface MainOperationCommon {
+    val hasSourceParts: Boolean
+    fun launchChange(start: MainStart): Long?
+    fun changeOf(result: PdfOperationResult?): MainApplied?
+    fun acceptProgress()
+    fun cancelProgress()
+    fun continueProgress(result: PdfOperationResult?)
     suspend fun readCells(reload: MainReload, per: Int, layout: NupConfig): MainListCells
     fun dropCancelCopies()
     fun clearWorkspace()
+    fun clearAll()
     fun cleanupOutput()
+    fun cleanupLeftovers()
     suspend fun readArrays(): MainArraysRead
     fun showImportWarnings(result: PdfOperationResult?)
     fun deliver(kind: PdfOperationKind?, result: PdfOperationResult?)
 }
+
+interface MainOperationShell : MainOperationPlatform, MainOperationCommon
 
 class MainScreenOperations internal constructor(
     private val scope: CoroutineScope,
@@ -235,7 +242,7 @@ class MainScreenOperations internal constructor(
             }
             is PdfOperationScreen.FreshStart.ClearCache -> {
                 start.acknowledge?.let(runner::acknowledge)
-                work.clearWorkspace()
+                work.clearAll()
             }
         }
     }
@@ -520,7 +527,7 @@ class MainScreenOperations internal constructor(
             MainEnding.RESTORE -> restoreCancelled(kind)
             MainEnding.DISCARDED -> {
                 discarding = false
-                work.clearWorkspace()
+                work.clearAll()
                 hideUpdate()
                 work.unlockOrientation()
             }

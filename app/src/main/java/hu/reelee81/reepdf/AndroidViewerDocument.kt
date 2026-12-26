@@ -1,5 +1,6 @@
 package hu.reelee81.reepdf
 
+import hu.reelee81.reepdf.operations.OpenViewerDocuments
 import hu.reelee81.reepdf.pdf.MuPdfViewerEngine
 import hu.reelee81.reepdf.pdf.PdfEditProjection
 import hu.reelee81.reepdf.pdf.PdfMark

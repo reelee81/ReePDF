@@ -3,7 +3,11 @@ package hu.reelee81.reepdf.viewer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import hu.reelee81.reepdf.core.ChosenFile
+import hu.reelee81.reepdf.core.ChosenSettings
+import hu.reelee81.reepdf.core.ChosenSignature
 import hu.reelee81.reepdf.core.IncomingFiles
+import hu.reelee81.reepdf.core.SharedFiles
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -34,6 +38,9 @@ class MainWork internal constructor(val kind: MainWorkKind, private val works: M
     internal var stopReveal: (() -> Unit)? = null
 
     internal var reads: IncomingFiles? = null
+
+    val isCancelled: Boolean
+        get() = works.current !== this
 
     fun cancellable(enabled: Boolean) {
         cancelEnabled = enabled
@@ -98,10 +105,6 @@ class MainScreenWorks internal constructor(
         return true
     }
 
-    fun startWhenFree(kind: MainWorkKind, block: suspend (MainWork) -> Unit) {
-        screen.operations.startWhenFree(MainStarter.RESULT) { start(kind, block) }
-    }
-
     fun receive(files: IncomingFiles) {
         arrived += files
         arrivals.value = arrived.size
@@ -115,9 +118,15 @@ class MainScreenWorks internal constructor(
             while (true) {
                 waiting.first { it > 0 }
                 if (!mayTakeWaiting) screen.operations.awaitStart(::mayTakeWaiting)
-                start(MainWorkKind.READING_FILE) { work -> read(work, nextWaiting()) }
+                start(kind(arrived.first())) { work -> read(work, nextWaiting()) }
             }
         }
+    }
+
+    private fun kind(files: IncomingFiles): MainWorkKind = when (files) {
+        is SharedFiles, is ChosenFile -> MainWorkKind.READING_FILE
+        is ChosenSignature -> MainWorkKind.SIGNATURE_IMAGE
+        is ChosenSettings -> if (files.saves) MainWorkKind.SETTINGS_SAVE else MainWorkKind.SETTINGS_LOAD
     }
 
     private suspend fun read(work: MainWork, files: IncomingFiles) {

@@ -1,6 +1,8 @@
 package hu.reelee81.reepdf.viewer
 
 import hu.reelee81.reepdf.core.ChosenFile
+import hu.reelee81.reepdf.core.ChosenSettings
+import hu.reelee81.reepdf.core.ChosenSignature
 import hu.reelee81.reepdf.core.CropperStart
 import hu.reelee81.reepdf.core.IncomingFiles
 import hu.reelee81.reepdf.core.MainSavedEntry
@@ -23,6 +25,8 @@ class MainWindowSaved(val main: MainScreenSaved, val own: MainOwnSaved?, val wai
         when (files) {
             is SharedFiles -> MainSavedEntry(SHARED + index, MainSavedValue.Texts(listOf(files.single.orEmpty()) + files.addresses))
             is ChosenFile -> MainSavedEntry(CHOSEN + index, MainSavedValue.Text(files.address))
+            is ChosenSignature -> MainSavedEntry(SIGNATURE + index, MainSavedValue.Text(files.address))
+            is ChosenSettings -> MainSavedEntry((if (files.saves) SETTINGS_SAVE else SETTINGS_LOAD) + index, MainSavedValue.Text(files.address))
         }
     }
 
@@ -107,6 +111,9 @@ class MainWindowSaved(val main: MainScreenSaved, val own: MainOwnSaved?, val wai
         private const val SPOT_ZOOM = "own_spot_zoom"
         private const val SHARED = "waiting_shared_"
         private const val CHOSEN = "waiting_chosen_"
+        private const val SIGNATURE = "waiting_signature_"
+        private const val SETTINGS_SAVE = "waiting_settings_save_"
+        private const val SETTINGS_LOAD = "waiting_settings_load_"
         private const val FRAME_VALUES = 4
         private const val PLACE_VALUES = 2
         private const val SIZE_VALUES = 8
@@ -195,6 +202,9 @@ class MainWindowSaved(val main: MainScreenSaved, val own: MainOwnSaved?, val wai
         private fun waiting(reader: MainSavedReader, index: Int): IncomingFiles? =
             reader.texts(SHARED + index)?.let { texts -> SharedFiles(texts.drop(1), texts.first().ifEmpty { null }) }
                 ?: reader.text(CHOSEN + index)?.let(::ChosenFile)
+                ?: reader.text(SIGNATURE + index)?.let { ChosenSignature(it, again = true) }
+                ?: reader.text(SETTINGS_SAVE + index)?.let { ChosenSettings(it, saves = true) }
+                ?: reader.text(SETTINGS_LOAD + index)?.let { ChosenSettings(it, saves = false) }
 
         private fun MainSavedReader.values(key: String, count: Int): FloatArray? = fractions(key)?.takeIf { it.size == count }
 

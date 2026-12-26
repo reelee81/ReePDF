@@ -23,36 +23,32 @@ class MainScreenSettingsFile internal constructor(
     private val shell: MainScreenShell,
     private val screen: MainScreenState
 ) {
-    fun save(target: ChosenSettingsFile) {
-        screen.works.startWhenFree(MainWorkKind.SETTINGS_SAVE) {
-            try {
-                target.write(profiles.toFile())
-                shell.tell(MainScreenMessage.SettingsFileSaved)
-            } catch (e: CancellationException) {
-                withContext(NonCancellable) { target.delete() }
-                throw e
-            } catch (e: Exception) {
-                shell.tell(MainScreenMessage.ProfileSaveFailed(e.message))
-            }
+    suspend fun save(work: MainWork, target: ChosenSettingsFile) {
+        try {
+            target.write(profiles.toFile())
+            shell.tell(MainScreenMessage.SettingsFileSaved)
+        } catch (e: CancellationException) {
+            if (work.isCancelled) withContext(NonCancellable) { target.delete() }
+            throw e
+        } catch (e: Exception) {
+            shell.tell(MainScreenMessage.ProfileSaveFailed(e.message))
         }
     }
 
-    fun load(source: ChosenSettingsFile) {
-        screen.works.startWhenFree(MainWorkKind.SETTINGS_LOAD) { work ->
-            try {
-                when (val read = source.read()) {
-                    is SettingsFileRead.Values -> take(read.values, work)
-                    SettingsFileRead.Foreign -> shell.tell(MainScreenMessage.SettingsFileForeign)
-                    SettingsFileRead.Damaged -> shell.tell(MainScreenMessage.SettingsFileDamaged)
-                    SettingsFileRead.TooLarge -> shell.tell(MainScreenMessage.SettingsFileTooLarge)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: InvalidSettingsValue) {
-                shell.tell(MainScreenMessage.SettingsFileWrongValue(e.key))
-            } catch (e: Exception) {
-                shell.tell(MainScreenMessage.ProfileLoadFailed(e.message))
+    suspend fun load(work: MainWork, source: ChosenSettingsFile) {
+        try {
+            when (val read = source.read()) {
+                is SettingsFileRead.Values -> take(read.values, work)
+                SettingsFileRead.Foreign -> shell.tell(MainScreenMessage.SettingsFileForeign)
+                SettingsFileRead.Damaged -> shell.tell(MainScreenMessage.SettingsFileDamaged)
+                SettingsFileRead.TooLarge -> shell.tell(MainScreenMessage.SettingsFileTooLarge)
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: InvalidSettingsValue) {
+            shell.tell(MainScreenMessage.SettingsFileWrongValue(e.key))
+        } catch (e: Exception) {
+            shell.tell(MainScreenMessage.ProfileLoadFailed(e.message))
         }
     }
 

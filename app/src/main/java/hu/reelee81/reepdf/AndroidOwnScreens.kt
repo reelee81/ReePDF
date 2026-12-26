@@ -20,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import hu.reelee81.reepdf.core.AppSettings
 import hu.reelee81.reepdf.core.PageBatch
 import hu.reelee81.reepdf.core.SignatureGeometry
+import hu.reelee81.reepdf.operations.WorkFolder
 import hu.reelee81.reepdf.pdf.PdfMarkSave
 import hu.reelee81.reepdf.pdf.PdfPageView
 import hu.reelee81.reepdf.pdf.PdfSourceParts
@@ -52,8 +53,7 @@ import kotlinx.coroutines.withContext
 
 class AndroidOwnScreens(
     private val screen: AppCompatActivity,
-    private val sheets: () -> File,
-    private val sources: () -> File,
+    private val folder: () -> WorkFolder,
     private val leaveField: () -> Unit,
     private val applyBars: () -> Unit
 ) : MainOwnShell {
@@ -127,7 +127,7 @@ class AndroidOwnScreens(
 
     override suspend fun openSourcePage(page: Int, quarterTurns: Int): ViewerPageSource {
         val (location, view) = withContext(Dispatchers.IO) {
-            val parts = PdfSourceParts.open(sources())
+            val parts = PdfSourceParts.open(folder().source)
             require(page in 0 until parts.total) { "Page ${page + 1} is outside 1..${parts.total}" }
             val location = parts.locate(page)
             location to PdfPageView.read(location.file, location.page, quarterTurns)
@@ -135,7 +135,7 @@ class AndroidOwnScreens(
         return AndroidSinglePage.open(location.file.absolutePath, location.page, view)
     }
 
-    override suspend fun openSheet(group: Int): ViewerPageSource = AndroidSinglePage.open(sheets().absolutePath, group)
+    override suspend fun openSheet(group: Int): ViewerPageSource = AndroidSinglePage.open(folder().nup.absolutePath, group)
 
     override suspend fun signatureImage(request: MainPlacerRequest): MainSignatureImage? {
         val metrics = screen.resources.displayMetrics
@@ -167,9 +167,8 @@ class AndroidOwnScreens(
         screen.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && apps.open(app, text)
 
     private suspend fun saveEdits(document: AndroidViewerDocument, plan: ViewerEditPlan): String? {
-        val marks = document.markPlan(plan)
-        val app = screen.applicationContext
-        val output = withContext(Dispatchers.IO) { File(app.cacheDir, "edited_${System.currentTimeMillis()}.pdf") }
+        val marks = withContext(Dispatchers.IO) { document.markPlan(plan) }
+        val output = withContext(Dispatchers.IO) { folder().newEdited() }
         var written = false
         try {
             written = withContext(Dispatchers.IO) {

@@ -5,7 +5,6 @@ import android.net.Uri
 import android.os.SystemClock
 import android.view.View
 import android.view.WindowManager
-import hu.reelee81.reepdf.core.ChosenFile
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainFields
@@ -57,9 +56,10 @@ class ProbeCommands(private val screen: MainActivity) {
             "tooltip" -> ProbeMain(screen).tooltip()
             "menuClose" -> menuClose()
             "icon" -> iconInfo(first)
-            "saveSettings" -> file(first) { screen.screen.settingsFile.save(screen.chosenSettings(it)) }
-            "loadSettings" -> file(first) { screen.screen.settingsFile.load(screen.chosenSettings(it)) }
-            "choose" -> file(first) { screen.screen.works.receive(ChosenFile(it.toString())) }
+            "saveSettings" -> file(first) { screen.operations.settingsTargetChosen(it.toString()) }
+            "loadSettings" -> file(first) { screen.operations.settingsFileChosen(it.toString()) }
+            "choose" -> file(first) { screen.operations.fileChosen(it.toString()) }
+            "chooseSignature" -> file(first) { screen.operations.signatureChosen(it.toString()) }
             in ProbeDialogs.COMMANDS -> ProbeDialogs(screen).run(intent)
             else -> "error=command"
         }
@@ -72,7 +72,7 @@ class ProbeCommands(private val screen: MainActivity) {
         val chooser = screen.screen.dialogs.isOpen(MainDialog.SIGNATURE_CHOOSER)
         val chooserRows = ProbeDialogs(screen).chooserRows()
         val windows = screen.screen.operations
-        val busy = windows.progressShown || PdfOperationScreen.isPending(PdfOperations.runner(screen).state.value)
+        val busy = windows.progressShown || PdfOperationScreen.isPending(PdfOperations.of(screen).runner.state.value)
         val panels = ProbePanels(screen)
         val focus = ProbeDialogs(screen).focus() ?: panels.focused()?.let(MainPanelTags::field) ?:
             screen.currentFocus?.id?.takeIf { it != View.NO_ID }?.let(screen.resources::getResourceEntryName)
@@ -87,7 +87,7 @@ class ProbeCommands(private val screen: MainActivity) {
             }
             "$name=$flags"
         }
-        val operation = PdfOperations.runner(screen).state.value
+        val operation = PdfOperations.of(screen).runner.state.value
         val progress = windows.operationWindow
         val updating = windows.updateWindow
         val progressText = (progress ?: updating)?.let { clean(it.text) } ?: "-"
@@ -117,6 +117,7 @@ class ProbeCommands(private val screen: MainActivity) {
             "finger=${flag(screen.hasFinger)}",
             "held=${flag(screen.screen.isHeld)}",
             "away=${flag(screen.screen.away.isOpen)}",
+            "awaySeen=${flag(screen.screen.startup.saved(null).awaySeen)}",
             "own=${ownName(screen.screen.own.shown)}"
         ) + ProbeDialogs(screen).positionState()
         return (listOf(

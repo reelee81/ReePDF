@@ -1,5 +1,6 @@
 package hu.reelee81.reepdf.core
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -60,4 +61,55 @@ class IncomingFileKindTest {
         assertFalse(IncomingFileKind.isSupportedImageFileName("photo.PNG"))
         assertFalse(IncomingFileKind.isSupportedImageFileName("png"))
     }
+
+    @Test
+    fun everyPdfIsReadInItsOrderAndTheOtherFilesAreLeftOut() {
+        assertChoice(
+            IncomingChoice.Read(listOf("b", "d", "e")),
+            null,
+            IncomingFile("a", "Image/PNG", "scan.pdf"),
+            IncomingFile("b", "application/pdf", "invoice"),
+            IncomingFile("c", "text/plain", "notes.pdf"),
+            IncomingFile("d", null, ""),
+            IncomingFile("e", "binary/octet-stream", "Label.PDF")
+        )
+    }
+
+    @Test
+    fun aPdfGoesBeforeTheSingleImage() {
+        assertChoice(IncomingChoice.Read(listOf("b")), "a", IncomingFile("a", "image/png", "scan.png"), IncomingFile("b", "application/pdf", "invoice"))
+    }
+
+    @Test
+    fun withoutAPdfOnlyTheSingleSupportedImageIsRead() {
+        val images = arrayOf(IncomingFile("a", "image/png", "scan"), IncomingFile("b", "Image/JPEG", "photo"), IncomingFile("c", "video/mp4", "Photo.JPG"))
+        for (single in listOf("a", "b", "c")) assertChoice(IncomingChoice.Read(listOf(single)), single, *images)
+        assertChoice(IncomingChoice.Ignored, null, *images)
+    }
+
+    @Test
+    fun aSingleImageOfAnotherKindIsRefusedWithAMessageAndAnyOtherFileWithoutOne() {
+        assertChoice(IncomingChoice.UnsupportedImage, "a", IncomingFile("a", "IMAGE/webp", "scan.webp"))
+        assertChoice(IncomingChoice.Ignored, "a", IncomingFile("a", "text/plain", "notes.txt"))
+        assertChoice(IncomingChoice.Ignored, "a", IncomingFile("a", "binary/octet-stream", "scan.webp"))
+        assertChoice(IncomingChoice.Ignored, null, IncomingFile("a", "image/webp", "scan.webp"))
+    }
+
+    @Test
+    fun onlyAFileReadAloneIsLookedAtAsAnImage() {
+        assertTrue(IncomingChoice.Read(listOf("a")).detectsImages)
+        assertFalse(IncomingChoice.Read(listOf("a", "b")).detectsImages)
+    }
+
+    @Test
+    fun anImageIsSupportedByItsTypeOrByItsNameInAnyCase() {
+        assertTrue(IncomingFileKind.isSupportedImage("Image/PNG", "scan"))
+        assertTrue(IncomingFileKind.isSupportedImage(null, "Photo.JPEG"))
+        assertTrue(IncomingFileKind.isSupportedImage("application/octet-stream", "photo.jpg"))
+        assertFalse(IncomingFileKind.isSupportedImage("image/webp", "photo.webp"))
+        assertFalse(IncomingFileKind.isSupportedImage(null, "invoice.pdf"))
+    }
+
+    private fun assertChoice(expected: IncomingChoice, single: String?, vararg files: IncomingFile) =
+        assertEquals(expected, IncomingFileKind.choose(files.toList(), single))
 }

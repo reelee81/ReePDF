@@ -40,19 +40,32 @@ class PdfOutputOperationTest {
     @Test
     fun theLayoutIsCopiedUnderTheCleanedNameIntoItsOwnFolderWhereOlderExportsGo() {
         writeLayout(3)
-        out().mkdirs()
+        File(out(), "earlier").mkdirs()
+        File(out(), "earlier/older.pdf").writeText("old export")
         File(out(), "older.pdf").writeText("old export")
-        File(out(), "notes.txt").writeText("text")
         File(dir, "nup_temp_copy.pdf").writeText("copy")
         File(dir, "edited_1.pdf").writeText("viewer save")
         File(dir, "source_temp").mkdirs()
 
         val result = runBlocking { operation(baseName = "Profile_2: 1").execute {} }
 
-        assertEquals(File(out(), "Profile_2_ 1.pdf"), result.file)
+        assertAlone("Profile_2_ 1.pdf", result.file)
         assertArrayEquals(nup().readBytes(), result.file.readBytes())
-        assertEquals(setOf("notes.txt", "Profile_2_ 1.pdf"), out().list()!!.toSet())
         assertEquals(setOf("nup_temp.pdf", "nup_temp_copy.pdf", "edited_1.pdf", "source_temp", "output"), dir.list()!!.toSet())
+    }
+
+    @Test
+    fun anExportNeverTakesThePlaceOfAnEarlierOneOfTheSameName() {
+        writeLayout(2)
+        val earlier = HashSet<File>()
+
+        for ((pwd, packed) in listOf(null to false, null to true, password to true, null to false)) {
+            val result = runBlocking { operation(password = pwd, packed = packed).execute {} }
+
+            assertAlone("Profile_2.pdf", result.file)
+            assertTrue(earlier.add(result.file))
+            assertEquals(listOf(result.file), earlier.filter { it.exists() })
+        }
     }
 
     @Test
@@ -63,13 +76,12 @@ class PdfOutputOperationTest {
 
         val result = runBlocking { operation(packed = true).execute {} }
 
-        assertEquals(File(out(), "Profile_2.pdf"), result.file)
+        assertAlone("Profile_2.pdf", result.file)
         TestPdfs.assertPacked(result.file)
         assertEquals(pageContents(nup(), null), pageContents(result.file, null))
         assertEquals(pageWidths(nup(), null), pageWidths(result.file, null))
         assertEquals(pageMarkers(nup(), null), pageMarkers(result.file, null))
         assertArrayEquals(before, nup().readBytes())
-        assertFalse(File(out(), "output_pack.work").exists())
     }
 
     @Test
@@ -90,7 +102,7 @@ class PdfOutputOperationTest {
         assertEquals(pageContents(nup(), null), pageContents(result.file, password))
         assertEquals(pageWidths(nup(), null), pageWidths(result.file, password))
         assertEquals(pageMarkers(nup(), null), pageMarkers(result.file, password))
-        assertFalse(File(out(), "output_pack.work").exists())
+        assertAlone("Profile_2.pdf", result.file)
         assertEquals(5, PdfDocument(PdfReader(nup())).use { it.numberOfPages })
     }
 
@@ -174,12 +186,11 @@ class PdfOutputOperationTest {
         writeLayout(2)
         val operation = operation(password = password, packed = true)
         val result = runBlocking { operation.execute {} }
-        File(out(), "output_pack.work").writeText("left over")
+        File(result.file.parentFile, "output_pack.work").writeText("left over")
 
         runBlocking { operation.discard() }
 
-        assertFalse(result.file.exists())
-        assertFalse(File(out(), "output_pack.work").exists())
+        assertNothingIsLeft()
         assertTrue(nup().exists())
     }
 
@@ -199,8 +210,7 @@ class PdfOutputOperationTest {
             operation.discard()
         }
 
-        assertFalse(File(out(), "Profile_2.pdf").exists())
-        assertFalse(File(out(), "output_pack.work").exists())
+        assertNothingIsLeft()
         assertArrayEquals(before, nup().readBytes())
     }
 
@@ -208,18 +218,15 @@ class PdfOutputOperationTest {
     fun whenTheExportCannotBeWrittenTheOperationFailsAndTheLayoutIsLeftAlone() {
         writeLayout(2)
         val before = nup().readBytes()
-        File(out(), "Profile_2.pdf").mkdirs()
 
         for ((pwd, packed) in listOf(null to false, null to true, password to true)) {
-            val operation = operation(password = pwd, packed = packed)
+            val operation = operation(password = pwd, packed = packed, folder = File(nup(), "output"))
 
             val failure = runCatching { runBlocking { operation.execute {} } }.exceptionOrNull()
             runBlocking { operation.discard() }
 
             assertTrue(failure != null)
             assertArrayEquals(before, nup().readBytes())
-            assertTrue(File(out(), "Profile_2.pdf").isDirectory)
-            assertFalse(File(out(), "output_pack.work").exists())
         }
     }
 
@@ -234,7 +241,7 @@ class PdfOutputOperationTest {
                 val secret = if (packed) password else null
                 val result = runBlocking { operation(baseName = name, password = secret, packed = packed).execute {} }
 
-                assertEquals(File(out(), "$name.pdf"), result.file)
+                assertAlone("$name.pdf", result.file)
                 assertEquals(pageContents(nup(), null), pageContents(result.file, secret))
             }
         }
@@ -249,13 +256,13 @@ class PdfOutputOperationTest {
         for ((base, expected) in listOf("Invoice.pdf" to "Invoice.pdf.pdf", "Invoice." to "Invoice..pdf", "NUL.txt" to "_NUL.txt.pdf")) {
             val result = runBlocking { operation(baseName = base).execute {} }
 
-            assertEquals(File(out(), expected), result.file)
+            assertAlone(expected, result.file)
             assertEquals(expected, result.name)
         }
     }
 
     @Test
-    fun aDirectOpenGivesTheLayoutItselfWithTheCleanedName() {
+    fun aDirectOpenGivesTheLayoutItselfWithTheCleanedNameAndLeavesTheOutputAlone() {
         writeLayout(3)
         val before = nup().readBytes()
         out().mkdirs()
@@ -268,7 +275,7 @@ class PdfOutputOperationTest {
         assertEquals(nup(), result.file)
         assertEquals("Profile_2_ 1.pdf", result.name)
         assertArrayEquals(before, nup().readBytes())
-        assertTrue(out().list()!!.isEmpty())
+        assertEquals(listOf("older.pdf"), out().list()!!.toList())
         assertEquals(setOf("nup_temp.pdf", "output"), dir.list()!!.toSet())
     }
 
@@ -281,6 +288,7 @@ class PdfOutputOperationTest {
         assertEquals(nup(), result.file)
         assertEquals("nup_temp.pdf", result.name)
         assertTrue(nup().isFile)
+        assertFalse(out().exists())
     }
 
     @Test
@@ -293,7 +301,7 @@ class PdfOutputOperationTest {
 
                 assertTrue(result.file.name.toByteArray(Charsets.UTF_8).size <= 255)
                 assertEquals(pageContents(nup(), null), pageContents(result.file, pwd))
-                assertFalse(File(out(), "output_pack.work").exists())
+                assertAlone(result.name, result.file)
             }
         }
     }
@@ -301,6 +309,14 @@ class PdfOutputOperationTest {
     private fun nup() = File(dir, "nup_temp.pdf")
 
     private fun out() = File(dir, "output")
+
+    private fun assertAlone(name: String, export: File) {
+        assertEquals(listOf(export), out().walk().filter { it.isFile }.toList())
+        assertEquals(listOf(export.parentFile), out().listFiles()!!.toList())
+        assertEquals(name, export.name)
+    }
+
+    private fun assertNothingIsLeft() = assertEquals(emptyList<String>(), out().list()!!.toList())
 
     private fun writeLayout(pages: Int) {
         val generation = PdfEditProjection.newGeneration()
@@ -339,15 +355,16 @@ class PdfOutputOperationTest {
         batchSize: Int = 2,
         budget: Long = Long.MAX_VALUE,
         direct: Boolean = false,
+        folder: File = out(),
         clock: () -> Long = { 0L }
     ) = PdfOutputOperation(
-        files = PdfOutputOperation.Files(out(), nup()),
+        files = PdfOutputOperation.Files(folder, nup()),
         input = PdfOutputOperation.Input(
             baseName = baseName,
             password = password,
             packed = packed,
             batchSize = batchSize,
-            messages = PdfOutputOperation.Messages("layout missing", "replace failed", "rename failed"),
+            messages = PdfOutputOperation.Messages("layout missing", "rename failed"),
             budget = budget,
             direct = direct
         ),

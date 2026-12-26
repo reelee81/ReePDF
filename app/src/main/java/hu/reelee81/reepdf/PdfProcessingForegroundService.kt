@@ -34,7 +34,7 @@ class PdfProcessingForegroundService : Service() {
         @Volatile private var running = false
 
         fun start(context: Context, message: String, progress: Int = PROGRESS_NONE) {
-            if (PdfOperations.runner(context).state.value.isBusy) return
+            if (PdfOperations.of(context).runner.state.value.isBusy) return
             val appCtx = context.applicationContext
             val intent = Intent(appCtx, PdfProcessingForegroundService::class.java).apply {
                 putExtra(EXTRA_MESSAGE, message)
@@ -50,7 +50,7 @@ class PdfProcessingForegroundService : Service() {
         }
 
         fun stop(context: Context) {
-            if (PdfOperations.runner(context).isHolding) return
+            if (PdfOperations.of(context).runner.isHolding) return
             stopForOperation(context)
         }
 
@@ -64,7 +64,7 @@ class PdfProcessingForegroundService : Service() {
         }
 
         fun resumeForOperation(context: Context) {
-            if (!running && PdfOperations.runner(context).state.value.isBusy) startForOperation(context)
+            if (!running && PdfOperations.of(context).runner.state.value.isBusy) startForOperation(context)
         }
 
         fun screen(): ShownScreens.Screen = screens.screen()
@@ -93,7 +93,7 @@ class PdfProcessingForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_OPERATION) {
-            val runner = PdfOperations.runner(this)
+            val runner = PdfOperations.of(this).runner
             val shown = showInForeground(
                 PdfProcessingNotifications.build(this, messageFor(runner.state.value), PROGRESS_NONE)
             )
@@ -111,7 +111,7 @@ class PdfProcessingForegroundService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        val runner = PdfOperations.runner(this)
+        val runner = PdfOperations.of(this).runner
         val state = runner.state.value
         val request = state.request
         if (state.isBusy && request != null) {
