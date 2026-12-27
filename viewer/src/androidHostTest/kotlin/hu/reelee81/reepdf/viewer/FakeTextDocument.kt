@@ -54,6 +54,7 @@ internal class FakeTextDocument(override val pageCount: Int) : ViewerDocument {
     var gated = false
     var caretGated = false
     var highlightGate: CompletableDeferred<Unit>? = null
+    var wordGate: CompletableDeferred<Unit>? = null
     var pageGates: Map<Int, CompletableDeferred<Unit>> = emptyMap()
     var turned: TurnedText? = null
     var lines: TextLines? = null
@@ -114,6 +115,7 @@ internal class FakeTextDocument(override val pageCount: Int) : ViewerDocument {
 
     override suspend fun word(page: Int, point: ViewerTextPoint, tolerance: Float): ViewerTextSpan? {
         calls += "word $page"
+        wordGate?.await()
         return turned?.word() ?: lines?.word() ?: words(page, point)
     }
 
@@ -127,6 +129,7 @@ internal class FakeTextDocument(override val pageCount: Int) : ViewerDocument {
     override suspend fun highlight(page: Int, from: ViewerTextPoint?, to: ViewerTextPoint?): ViewerTextHighlight {
         calls += "highlight $page ${from.short()} ${to.short()}"
         (pageGates[page] ?: highlightGate)?.await()
+        if (page in failingPages) throw IllegalStateException("broken page")
         if (page in blankPages) return ViewerTextHighlight.NONE
         turned?.let { return it.highlight(from, to) }
         lines?.let { return it.highlight(from, to) }

@@ -15,6 +15,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -49,7 +50,8 @@ class PdfPageCostTest {
     @Test
     fun theBudgetEndsTheBatch() {
         open { pdf ->
-            assertEnd(1, PdfPageCost.batchEnd(pdf, 1, 2, 20, budget = 6_117, objectBytes = 0))
+            assertEnd(1, PdfPageCost.batchEnd(pdf, 1, 2, 20, budget = 8 * 319, objectBytes = 0))
+            assertEnd(2, PdfPageCost.batchEnd(pdf, 1, 2, 20, budget = 8 * 320, objectBytes = 0))
             assertEnd(2, PdfPageCost.batchEnd(pdf, 1, 2, 20, budget = 6_118, objectBytes = 0))
             assertEnd(1, PdfPageCost.batchEnd(pdf, 1, 2, 1, budget = Long.MAX_VALUE, objectBytes = 0))
             assertEnd(2, PdfPageCost.batchEnd(pdf, 2, 2, 20, budget = 1, objectBytes = 0))
@@ -83,6 +85,16 @@ class PdfPageCostTest {
     fun byDefaultEveryObjectCostsObjectBytes() {
         open { pdf ->
             assertCost(6_117L + 59 * PdfPageCost.OBJECT_BYTES, PdfPageCost(pdf).of(1))
+        }
+    }
+
+    @Test
+    fun measuringStopsSoonAfterItsLimit() {
+        PdfDocument(PdfIo.reader(generated("limit.pdf", pages = 1, objectsPerPage = 2_000).absolutePath)).use { pdf ->
+            val limit = 100 * PdfPageCost.OBJECT_BYTES
+
+            assertTrue(PdfPageCost(pdf).of(1, limit) in limit + 1..limit + 1_000)
+            assertTrue(PdfPageCost(pdf).of(1) > 10 * limit)
         }
     }
 

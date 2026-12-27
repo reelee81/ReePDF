@@ -11,6 +11,8 @@ import com.itextpdf.kernel.pdf.ReaderProperties
 import com.itextpdf.kernel.pdf.WriterProperties
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import java.io.File
+import java.security.Provider
+import java.security.Security
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -32,6 +34,8 @@ internal object TestPdfs {
     }
 
     fun outputFolder(name: String): File = File(output, name).apply { mkdirs() }
+
+    fun roboto(): ByteArray = File(requireNotNull(projectFolder("viewer/src/androidMain/res/font")), "roboto_regular.ttf").readBytes()
 
     fun locked(file: File): File {
         val properties = WriterProperties().setStandardEncryption(
@@ -60,6 +64,46 @@ internal object TestPdfs {
         assertEquals("revision of ${file.name}", revision, written)
         return file
     }
+
+    fun macProtected(file: File, password: ByteArray): File {
+        val properties = WriterProperties()
+            .setStandardEncryption(password, "owner".toByteArray(), EncryptionConstants.ALLOW_PRINTING, EncryptionConstants.ENCRYPTION_AES_256)
+            .setPdfVersion(PdfVersion.PDF_2_0)
+        return onePage(file, properties)
+    }
+
+    fun <T> withoutDigests(block: () -> T): T {
+        val complete = Security.getProvider("BC")
+        Security.removeProvider("BC")
+        Security.addProvider(object : Provider("BC", 1.0, "No algorithms") {})
+        try {
+            return block()
+        } finally {
+            Security.removeProvider("BC")
+            Security.addProvider(complete)
+        }
+    }
+
+    fun nested(file: File, inCatalog: Boolean): File {
+        val deep = "/Deep ${"[".repeat(NESTING)}${"]".repeat(NESTING)}"
+        val objects = listOf(
+            "<< /Type /Catalog /Pages 2 0 R ${if (inCatalog) deep else ""} >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] ${if (inCatalog) "" else deep} >>"
+        )
+        val pdf = StringBuilder("%PDF-1.7\n")
+        val offsets = objects.mapIndexed { index, body -> pdf.length.also { pdf.append("${index + 1} 0 obj\n$body\nendobj\n") } }
+        val xref = pdf.length
+        pdf.append("xref\n0 ${objects.size + 1}\n0000000000 65535 f \n")
+        for (offset in offsets) pdf.append("${"$offset".padStart(10, '0')} 00000 n \n")
+        pdf.append("trailer\n<< /Size ${objects.size + 1} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n")
+        return file.apply { writeText("$pdf", Charsets.ISO_8859_1) }
+    }
+
+    fun outOfMemoryWhen(isFull: () -> Boolean): PdfLayoutChangeOperation.Progress =
+        PdfLayoutChangeOperation.Progress({ if (isFull()) throw OutOfMemoryError() else 0L }, tickMs = 60_000L, idleMs = 1_000L)
+
+    private const val NESTING = 100_000
 
     private fun onePage(file: File, properties: WriterProperties): File {
         PdfDocument(PdfWriter(file.absolutePath, properties)).use { pdf ->

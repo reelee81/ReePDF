@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.PressGestureScope
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -200,7 +201,11 @@ internal fun ViewerPages(
                 }
                 detectTapGestures(
                     onDoubleTap = { position -> motion.doubleTap(state, scope, position) },
-                    onLongPress = { position -> selectWord(state, position, touch.wordTolerance) },
+                    onLongPress = { position ->
+                        state.selection.pressed()
+                        selectWord(state, position, touch.wordTolerance)
+                    },
+                    onPress = { awaitLift(state.selection) },
                     onTap = { tap() }
                 )
             },
@@ -213,10 +218,10 @@ internal fun ViewerPages(
         if (editing && typing != null) TypingCaret(state, caretColor) { caretShown }
         PageDescriptions(state)
         FastScroller(state, fastScroll, colors, fontFamily) { scrollerAlpha.value }
-        if (state.selection.isActive) TextMenuClaim(state.selection, state.selection.madeCount, motion.touchCount)
-        if (editing && typing?.touch == true) TextMenuClaim(state.editor, null, null)
+        TextMenuClaim(state.selection, state.selection.isActive, state.selection.askedCount, state.selection.madeCount, motion.touchCount)
+        if (editing && typing?.touch == true) TextMenuClaim(state.editor, true, null, null, null)
         if (!motion.busy && state.showsTextMenu) {
-            if (state.selection.isActive && state.selection.dragged == null) ViewerPageMenu(state, menuArea, onCopy, onApp)
+            if (state.selection.showsMenu) ViewerPageMenu(state, menuArea, onCopy, onApp)
             if (editing && typing?.touch == true) ViewerTypedMenu(state, actions, menuArea)
         }
         if (editing && typing != null) ViewerTypingField(state.editor, focusRequests, fontFamily)
@@ -328,6 +333,14 @@ private fun ViewerMotion.zoomToReadable(state: ViewerState, scope: CoroutineScop
             state.endZoom()
         }
         after()
+    }
+}
+
+private suspend fun PressGestureScope.awaitLift(selection: ViewerSelection) {
+    try {
+        tryAwaitRelease()
+    } finally {
+        selection.released()
     }
 }
 

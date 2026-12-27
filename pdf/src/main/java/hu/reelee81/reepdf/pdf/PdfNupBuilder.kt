@@ -84,8 +84,10 @@ object PdfNupBuilder {
                 }
 
                 val outPageEndInclusive = source.batch { src ->
-                    val outPageEnd = PageBatch.end(outPageStart, totalOutPages - 1, batchSize, budget) { out ->
-                        (out * per until min(totalSrcPages, (out + 1) * per)).sumOf { src.cost(it) }
+                    val outPageEnd = PageBatch.end(outPageStart, totalOutPages - 1, batchSize, budget) { out, limit ->
+                        (out * per until min(totalSrcPages, (out + 1) * per)).fold(0L) { sum, page ->
+                            if (sum > limit) sum else sum + src.cost(page, limit - sum)
+                        }
                     }
                     val srcEnd = min(totalSrcPages - 1, (outPageEnd + 1) * per - 1)
 

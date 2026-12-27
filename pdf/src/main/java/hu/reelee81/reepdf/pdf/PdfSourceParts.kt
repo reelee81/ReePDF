@@ -49,9 +49,9 @@ class PdfSourceParts private constructor(val dir: File, private val files: List<
             return document(part).getPage(page - layout.start(part) + 1)
         }
 
-        fun cost(page: Int): Long {
+        fun cost(page: Int, limit: Long): Long {
             val part = layout.partOf(page)
-            return costs.getOrPut(part) { PdfPageCost(document(part)) }.of(page - layout.start(part) + 1)
+            return costs.getOrPut(part) { PdfPageCost(document(part)) }.of(page - layout.start(part) + 1, limit)
         }
 
         private fun document(part: Int): PdfDocument =

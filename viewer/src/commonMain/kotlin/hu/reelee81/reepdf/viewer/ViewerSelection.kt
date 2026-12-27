@@ -51,6 +51,8 @@ class ViewerSelection(private val scope: CoroutineScope) {
     private val shown = mutableStateMapOf<Int, Shown>()
     private val fetching = HashMap<Int, Pair<Part, Job>>()
     private var wordJob: Job? = null
+    private var pageJob by mutableStateOf<Job?>(null)
+    private var pressedAt by mutableStateOf<Int?>(null)
     private var dragJob: Job? = null
     private val dragTargets = ArrayDeque<DragTarget>()
     private var hold: Hold? = null
@@ -64,11 +66,19 @@ class ViewerSelection(private val scope: CoroutineScope) {
         private set
     private var held by mutableStateOf<Held?>(null)
     private var finger by mutableStateOf<Anchor?>(null)
+    var askedCount by mutableIntStateOf(0)
+        private set
     var madeCount by mutableIntStateOf(0)
         private set
 
     val isActive: Boolean
         get() = first != null && last != null
+
+    val isChanging: Boolean
+        get() = dragged != null || pageJob != null || wordJob?.isActive == true
+
+    val showsMenu: Boolean
+        get() = isActive && dragged == null && pageJob == null && pressedAt.let { it == null || it == madeCount }
 
     val range: Range?
         get() {
@@ -91,6 +101,7 @@ class ViewerSelection(private val scope: CoroutineScope) {
 
     fun selectWord(page: Int, point: ViewerTextPoint, tolerance: Float) {
         val doc = document ?: return
+        askedCount += 1
         wordJob?.cancel()
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val span = try {
@@ -102,24 +113,40 @@ class ViewerSelection(private val scope: CoroutineScope) {
             } ?: return@launch
             val start = span.highlight.start ?: return@launch
             val end = span.highlight.end ?: return@launch
-            forget()
-            val low = End(Anchor(page, start.anchor), start.index)
-            val high = End(Anchor(page, end.anchor), end.index)
-            put(low, high)
-            madeCount += 1
-            shown[page] = Shown(Part(start.anchor, end.anchor), span.highlight, low, high)
-            refresh()
+            begin(page, End(Anchor(page, start.anchor), start.index), End(Anchor(page, end.anchor), end.index), span.highlight)
         }
         wordJob = job
         job.start()
     }
 
     fun selectAll(page: Int) {
+        val doc = document ?: return
+        askedCount += 1
         wordJob?.cancel()
+        pageJob?.cancel()
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val found = highlight(doc, page, Part(null, null))
+            pageJob = null
+            begin(page, End(Anchor(page, null), 0), End(Anchor(page, null), Int.MAX_VALUE), found)
+        }
+        pageJob = job
+        job.start()
+    }
+
+    private fun begin(page: Int, low: End, high: End, highlight: ViewerTextHighlight) {
         forget()
-        put(End(Anchor(page, null), 0), End(Anchor(page, null), Int.MAX_VALUE))
+        put(low, high)
         madeCount += 1
+        shown[page] = Shown(Part(low.anchor.point, high.anchor.point), highlight, low, high)
         refresh()
+    }
+
+    fun pressed() {
+        pressedAt = madeCount
+    }
+
+    fun released() {
+        pressedAt = null
     }
 
     fun isWholePage(page: Int): Boolean = first == Anchor(page, null) && last == Anchor(page, null)
@@ -153,6 +180,8 @@ class ViewerSelection(private val scope: CoroutineScope) {
         } else {
             endsInOrder() ?: return false
         }
+        wordJob?.cancel()
+        dropPage()
         hold = if (handle == Handle.START) Hold(fixed = end, moving = start, lift) else Hold(fixed = start, moving = end, lift)
         dragged = handle
         held = heldEnd(handle, lift)
@@ -301,13 +330,7 @@ class ViewerSelection(private val scope: CoroutineScope) {
     private fun fetch(doc: ViewerDocument, page: Int, part: Part) {
         val (low, high) = endsInOrder() ?: return
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            val found = try {
-                doc.highlight(page, part.from, part.to)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                ViewerTextHighlight.NONE
-            }
+            val found = highlight(doc, page, part)
             fetching.remove(page)
             if (partOn(page) == part) shown[page] = Shown(part, found, low, high)
             refresh()
@@ -316,7 +339,21 @@ class ViewerSelection(private val scope: CoroutineScope) {
         job.start()
     }
 
+    private suspend fun highlight(doc: ViewerDocument, page: Int, part: Part): ViewerTextHighlight = try {
+        doc.highlight(page, part.from, part.to)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        ViewerTextHighlight.NONE
+    }
+
+    private fun dropPage() {
+        pageJob?.cancel()
+        pageJob = null
+    }
+
     private fun forget() {
+        dropPage()
         dragJob?.cancel()
         dragJob = null
         dragTargets.clear()

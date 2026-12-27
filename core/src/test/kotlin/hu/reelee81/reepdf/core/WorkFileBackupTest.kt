@@ -187,6 +187,20 @@ class WorkFileBackupTest {
     }
 
     @Test
+    fun aBackupRunningOutOfMemoryLeavesNoCopies() {
+        val dir = temp.newFolder()
+        File(dir, "source.pdf").writeText("source")
+        File(dir, "nup.pdf").writeText("nup")
+        var checks = 0
+
+        assertThrows(OutOfMemoryError::class.java) {
+            backupIn(dir).backup { if (++checks == 3) throw OutOfMemoryError() }
+        }
+
+        assertEquals(setOf("source.pdf", "nup.pdf"), dir.list()!!.toSet())
+    }
+
+    @Test
     fun aCancelledBackupStopsLeavesNoCopiesAndKeepsTheWorkFiles() {
         val dir = temp.newFolder()
         val source = File(dir, "source").apply { mkdirs() }

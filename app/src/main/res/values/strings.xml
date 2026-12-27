@@ -51,6 +51,7 @@
     <string name="no_source_pages">No source pages</string>
     <string name="unsupported_image">Not supported image format</string>
     <string name="large_image">Max 8411 x 8411 px</string>
+    <string name="out_of_memory">not enough memory for this PDF.</string>
     <string name="image_decode_failed">Image decode failed</string>
     <string name="pdf_saved_successfully">PDF saved successfully.</string>
     <string name="workspace_files_cleared">The working files were deleted, the page list has been cleared.</string>

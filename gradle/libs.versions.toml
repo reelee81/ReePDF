@@ -4,7 +4,7 @@ coreKtx = "1.20.0"
 junit = "4.13.2"
 appcompat = "1.8.0"
 activity = "1.13.1"
-itextpdf = "9.8.1"
+itextpdf = "9.8.2"
 desugar = "2.1.5"
 window = "1.5.1"
 fragment = "1.9.2"
@@ -21,8 +21,6 @@ junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 androidx-activity = { group = "androidx.activity", name = "activity", version.ref = "activity" }
 itextpdf-kernel = { group = "com.itextpdf.android", name = "kernel-android", version.ref = "itextpdf" }
-itextpdf-layout = { group = "com.itextpdf.android", name = "layout-android", version.ref = "itextpdf" }
-itextpdf-forms = { group = "com.itextpdf.android", name = "forms-android", version.ref = "itextpdf" }
 itextpdf-bc-adapter  = { group = "com.itextpdf.android", name = "bouncy-castle-adapter-android", version.ref = "itextpdf" }
 itextpdf-bc-connector = { group = "com.itextpdf.android", name = "bouncy-castle-connector-android", version.ref = "itextpdf" }
 desugar-jdk-libs-nio = { module = "com.android.tools:desugar_jdk_libs_nio", version.ref = "desugar" }

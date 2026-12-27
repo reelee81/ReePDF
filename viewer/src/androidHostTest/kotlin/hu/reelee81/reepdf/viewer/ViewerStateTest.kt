@@ -16,6 +16,7 @@ import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -500,6 +501,48 @@ class ViewerStateTest {
     }
 
     @Test
+    fun theMenuLeavesForTheWholePageAndComesBackWithItsHighlight() {
+        opened()
+        document.highlights = { floatArrayOf(10f, 20f, 50f, 30f) }
+        state.selection.selectAll(0)
+        assertTrue(state.selection.beginDrag(ViewerSelection.Handle.END))
+        state.selection.dragTo(0, ViewerTextPoint(50f, 25f))
+        state.selection.endDrag()
+        fun look() = listOf(state.selectionBounds(), state.handleAnchor(ViewerSelection.Handle.START), state.handleAnchor(ViewerSelection.Handle.END))
+        val before = look()
+        assertTrue(state.selection.showsMenu)
+        val shown = CompletableDeferred<Unit>().also { document.highlightGate = it }
+        document.highlights = { floatArrayOf(10f, 20f, 50f, 30f, 5f, 40f, 70f, 52f) }
+
+        state.selection.selectAll(state.selectionPage)
+        assertFalse(state.selection.showsMenu)
+        assertEquals(before, look())
+        state.onHidden()
+        state.onShown()
+        assertEquals(before, look())
+        shown.complete(Unit)
+
+        assertTrue(state.selection.showsMenu)
+        assertTrue(state.selection.isWholePage(state.selectionPage))
+        assertNotEquals(before.first(), state.selectionBounds())
+    }
+
+    @Test
+    fun aWholePageStillAwaitedLeavesNothingBehindWhenTheViewerCloses() {
+        opened()
+        state.selection.selectAll(0)
+        val shown = CompletableDeferred<Unit>().also { document.highlightGate = it }
+        state.selection.selectAll(0)
+
+        state.close()
+        shown.complete(Unit)
+
+        assertFalse(state.selection.isActive)
+        assertFalse(state.selection.showsMenu)
+        assertNull(state.selection.rectanglesOf(0))
+    }
+
+    @Test
     fun theSelectionKeepsItsOwnPageWhenANeighborFillsMoreOfTheView() {
         val zoom = opened().zoom
         assertEquals(0, state.selectionPage)
@@ -609,6 +652,7 @@ class ViewerStateTest {
         private val pending = ArrayList<Request>()
         private val pendingBatches = ArrayList<Batch>()
         var highlights: (Int) -> FloatArray = { FloatArray(0) }
+        var highlightGate: CompletableDeferred<Unit>? = null
         var hitPage = -1
         var pageImageMillis = 10L
         var failTiles = false
@@ -657,6 +701,7 @@ class ViewerStateTest {
         override suspend fun caret(page: Int, point: ViewerTextPoint): ViewerTextCaret? = null
 
         override suspend fun highlight(page: Int, from: ViewerTextPoint?, to: ViewerTextPoint?): ViewerTextHighlight {
+            highlightGate?.await()
             val rectangles = highlights(page)
             if (rectangles.isEmpty()) return ViewerTextHighlight.NONE
             return uprightHighlight(rectangles)

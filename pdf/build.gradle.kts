@@ -28,8 +28,6 @@ android {
 dependencies {
     implementation(project(":core"))
     api(libs.itextpdf.kernel)
-    api(libs.itextpdf.layout)
-    api(libs.itextpdf.forms)
     api(libs.itextpdf.bc.adapter)
     api(libs.itextpdf.bc.connector)
     api(libs.mupdf.fitz) {

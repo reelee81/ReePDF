@@ -199,6 +199,37 @@ class ImportTest {
     }
 
     @Test
+    fun runningOutOfMemoryIsReportedAndLeavesThePagesAlone() {
+        files["one"] = file("one.pdf", 200)
+        files["encrypted"] = locked(password = "")
+        files["damaged"] = FakeFile("damaged.pdf", content = "damaged".toByteArray())
+        val native = Bench.withoutMuPdf({ _, _ -> throw OutOfMemoryError() }) { _, _, _, _, _, _ -> throw OutOfMemoryError() }
+        Bench(temp.newFolder(), files, native).use { small ->
+            small.import("one")
+            val cache = small.cache()
+
+            small.import("encrypted")
+            assertEquals(listOf(failed("OUT_OF_MEMORY")), small.told)
+            assertEquals(listOf(PdfOperationKind.IMPORT), small.kinds)
+            small.import("damaged")
+
+            assertEquals(List(2) { failed("OUT_OF_MEMORY") }, small.told)
+            assertEquals(listOf(200), small.sources())
+            assertEquals(cache, small.cache())
+        }
+    }
+
+    @Test
+    fun aPdfNestedTooDeeplyForEveryReaderIsReported() {
+        files["damaged"] = FakeFile("damaged.pdf", content = "damaged".toByteArray())
+        Bench(temp.newFolder(), files, Bench.withoutMuPdf { _, _, _, _, _, _ -> throw StackOverflowError() }).use { shallow ->
+            shallow.import("damaged")
+
+            assertEquals(listOf(failed("The PDF is nested too deeply")), shallow.told)
+        }
+    }
+
+    @Test
     fun aCancelledReadingDropsItsTemporaryFileAndLetsTheNextOneIn() {
         val reading = CountDownLatch(1)
         val gate = CountDownLatch(1)
@@ -251,12 +282,12 @@ class ImportTest {
 
     private fun file(name: String, vararg widths: Int) = FakeFile(name, "application/pdf", pdf(temp.newFile(), *widths).readBytes())
 
-    private fun locked() = FakeFile(
+    private fun locked(password: String = "secret") = FakeFile(
         "locked.pdf", "application/pdf",
         pdf(
             temp.newFile(), 240,
             properties = WriterProperties().setStandardEncryption(
-                "secret".toByteArray(), "owner".toByteArray(), EncryptionConstants.ALLOW_PRINTING, EncryptionConstants.STANDARD_ENCRYPTION_128
+                password.toByteArray(), "owner".toByteArray(), EncryptionConstants.ALLOW_PRINTING, EncryptionConstants.STANDARD_ENCRYPTION_128
             )
         ).readBytes()
     )

@@ -24,6 +24,7 @@ import com.itextpdf.kernel.geom.PageSize
 import com.itextpdf.kernel.geom.Rectangle
 import com.itextpdf.kernel.pdf.CompressionConstants
 import com.itextpdf.kernel.pdf.EncryptionConstants
+import com.itextpdf.kernel.pdf.PdfDictionary
 import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfName
 import com.itextpdf.kernel.pdf.PdfNumber
@@ -48,8 +49,10 @@ import hu.reelee81.reepdf.operations.OpenViewerDocuments
 import hu.reelee81.reepdf.operations.WorkFolder
 import hu.reelee81.reepdf.pdf.MuPdfSignedPageRenderer
 import hu.reelee81.reepdf.pdf.MuPdfViewerEngine
+import hu.reelee81.reepdf.pdf.PdfBatchBudget
 import hu.reelee81.reepdf.pdf.PdfEditProjection
 import hu.reelee81.reepdf.pdf.PdfImportOperation
+import hu.reelee81.reepdf.pdf.PdfImportWarning
 import hu.reelee81.reepdf.pdf.PdfIo
 import hu.reelee81.reepdf.pdf.PdfLayoutChangeOperation
 import hu.reelee81.reepdf.pdf.PdfMark
@@ -105,6 +108,7 @@ import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -122,6 +126,7 @@ class R8SmokeActivity : Activity() {
     private var config = NupConfig(1, 1, 0, isLandscape = false, drawFrame = false, scaleIndividually = false, fitIndividually = false)
     private var crops: Map<Int, PdfCropRect> = emptyMap()
     private var rotation = IntArray(0)
+    private var warnings = emptyList<PdfImportWarning>()
     private var position = IntArray(0)
 
     private val progress = PdfLayoutChangeOperation.Progress(SystemClock::uptimeMillis, 500L, 1_000L)
@@ -282,6 +287,114 @@ class R8SmokeActivity : Activity() {
         step("editor: 2x2 labels, a neighbor's mark stays off a label whose crop is reset") { labelsCropReset() }
         step("editor: 2x2 labels, a mark leaving its cropped label shows beyond the old border once the crop is reset") { labelsCropLeft() }
         step("editor: 2x2 fitted labels keep their size, no copy and no ghost") { labelsFit() }
+        step("import: pages sharing one list of images need little temporary space") { sharedImages() }
+        step("MuPDF repair: layers, field fonts, blending, images and linked pages look like without a repair") {
+            for (name in listOf(LAYERS, FALLBACK, LINKS)) {
+                checkSame(name, drawnSample(name), drawnSample(name, failure = IllegalStateException("forced repair")))
+            }
+        }
+        step("import: fields, buttons and notes without a usable picture are drawn, after a repair too") {
+            checkSame(FIELDS, drawnFields(), drawnFields(failure = IllegalStateException("forced repair")))
+        }
+        step("import: a MAC-protected PDF comes in with its password and looks like the unprotected one") {
+            fun opens(typed: String): Boolean = PdfImportOperation.probe(sample(LAYERS_MAC), typed, {}).canOpen
+            check(opens(typedPassword) && !opens("wrong")) { "$LAYERS_MAC: the password is not checked" }
+            checkSame(LAYERS_MAC, drawnSample(LAYERS), drawnSample(LAYERS_MAC, typedPassword))
+        }
+    }
+
+    private fun sharedImages() {
+        reset()
+        val file = sharedImagesPdf()
+        val done = CountDownLatch(1)
+        var peak = 0L
+        val watcher = thread {
+            while (!done.await(SPACE_SAMPLE_MS, TimeUnit.MILLISECONDS)) {
+                peak = max(peak, dir.walk().filter { it.isFile }.sumOf { it.length() })
+            }
+        }
+        try {
+            import(file)
+        } finally {
+            done.countDown()
+            watcher.join()
+        }
+        check(nupPages() == SHARED_PAGES) { "${nupPages()} pages" }
+        check(peak < SHARED_SPACE * file.length()) { "${peak shr 20} MB of temporary space for ${file.length() shr 20} MB" }
+    }
+
+    private fun sharedImagesPdf(): File {
+        val file = File(dir, "shared_images.pdf")
+        val rowBytes = SHARED_WIDTH * 3
+        val rows = (PdfBatchBudget.bytes() * 3 / 2 / SHARED_PAGES / rowBytes).toInt()
+        PdfDocument(PdfWriter(file.absolutePath, PdfIo.writerProperties())).use { pdf ->
+            val images = PdfDictionary()
+            repeat(SHARED_PAGES) { index ->
+                val image = PdfStream(Random(index).nextBytes(rowBytes * rows), CompressionConstants.NO_COMPRESSION).apply {
+                    put(PdfName.Type, PdfName.XObject)
+                    put(PdfName.Subtype, PdfName.Image)
+                    put(PdfName.Width, PdfNumber(SHARED_WIDTH))
+                    put(PdfName.Height, PdfNumber(rows))
+                    put(PdfName.ColorSpace, PdfName.DeviceRGB)
+                    put(PdfName.BitsPerComponent, PdfNumber(8))
+                    makeIndirect(pdf)
+                }
+                images.put(PdfName("Im$index"), image.indirectReference)
+                image.flush()
+            }
+            val shared = PdfDictionary().apply { put(PdfName.XObject, images) }.makeIndirect(pdf)
+            repeat(SHARED_PAGES) { index ->
+                val page = pdf.addNewPage(PageSize.A4)
+                page.pdfObject.put(PdfName.Resources, shared)
+                page.newContentStreamAfter().setData("q 500 0 0 700 40 70 cm /Im$index Do Q".toByteArray())
+            }
+        }
+        return file
+    }
+
+    private fun sample(name: String): File {
+        val file = File(dir, name)
+        assets.open(name).use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+        return file
+    }
+
+    private fun checkSame(name: String, expected: List<IntArray>, drawn: List<IntArray>) {
+        check(drawn.size == expected.size) { "$name: ${drawn.size} pages instead of ${expected.size}" }
+        for (index in expected.indices) {
+            check(expected[index].contentEquals(drawn[index])) { "$name: page ${index + 1} is drawn differently" }
+        }
+    }
+
+    private fun drawnFields(failure: Exception? = null): List<IntArray> = drawnSample(FIELDS, failure = failure) { document ->
+        val text = document.text(0)
+        for (shown in FIELD_TEXTS) check(shown in text) { "$FIELDS: $shown is missing" }
+        check(countPixels(document, document.pageMarks(0).toPage, SHEET, ::isStrip) > 0) { "$FIELDS: the highlight is missing" }
+    }
+
+    private fun drawnSample(
+        name: String,
+        typed: String? = null,
+        failure: Exception? = null,
+        verify: suspend (PdfViewerDocument<PdfRasterTarget>) -> Unit = {}
+    ): List<IntArray> {
+        reset()
+        import(sample(name), typed, failure = failure)
+        check(warnings.isEmpty()) { "$name: skipped or missing content was reported" }
+        return runBlocking {
+            withViewerDocument(nup) { document ->
+                val hidden = countPixels(document, document.pageMarks(0).toPage, SHEET, ::isPen)
+                check(hidden == 0) { "$name: $hidden pixels of the hidden layer are drawn" }
+                verify(document)
+                val sizes = document.pageSizes()
+                (0 until document.pageCount).map { index ->
+                    val bitmap = smallBitmap(document, sizes, index)
+                    val pixels = IntArray(bitmap.width * bitmap.height)
+                    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                    bitmap.recycle()
+                    pixels
+                }
+            }
+        }
     }
 
     private fun labelsCropReset() {
@@ -574,10 +687,11 @@ class R8SmokeActivity : Activity() {
         rotation = result.rotation
         position = result.position
         result.config?.let { config = it }
+        warnings = result.importWarnings
         check(nupPages() > 0) { "empty layout" }
     }
 
-    private fun import(file: File, typed: String? = null, isImage: Boolean = false) {
+    private fun import(file: File, typed: String? = null, isImage: Boolean = false, failure: Exception? = null) {
         val before = if (PdfSourceParts.exists(sourceDir)) PdfSourceParts.open(sourceDir).total else 0
         val copy = File(dir, "in_${System.nanoTime()}_${file.name}")
         file.copyTo(copy)
@@ -589,7 +703,7 @@ class R8SmokeActivity : Activity() {
                 copy.delete()
                 throw Skip("password protected")
             }
-            PdfImportOperation.Source(copy, probe.password, probe.failure)
+            PdfImportOperation.Source(copy, probe.password, probe.failure ?: failure)
         }
         val operation = PdfImportOperation(
             files = folder.files,
@@ -1536,6 +1650,16 @@ class R8SmokeActivity : Activity() {
         const val SIGNATURE_H = 100
         const val SHOWN_LINES = 40
         const val CANCEL_FILE = "1000.pdf"
+        const val LAYERS = "layers.pdf"
+        const val LAYERS_MAC = "layers_mac.pdf"
+        const val FALLBACK = "fallback.pdf"
+        const val LINKS = "links.pdf"
+        const val FIELDS = "fields.pdf"
+        val FIELD_TEXTS = listOf("BUTTON", "1ő2ű", "STORED")
+        const val SHARED_PAGES = 40
+        const val SHARED_WIDTH = 400
+        const val SHARED_SPACE = 8
+        const val SPACE_SAMPLE_MS = 50L
         const val SMALL_SIDE_PX = 100f
         const val ZOOMED_TILE_PX = 512
         const val CROP_GUTTER_DP = 24f

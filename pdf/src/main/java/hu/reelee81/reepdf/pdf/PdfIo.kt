@@ -9,6 +9,7 @@ import com.itextpdf.kernel.pdf.ReaderProperties
 import com.itextpdf.kernel.pdf.StampingProperties
 import com.itextpdf.kernel.pdf.WriterProperties
 import java.io.Closeable
+import java.io.IOException
 
 object PdfIo {
     fun writerProperties(): WriterProperties =
@@ -56,6 +57,12 @@ object PdfIo {
     fun document(reader: PdfReader, properties: StampingProperties, writer: () -> PdfWriter): PdfDocument {
         val output = closedOnFailure(reader) { writer() }
         return closedOnFailure(reader, output) { PdfDocument(reader, output, properties) }
+    }
+
+    inline fun <T> failingOnDeepNesting(block: () -> T): T = try {
+        block()
+    } catch (e: StackOverflowError) {
+        throw IOException("The PDF is nested too deeply", e)
     }
 
     private inline fun <T> closedOnFailure(vararg parts: Closeable, open: () -> T): T = try {

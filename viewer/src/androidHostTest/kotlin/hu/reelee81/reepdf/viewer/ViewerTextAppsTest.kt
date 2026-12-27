@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -143,6 +144,48 @@ class ViewerTextAppsTest {
         scheduler.runCurrent()
         assertEquals(listOf("p2\np3\np4", "p2\np3\np4"), screen.copied)
         assertEquals(7..7, state.selection.pages)
+    }
+
+    @Test
+    fun whatIsChosenWhileTheLastPageIsCopiedIsNotLost() {
+        val later = listOf(
+            7..7 to { state.selection.selectAll(7) },
+            6..6 to { state.selection.selectWord(6, ViewerTextPoint(20f, 25f), 3f) }
+        )
+        for ((pages, choose) in later) {
+            select()
+            document.pageTexts = { page ->
+                if (page == 4) choose()
+                "p$page"
+            }
+            menu.copy(TOO_LARGE)
+            scheduler.runCurrent()
+            assertEquals("p2\np3\np4", screen.copied.last())
+            assertEquals(pages, state.selection.pages)
+            assertFalse(state.selection.isChanging)
+        }
+    }
+
+    @Test
+    fun aHandleHeldWhileTheLastPageIsReadIsNotTakenAway() {
+        for (use in listOf({ menu.copy(TOO_LARGE) }, { menu.open(TRANSLATE, TOO_LARGE) })) {
+            for (moved in listOf(null, ViewerTextPoint(90f, 25f))) {
+                val range = select()
+                document.pageTexts = { page ->
+                    if (page == 4) {
+                        state.selection.beginDrag(ViewerSelection.Handle.END)
+                        moved?.let { state.selection.dragTo(4, it) }
+                    }
+                    "p$page"
+                }
+                use()
+                scheduler.runCurrent()
+                assertEquals(ViewerSelection.Handle.END, state.selection.dragged)
+                assertEquals(range.copy(last = ViewerSelection.Anchor(4, moved ?: range.last.point)), state.selection.range)
+            }
+        }
+        assertEquals(2, screen.copied.size)
+        assertEquals(emptyList<Pair<ViewerTextApp, String>>(), screen.opened)
     }
 
     @Test

@@ -1,8 +1,16 @@
 package hu.reelee81.reepdf.pdf
 
 import com.itextpdf.kernel.geom.PageSize
+import com.itextpdf.kernel.mac.MacValidationException
+import com.itextpdf.kernel.pdf.CompressionConstants
+import com.itextpdf.kernel.pdf.PdfDictionary
 import com.itextpdf.kernel.pdf.PdfDocument
+import com.itextpdf.kernel.pdf.PdfName
+import com.itextpdf.kernel.pdf.PdfNumber
+import com.itextpdf.kernel.pdf.PdfObject
+import com.itextpdf.kernel.pdf.PdfPage
 import com.itextpdf.kernel.pdf.PdfReader
+import com.itextpdf.kernel.pdf.PdfStream
 import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import hu.reelee81.reepdf.core.NupConfig
@@ -253,6 +261,48 @@ class PdfImportOperationTest {
     }
 
     @Test
+    fun aRevisionNestedTooDeeplyIsPassedOverForAnEarlierOne() {
+        val valid = writeMarked(File(dir, "valid.pdf"), 1, firstWidth = 300f).readBytes()
+        val nested = TestPdfs.nested(File(dir, "nested.pdf"), inCatalog = true).readBytes()
+        val damaged = File(dir, "1_damaged.pdf").apply { writeBytes(valid + nested + "damaged\n%%EOF\n".toByteArray()) }
+
+        val result = runBlocking {
+            operation(
+                listOf(PdfImportOperation.Source(damaged, null, IOException("open failed"))),
+                repair = { _, _, _, _, _, _ -> null }
+            ).execute {}
+        }
+
+        assertEquals(listOf(300f), pageWidths(source()))
+        assertTrue(result.importWarnings.single().earlierRevision)
+    }
+
+    @Test
+    fun aPictureWhoseFilterIsNoFilterComesInDirectlyAndFromARepairedPart() {
+        val filters: List<(PdfPage) -> PdfObject> = listOf({ PdfNumber(5) }, { page -> page.getContentStream(0) })
+        for ((index, filter) in filters.withIndex()) {
+            val picture = writePicture(File(dir, "1_picture.pdf"), 300f + index, filter)
+            val part = picture.copyTo(File(dir, "part.pdf"), overwrite = true)
+            val damaged = File(dir, "2_damaged.pdf").apply { writeText("damaged") }
+
+            runBlocking {
+                operation(
+                    listOf(PdfImportOperation.Source(picture, null, null), PdfImportOperation.Source(damaged, null, IOException("open failed"))),
+                    config = singleUp,
+                    oldPerGroup = 1,
+                    repair = { _, _, _, _, _, block ->
+                        block(listOf(part))
+                        PdfMuPdfRepair.Repaired(skippedPages = 0, annotationsLost = false)
+                    }
+                ).execute {}
+            }
+
+            assertEquals(List(2) { 300f + index }, pageWidths(source()).takeLast(2))
+            assertEquals(2 * (index + 1), pageCount(nup()))
+        }
+    }
+
+    @Test
     fun anUnrepairableFileFailsWithTheOpenFailureAndRestoresTheWorkFiles() {
         writeMarked(source(), 2, firstWidth = 200f)
         nup().writeText("old layout")
@@ -276,6 +326,53 @@ class PdfImportOperationTest {
 
         runBlocking { operation.restoreIfBackedUp() }
         assertEquals(listOf(200f, 201f), pageWidths(source()))
+    }
+
+    @Test
+    fun runningOutOfMemoryRestoresTheWorkFilesAndTriesNoRepair() {
+        for (moment in listOf("source_temp/0001.pdf.work", "nup_temp.pdf.part")) {
+            dir.listFiles().orEmpty().forEach { it.deleteRecursively() }
+            writeMarked(source(), 2, firstWidth = 200f)
+            nup().writeText("old layout")
+            val imported = writeMarked(File(dir, "1_in.pdf"), 1, firstWidth = 300f)
+            val progress = TestPdfs.outOfMemoryWhen { File(dir, moment).exists() }
+
+            val failure = runCatching {
+                runBlocking { operation(listOf(PdfImportOperation.Source(imported, null, null)), progress = progress).execute {} }
+            }.exceptionOrNull()
+
+            assertTrue(moment, failure is OutOfMemoryError)
+            assertEquals(moment, listOf(200f, 201f), pageWidths(source()))
+            assertEquals(moment, "old layout", nup().readText())
+            assertTrue(moment, dir.listFiles().orEmpty().all { it == sourceDir() || it == nup() })
+        }
+    }
+
+    @Test
+    fun aPdfNestedTooDeeplyGoesToTheRepair() {
+        val nested = TestPdfs.nested(File(dir, "1_nested.pdf"), inCatalog = false)
+        val repairedPart = writeMarked(File(dir, "part.pdf"), 1, firstWidth = 600f)
+        assertNull(PdfImportOperation.probe(nested, null, {}) { _, _ -> false }.failure)
+
+        runBlocking {
+            operation(
+                listOf(PdfImportOperation.Source(nested, null, null)),
+                repair = { _, _, _, _, _, block ->
+                    block(listOf(repairedPart))
+                    PdfMuPdfRepair.Repaired(skippedPages = 0, annotationsLost = false)
+                }
+            ).execute {}
+        }
+
+        assertEquals(listOf(600f), pageWidths(source()))
+    }
+
+    @Test
+    fun aPdfWhoseCatalogIsNestedTooDeeplyIsADamagedOne() {
+        val probe = PdfImportOperation.probe(TestPdfs.nested(File(dir, "1_nested.pdf"), inCatalog = true), null, {}) { _, _ -> false }
+
+        assertTrue(probe.canOpen)
+        assertTrue(probe.failure is IOException)
     }
 
     @Test
@@ -404,6 +501,37 @@ class PdfImportOperationTest {
     }
 
     @Test
+    fun aPdfWhoseMacCannotBeCheckedGoesToTheRepairWithItsPassword() {
+        val passwords = listOf("secret", "Café")
+        val files = passwords.map { TestPdfs.macProtected(File(dir, "$it.pdf"), it.toByteArray()) }
+        val repairedPart = writeMarked(File(dir, "part.pdf"), 1, firstWidth = 600f)
+        val given = mutableListOf<String?>()
+
+        val result = TestPdfs.withoutDigests {
+            val sources = files.zip(passwords) { file, typed ->
+                assertFalse(PdfImportOperation.probe(file, "wrong", {}) { _, _ -> false }.canOpen)
+                val probe = PdfImportOperation.probe(file, typed, {}) { _, _ -> false }
+                assertTrue(probe.canOpen && probe.failure is MacValidationException)
+                PdfImportOperation.Source(file, probe.password, probe.failure)
+            }
+            runBlocking {
+                operation(
+                    sources,
+                    repair = { _, password, _, _, _, block ->
+                        given += password?.decodeToString()
+                        block(listOf(repairedPart))
+                        PdfMuPdfRepair.Repaired(skippedPages = 0, annotationsLost = false)
+                    }
+                ).execute {}
+            }
+        }
+
+        assertEquals(passwords, given)
+        assertEquals(listOf(600f, 600f), pageWidths(source()))
+        assertTrue(result.importWarnings.isEmpty())
+    }
+
+    @Test
     fun aCancelledProbeTriesNoFurtherCandidate() {
         assertProbeStopsAtTheSecondCheck(Charsets.ISO_8859_1)
     }
@@ -471,6 +599,24 @@ class PdfImportOperationTest {
         return file
     }
 
+    private fun writePicture(file: File, width: Float, filter: (PdfPage) -> PdfObject): File {
+        PdfDocument(PdfWriter(file)).use { pdf ->
+            val page = pdf.addNewPage(PageSize(width, 300f))
+            val picture = PdfStream(ByteArray(300) { it.toByte() }, CompressionConstants.NO_COMPRESSION).apply {
+                put(PdfName.Subtype, PdfName.Image)
+                put(PdfName.Width, PdfNumber(10))
+                put(PdfName.Height, PdfNumber(10))
+                put(PdfName.ColorSpace, PdfName.DeviceRGB)
+                put(PdfName.BitsPerComponent, PdfNumber(8))
+                put(PdfName.Filter, filter(page))
+                makeIndirect(pdf)
+            }
+            page.resources.pdfObject.put(PdfName.XObject, PdfDictionary().apply { put(PdfName("Im"), picture) })
+            page.getContentStream(0).setData("q 200 0 0 200 20 20 cm /Im Do Q".toByteArray())
+        }
+        return file
+    }
+
     private fun pageCount(file: File): Int = PdfDocument(PdfReader(file)).use { it.numberOfPages }
 
     private fun pageWidths(file: File): List<Float> =
@@ -485,6 +631,7 @@ class PdfImportOperationTest {
         position: IntArray = IntArray(0),
         selected: List<Int> = emptyList(),
         batchSize: Int = 2,
+        progress: PdfLayoutChangeOperation.Progress = PdfLayoutChangeOperation.Progress({ 0L }, tickMs = 500L, idleMs = 1_000L),
         imageToPdf: (File) -> File = { error("no image expected") },
         repair: PdfImportOperation.Repair = PdfImportOperation.Repair { _, _, _, _, _, _ -> error("no repair expected") }
     ) = PdfImportOperation(
@@ -505,7 +652,7 @@ class PdfImportOperationTest {
             batchSize = batchSize,
             selected = selected
         ),
-        progress = PdfLayoutChangeOperation.Progress({ 0L }, tickMs = 500L, idleMs = 1_000L),
+        progress = progress,
         imageToPdf = imageToPdf,
         repair = repair
     )

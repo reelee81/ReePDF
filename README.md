@@ -19,7 +19,8 @@ We publish the source code so that others can use it, modify it and learn from i
 - Share several PDFs at once; every new file is appended to the current page list
 - Import JPG and PNG images (up to 8411 x 8411 px); each image becomes a page of its own size
 - Open password-protected PDFs (the app asks for the password and asks again if it is wrong)
-- Form fields and printable annotations are kept visible on the pages, hidden layers stay hidden
+- Form fields, buttons and annotations are kept visible on the pages, and what you see is what you print; what a PDF hides
+  both on the screen and on paper stays hidden
 - Damaged PDFs are repaired automatically (MuPDF); if that fails, the app tries an earlier saved revision
   of the file
 - Faulty page boxes, page contents and font encodings are repaired during import

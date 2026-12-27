@@ -3,13 +3,18 @@ package hu.reelee81.reepdf.pdf
 import com.itextpdf.io.image.ImageDataFactory
 import com.itextpdf.kernel.geom.PageSize
 import com.itextpdf.kernel.geom.Rectangle
+import com.itextpdf.kernel.pdf.CompressionConstants
 import com.itextpdf.kernel.pdf.PdfArray
 import com.itextpdf.kernel.pdf.PdfBoolean
 import com.itextpdf.kernel.pdf.PdfDictionary
 import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfName
+import com.itextpdf.kernel.pdf.PdfNull
 import com.itextpdf.kernel.pdf.PdfNumber
+import com.itextpdf.kernel.pdf.PdfObject
 import com.itextpdf.kernel.pdf.PdfReader
+import com.itextpdf.kernel.pdf.PdfStream
+import com.itextpdf.kernel.pdf.PdfString
 import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.action.PdfAction
 import com.itextpdf.kernel.pdf.annot.PdfLinkAnnotation
@@ -20,7 +25,9 @@ import com.itextpdf.kernel.pdf.navigation.PdfExplicitDestination
 import com.itextpdf.kernel.pdf.xobject.PdfFormXObject
 import com.itextpdf.kernel.pdf.xobject.PdfImageXObject
 import java.io.File
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -215,6 +222,50 @@ class PdfSharingWriterTest {
         }
     }
 
+    @Test
+    fun aFilterThatIsNoNameAndNoArrayIsLeftOut() {
+        val filters = listOf(PdfNumber(5), PdfString("filter"), PdfBoolean.TRUE, PdfDictionary())
+        for (filter in filters) read(copy(listOf(filtered { filter })), ::assertUnfiltered)
+        for (filter in listOf(PdfNumber(5), PdfNull())) read(copy(listOf(filtered { filter.makeIndirect(it) })), ::assertUnfiltered)
+    }
+
+    @Test
+    fun aFilterPointingToAnObjectThatIsAlreadyWrittenIsLeftOutToo() {
+        val out = File(temp.root, "out.pdf")
+        PdfDocument(sharing(out)).use { dest ->
+            PdfDocument(PdfReader(filtered { PdfDictionary().makeIndirect(it) })).use { src ->
+                src.copyPagesTo(1, 1, dest)
+                val image = image(dest)
+                image.getAsDictionary(PdfName.Filter).flush()
+                image.flush()
+            }
+        }
+        read(out, ::assertUnfiltered)
+    }
+
+    private fun filtered(filter: (PdfDocument) -> PdfObject): File {
+        val file = temp.newFile()
+        PdfDocument(PdfWriter(file)).use { pdf ->
+            val image = PdfStream(PIXELS, CompressionConstants.NO_COMPRESSION).apply {
+                put(PdfName.Subtype, PdfName.Image)
+                put(PdfName.Filter, filter(pdf))
+                put(PdfName.DecodeParms, PdfDictionary())
+                makeIndirect(pdf)
+            }
+            pdf.addNewPage(PageSize.A6).resources.pdfObject.put(PdfName.XObject, PdfDictionary().apply { put(IMAGE, image) })
+        }
+        return file
+    }
+
+    private fun image(pdf: PdfDocument): PdfStream = pdf.getPage(1).resources.pdfObject.getAsDictionary(PdfName.XObject).getAsStream(IMAGE)
+
+    private fun assertUnfiltered(pdf: PdfDocument) {
+        val image = image(pdf)
+        assertNull(image.get(PdfName.Filter))
+        assertNull(image.get(PdfName.DecodeParms))
+        assertArrayEquals(PIXELS, image.bytes)
+    }
+
     private fun source(
         name: String,
         content: String = CONTENT,
@@ -303,5 +354,7 @@ class PdfSharingWriterTest {
 
     private companion object {
         const val CONTENT = "0 0 50 50 re f"
+        val IMAGE = PdfName("Im")
+        val PIXELS = ByteArray(300) { it.toByte() }
     }
 }

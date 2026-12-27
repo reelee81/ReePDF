@@ -132,7 +132,7 @@ class PdfSignOperation(
                     )
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     runCatching { files.backup.restore() }.exceptionOrNull()?.let(e::addSuppressed)
                     backedUp = false
                     throw e

@@ -104,8 +104,13 @@ class PdfSharingFlowTest {
     }
 
     @Test
-    fun fieldsRegeneratedOneByOneShareOneFontProgram() {
-        val source = import(listOf(fields()))
+    fun fieldsDrawnWithTheirOwnCopiesOfAFontShareOne() {
+        var copies = 0
+        val source = import(listOf(fields())) { input, output ->
+            drawFields(input, output)
+            copies = fontPrograms(output)
+        }
+        assertCount(FIELDS, copies)
         assertCount(1, fontPrograms(source.file(0)))
         PdfDocument(PdfReader(source.file(0))).use { pdf ->
             val text = PdfTextExtractor.getTextFromPage(pdf.getPage(1))
@@ -153,7 +158,7 @@ class PdfSharingFlowTest {
             val page = pdf.addNewPage(PageSize.A6)
             val font = if (embedded) {
                 PdfFontFactory.createFont(
-                    FontProgramFactory.createFont(roboto()), PdfEncodings.WINANSI, PdfFontFactory.EmbeddingStrategy.FORCE_EMBEDDED
+                    FontProgramFactory.createFont(TestPdfs.roboto()), PdfEncodings.WINANSI, PdfFontFactory.EmbeddingStrategy.FORCE_EMBEDDED
                 ).also { it.isSubset = false }
             } else {
                 PdfFontFactory.createFont()
@@ -196,7 +201,7 @@ class PdfSharingFlowTest {
         PdfDocument(PdfWriter(file.absolutePath)).use { pdf ->
             val page = pdf.addNewPage(PageSize.A5)
             val font = PdfFontFactory.createFont(
-                FontProgramFactory.createFont(roboto()), PdfEncodings.WINANSI, PdfFontFactory.EmbeddingStrategy.FORCE_EMBEDDED
+                FontProgramFactory.createFont(TestPdfs.roboto()), PdfEncodings.WINANSI, PdfFontFactory.EmbeddingStrategy.FORCE_EMBEDDED
             ).also { it.isSubset = false }
             pdf.addFont(font)
             val fieldList = PdfArray()
@@ -224,12 +229,22 @@ class PdfSharingFlowTest {
         return file
     }
 
-    private fun roboto(): ByteArray =
-        listOf(File("../viewer/src/androidMain/res/font/roboto_regular.ttf"), File("viewer/src/androidMain/res/font/roboto_regular.ttf"))
-            .first { it.isFile }
-            .readBytes()
+    private fun drawFields(input: File, output: File) = PdfDocument(PdfReader(input.absolutePath), PdfWriter(output.absolutePath)).use { pdf ->
+        for (field in pdf.getPage(1).annotations) {
+            val font = PdfFontFactory.createFont(
+                FontProgramFactory.createFont(TestPdfs.roboto()), PdfEncodings.WINANSI, PdfFontFactory.EmbeddingStrategy.FORCE_EMBEDDED
+            ).also { it.isSubset = false }
+            val form = PdfFormXObject(Rectangle(0f, 0f, 200f, 30f))
+            PdfCanvas(form, pdf).beginText().setFontAndSize(font, 12f).showText(field.pdfObject.getAsString(PdfName.V).toUnicodeString()).endText()
+            field.setNormalAppearance(form.pdfObject)
+        }
+    }
 
-    private fun import(files: List<File>, batchSize: Int = PageBatch.PAGES): PdfSourceParts {
+    private fun import(
+        files: List<File>,
+        batchSize: Int = PageBatch.PAGES,
+        generateAppearances: (File, File) -> Unit = { _, _ -> throw IOException("no MuPDF") }
+    ): PdfSourceParts {
         val counts = files.map { file -> PdfDocument(PdfReader(file.absolutePath)).use { it.numberOfPages } }
         val empty = PdfSourceParts.empty(File(dir, "source_temp"))
         return empty.write(
@@ -239,7 +254,7 @@ class PdfSharingFlowTest {
             PdfSourceParts.Inputs(
                 incoming = files.map { PdfSourceParts.Incoming(it, null) },
                 copierDir = dir,
-                generateAppearances = { _, _ -> throw IOException("no MuPDF") }
+                generateAppearances = generateAppearances
             )
         )
     }

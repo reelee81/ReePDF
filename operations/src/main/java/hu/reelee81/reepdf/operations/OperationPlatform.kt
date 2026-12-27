@@ -10,7 +10,8 @@ enum class OperationText {
     OUTPUT_MISSING,
     NO_PAGES,
     IMAGE_UNREADABLE,
-    IMAGE_TOO_LARGE
+    IMAGE_TOO_LARGE,
+    OUT_OF_MEMORY
 }
 
 interface OperationPlatform {

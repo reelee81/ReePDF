@@ -137,7 +137,7 @@ class PdfLayoutChangeOperation(
                 Built(crops, rotation, position, pageSizes, selectedAfter(total))
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 if (rewritesSource) {
                     runCatching { files.backup.restore() }.exceptionOrNull()?.let(e::addSuppressed)
                     backedUp = false

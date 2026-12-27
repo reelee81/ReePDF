@@ -132,6 +132,21 @@ class PdfViewerEditOperationTest {
     }
 
     @Test
+    fun runningOutOfMemoryRestoresTheWorkFiles() {
+        writeMarked(source(), 3)
+        nup().writeText("old layout")
+        val operation = operation(copyEdited = { throw OutOfMemoryError() })
+
+        val failure = runCatching { runBlocking { operation.execute {} } }.exceptionOrNull()
+
+        assertTrue(failure is OutOfMemoryError)
+        assertEquals(3, pageCount(source()))
+        assertEquals("old layout", nup().readText())
+        assertFalse(File(dir, "source_temp_copy").exists())
+        assertFalse(File(dir, "nup_temp_copy.pdf").exists())
+    }
+
+    @Test
     fun theWorkFilesCanBeRestoredAfterASuccessfulEdit() {
         writeMarked(source(), 3)
         nup().writeText("old layout")

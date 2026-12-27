@@ -197,6 +197,22 @@ class PdfSignOperationTest {
     }
 
     @Test
+    fun runningOutOfMemoryRestoresTheWorkFilesAndDeletesTheSignedPages() {
+        writeMarkedSource(5)
+        nup().writeText("old layout")
+        val progress = TestPdfs.outOfMemoryWhen { File(dir, "nup_temp.pdf.part").exists() }
+
+        val failure = runCatching {
+            runBlocking { operation(FakeRenderer(pageCount = 3), nupIndices = listOf(0), progress = progress).execute {} }
+        }.exceptionOrNull()
+
+        assertTrue(failure is OutOfMemoryError)
+        assertEquals(listOf(200f, 201f, 202f, 203f, 204f), pageWidths(source()))
+        assertEquals("old layout", nup().readText())
+        assertTrue(dir.listFiles().orEmpty().none { it.name.startsWith("signed_") || it.name.contains("_copy") })
+    }
+
+    @Test
     fun aSignedGroupInsideOnePartRewritesOnlyThatPart() {
         writeMarkedParts(2, 2, 1)
         val untouched = listOf("0001.pdf", "0003.pdf").associateWith { File(sourceDir(), it).readBytes() }
@@ -313,7 +329,8 @@ class PdfSignOperationTest {
         isLandscape: Boolean = true,
         perGroup: Int = 2,
         config: NupConfig = this.config,
-        defaultPosition: Int = 5
+        defaultPosition: Int = 5,
+        progress: PdfLayoutChangeOperation.Progress = PdfLayoutChangeOperation.Progress({ 0L }, tickMs = 500L, idleMs = 1_000L)
     ) = PdfSignOperation(
         files = PdfLayoutChangeOperation.Files(
             dir,
@@ -343,7 +360,7 @@ class PdfSignOperationTest {
             defaultPosition = defaultPosition,
             batchSize = 2
         ),
-        progress = PdfLayoutChangeOperation.Progress({ 0L }, tickMs = 500L, idleMs = 1_000L),
+        progress = progress,
         renderer = renderer
     )
 }

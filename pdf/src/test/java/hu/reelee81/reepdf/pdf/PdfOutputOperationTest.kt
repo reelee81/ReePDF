@@ -231,6 +231,20 @@ class PdfOutputOperationTest {
     }
 
     @Test
+    fun runningOutOfMemoryLeavesNoHalfPackedFile() {
+        writeLayout(4)
+        val before = nup().readBytes()
+        fun packing() = out().walk().filter { it.name == "output_pack.work" }.toList()
+        val operation = operation(packed = true, clock = { if (packing().isEmpty()) 0L else throw OutOfMemoryError() })
+
+        val failure = runCatching { runBlocking { operation.execute {} } }.exceptionOrNull()
+
+        assertTrue(failure is OutOfMemoryError)
+        assertEquals(emptyList<File>(), packing())
+        assertArrayEquals(before, nup().readBytes())
+    }
+
+    @Test
     fun theNamesOfTheWorkFilesAreFreeAndLeaveTheWorkFilesAlone() {
         writeLayout(2)
         val before = nup().readBytes()

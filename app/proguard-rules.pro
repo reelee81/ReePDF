@@ -2,15 +2,12 @@
 
 -dontwarn org.w3c.dom.DOMImplementationSourceList
 -dontwarn org.xml.sax.driver
--dontwarn sharpen.config.MappingConfiguration
 
 -keep class com.artifex.mupdf.fitz.** { *; }
 
 -keep class com.itextpdf.bouncycastle.BouncyCastleFactory { public <init>(); }
 -keepnames class * extends com.itextpdf.commons.actions.AbstractITextEvent
 -keep class com.itextpdf.kernel.utils.RegisterDefaultDiContainer { *; }
--keep class com.itextpdf.forms.util.RegisterDefaultDiContainer { *; }
--keep class com.itextpdf.layout.utils.RegisterDefaultDiContainer { *; }
 
 -keep class org.apache.xerces.dom.CoreDocumentImpl { <init>(...); }
 -keep class org.apache.xerces.dom.DocumentImpl { <init>(...); }

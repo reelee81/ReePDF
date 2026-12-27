@@ -2,9 +2,13 @@ package hu.reelee81.reepdf.pdf
 
 import com.itextpdf.kernel.geom.PageSize
 import com.itextpdf.kernel.geom.Rectangle
+import com.itextpdf.kernel.pdf.CompressionConstants
+import com.itextpdf.kernel.pdf.PdfDictionary
 import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfName
+import com.itextpdf.kernel.pdf.PdfNumber
 import com.itextpdf.kernel.pdf.PdfReader
+import com.itextpdf.kernel.pdf.PdfStream
 import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import hu.reelee81.reepdf.core.NupConfig
@@ -12,6 +16,7 @@ import hu.reelee81.reepdf.core.PageSizes
 import hu.reelee81.reepdf.core.PdfCropRect
 import hu.reelee81.reepdf.core.ProgressMath
 import java.io.File
+import kotlin.random.Random
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -142,6 +147,40 @@ class PdfNupBuilderTest {
     }
 
     @Test
+    fun pagesSharingOneListOfImagesAreWrittenIntoOnePartFile() {
+        val dir = temp.newFolder()
+        val sourceDir = File(dir, "source_temp").apply { mkdirs() }
+        PdfDocument(PdfWriter(File(sourceDir, "0001.pdf"))).use { pdf ->
+            val images = PdfDictionary()
+            repeat(6) { images.put(PdfName("Im$it"), noise(it).makeIndirect(pdf)) }
+            val shared = PdfDictionary().apply { put(PdfName.XObject, images) }.makeIndirect(pdf)
+            repeat(6) { index ->
+                val page = pdf.addNewPage(PageSize.A4)
+                page.pdfObject.put(PdfName.Resources, shared)
+                page.newContentStreamAfter().setData("q 100 0 0 100 50 50 cm /Im$index Do Q".toByteArray())
+            }
+        }
+        val parts = PartFiles(dir)
+
+        PdfNupBuilder.build(
+            source = PdfSourceParts.open(sourceDir),
+            totalSrcPages = 6,
+            outFile = File(dir, "nup.pdf"),
+            workDir = dir,
+            config = config(rows = 1, cols = 1),
+            rotation = IntArray(6),
+            position = IntArray(6) { 5 },
+            crop = emptyMap(),
+            batchSize = 20,
+            progressStage = { parts },
+            budget = 6 * NOISE_BYTES - 1
+        )
+
+        assertEquals(1, parts.count)
+        PdfDocument(PdfReader(File(dir, "nup.pdf"))).use { assertEquals(6, it.numberOfPages) }
+    }
+
+    @Test
     fun aSourceInSeveralPartsGivesTheSameLayout() {
         val pages = List(7) { if (it % 3 == 0) a4 else 300f + it to 200f }
         val cropBoxOf = mapOf(2 to Rectangle(10f, 20f, 150f, 120f))
@@ -260,6 +299,15 @@ class PdfNupBuilderTest {
         }
     }
 
+    private fun noise(seed: Int): PdfStream = PdfStream(Random(seed).nextBytes(NOISE_BYTES.toInt()), CompressionConstants.NO_COMPRESSION).apply {
+        put(PdfName.Type, PdfName.XObject)
+        put(PdfName.Subtype, PdfName.Image)
+        put(PdfName.Width, PdfNumber(200))
+        put(PdfName.Height, PdfNumber(200))
+        put(PdfName.ColorSpace, PdfName.DeviceRGB)
+        put(PdfName.BitsPerComponent, PdfNumber(8))
+    }
+
     private fun assertCell(actual: DoubleArray, sourceIndex: Int, vararg matrix: Double) {
         assertEquals(sourceIndex.toDouble(), actual[0], 0.0)
         assertArrayEquals(matrix, actual.copyOfRange(1, 7), 0.01)
@@ -277,5 +325,19 @@ class PdfNupBuilderTest {
         }
 
         override fun idle() = Unit
+    }
+
+    private class PartFiles(private val dir: File) : PdfProgress {
+        var count = 0
+
+        override fun advance(units: Int) = Unit
+
+        override fun idle() {
+            count = dir.list().orEmpty().count { it.startsWith("nup.pdf.p") }
+        }
+    }
+
+    private companion object {
+        const val NOISE_BYTES = 200L * 200 * 3
     }
 }

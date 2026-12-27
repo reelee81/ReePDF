@@ -990,6 +990,7 @@ class MainActivity : AppCompatActivity() {
         OperationText.NO_PAGES -> R.string.no_source_pages
         OperationText.IMAGE_UNREADABLE -> R.string.image_decode_failed
         OperationText.IMAGE_TOO_LARGE -> R.string.large_image
+        OperationText.OUT_OF_MEMORY -> R.string.out_of_memory
     }
 
     private fun progressText(text: MainProgressText): Int = when (text) {

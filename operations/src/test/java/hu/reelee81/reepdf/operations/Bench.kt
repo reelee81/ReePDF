@@ -82,7 +82,10 @@ internal class FakeFile(private val fileName: String, private val fileType: Stri
 
     override fun open(): InputStream? = opening()
 
-    override fun openEmptied(): OutputStream? = emptying()
+    override fun openEmptied(): OutputStream? {
+        isDeleted = false
+        return emptying()
+    }
 
     override fun delete() {
         isDeleted = true

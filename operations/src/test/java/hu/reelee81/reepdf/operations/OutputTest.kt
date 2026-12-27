@@ -226,8 +226,12 @@ class OutputTest {
 
     @Test
     fun aTargetThatCannotBeWrittenIsDeletedAndTheReasonIsTold() {
-        val failures: Map<String, () -> OutputStream?> =
-            mapOf("OUTPUT_MISSING" to { null }, "read only" to { throw IOException("read only") }, "disk full" to { Full() })
+        val failures: Map<String, () -> OutputStream?> = mapOf(
+            "OUTPUT_MISSING" to { null },
+            "read only" to { throw IOException("read only") },
+            "disk full" to { Failing(IOException("disk full")) },
+            "OUT_OF_MEMORY" to { Failing(OutOfMemoryError()) }
+        )
         for ((reason, opening) in failures) {
             bench.told.clear()
             target.emptying = opening
@@ -273,8 +277,8 @@ class OutputTest {
 
     private fun failed(failure: MainFailure, reason: String) = MainScreenMessage.OperationFailed(failure, reason)
 
-    private class Full : ByteArrayOutputStream() {
-        override fun write(source: ByteArray, offset: Int, length: Int) = throw IOException("disk full")
+    private class Failing(private val error: Throwable) : ByteArrayOutputStream() {
+        override fun write(source: ByteArray, offset: Int, length: Int) = throw error
     }
 
     private class Slow(private val writing: CountDownLatch, private val gate: CountDownLatch) : ByteArrayOutputStream() {

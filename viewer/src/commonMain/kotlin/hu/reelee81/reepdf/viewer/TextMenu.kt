@@ -31,11 +31,12 @@ internal expect fun TextMenu(
     apps: List<ViewerTextApp>,
     onApp: (ViewerTextApp) -> Unit,
     owner: Any,
+    made: () -> Any?,
     content: () -> Rect?
 )
 
 @Composable
-internal expect fun TextMenuClaim(owner: Any, made: Any?, touched: Any?)
+internal expect fun TextMenuClaim(owner: Any, isActive: Boolean, asked: Any?, made: Any?, touched: Any?)
 
 internal expect fun Modifier.withoutTextApps(): Modifier
 

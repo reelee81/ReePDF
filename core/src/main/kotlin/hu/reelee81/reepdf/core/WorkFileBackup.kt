@@ -24,7 +24,7 @@ class WorkFileBackup(
             if (source.exists()) copy(source, sourceCopy, ensureActive)
             if (nup.exists()) copy(nup, nupCopy, ensureActive)
             if (pages != null && pages.file.exists()) WorkFiles.copy(pages.file, pages.copy, ensureActive)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             runCatching { discardCopies() }
             throw e
         }

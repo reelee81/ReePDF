@@ -328,9 +328,7 @@ object PdfCopySupport {
     }
 
     fun flushCopiedObjects(destination: PdfDocument, source: PdfDocument) {
-        if (destination.catalog.pdfObject.containsKey(PdfName.OCProperties)) {
-            destination.catalog.getOCProperties(false)
-        }
+        destination.catalog.getOCProperties(false)?.layers?.forEach { it.isOn = true }
         destination.flushCopiedObjects(source)
     }
 

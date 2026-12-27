@@ -36,6 +36,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -50,8 +51,13 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -63,6 +69,7 @@ internal actual fun TextMenu(
     apps: List<ViewerTextApp>,
     onApp: (ViewerTextApp) -> Unit,
     owner: Any,
+    made: () -> Any?,
     content: () -> Rect?
 ) {
     val view = LocalView.current
@@ -73,6 +80,7 @@ internal actual fun TextMenu(
     val offeredApps by rememberUpdatedState(apps)
     val chosenApp by rememberUpdatedState(onApp)
     val placed by rememberUpdatedState(content)
+    val selected by rememberUpdatedState(made)
     val shown by remember { derivedStateOf { offered.isNotEmpty() && placed() != null } }
     LaunchedEffect(turn, owner) { turn.claimWhenShown(owner) { shown } }
     LaunchedEffect(menu, shown) {
@@ -82,19 +90,22 @@ internal actual fun TextMenu(
                 offered.map { action -> FloatingTextMenu.Item(action.id, view.resources.getString(action.label)) { chosen(action) } } +
                     offeredApps.mapIndexed { index, app -> FloatingTextMenu.Item(index + 1, app.label) { chosenApp(app) } }
             },
-            content = { placed() }
+            content = { placed() },
+            made = { selected() }
         )
     }
 }
 
 @Composable
-internal actual fun TextMenuClaim(owner: Any, made: Any?, touched: Any?) {
+internal actual fun TextMenuClaim(owner: Any, isActive: Boolean, asked: Any?, made: Any?, touched: Any?) {
     val turn = LocalTextMenuTurn.current
+    LaunchedEffect(turn, owner, asked) { turn.ask(owner) }
+    LaunchedEffect(turn, owner, touched) { turn.touch(owner) }
+    if (!isActive) return
     DisposableEffect(turn, owner) {
         onDispose { turn.release(owner) }
     }
-    LaunchedEffect(turn, owner, made) { turn.claim(owner) }
-    LaunchedEffect(turn, owner, touched) { turn.touch(owner) }
+    LaunchedEffect(turn, owner, made) { turn.answered(owner) }
 }
 
 internal actual fun Modifier.withoutTextApps(): Modifier = filterTextContextMenuComponents { !isTextApp(it) }
@@ -150,6 +161,10 @@ private fun rememberFloatingTextMenu(view: View, turn: TextMenuTurn, owner: Any)
         menu.start()
         onDispose { menu.stop() }
     }
+    LaunchedEffect(turn, window) {
+        snapshotFlow { window.isWindowFocused }.first { it }
+        turn.sawWindowFocus = true
+    }
     LaunchedEffect(menu, LocalConfiguration.current) { menu.renew() }
     return menu
 }
@@ -191,12 +206,15 @@ internal fun interface TextMenuShowing {
     fun giveWay()
 }
 
-internal class TextMenuTurn {
+internal class TextMenuTurn(private val clock: TimeSource = TimeSource.Monotonic) {
     private var owner by mutableStateOf<Any?>(null)
     private var touched by mutableStateOf<Any?>(null)
+    private var asked: Any? = null
     private var showing: TextMenuShowing? = null
     private var focused: Any? = null
     private var interrupted: Any? = null
+    private var closing: TimeMark? = null
+    var sawWindowFocus = false
 
     fun allows(claim: Any): Boolean = owner == null || owner === claim
 
@@ -208,6 +226,15 @@ internal class TextMenuTurn {
 
     fun touch(asker: Any) {
         touched = asker
+        if (asked !== asker) asked = null
+    }
+
+    fun ask(asker: Any) {
+        asked = asker
+    }
+
+    fun answered(asker: Any) {
+        if (asked === asker) claim(asker)
     }
 
     fun claim(claim: Any) {
@@ -239,12 +266,26 @@ internal class TextMenuTurn {
     }
 
     fun closed(menu: TextMenuShowing) {
+        closing = clock.markNow()
         if (showing === menu) showing = null
+    }
+
+    suspend fun awaitGone(menu: TextMenuShowing): Boolean {
+        showing?.takeIf { it !== menu }?.giveWay()
+        val scale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
+        val rest = closing?.let { CLOSING_TIME * scale.toDouble() - it.elapsedNow() } ?: return false
+        if (!rest.isPositive()) return false
+        delay(rest)
+        return true
     }
 
     fun release(claim: Any) {
         if (owner === claim) owner = null
         if (interrupted === claim) interrupted = null
+    }
+
+    companion object {
+        val CLOSING_TIME = 250.milliseconds
     }
 }
 
@@ -264,9 +305,10 @@ private class FloatingTextMenu(
         if (handler?.looper === Looper.myLooper()) changed() else handler?.post(changed)
     }
     private val itemsChanged: (String) -> Unit = { mode?.invalidate() }
-    private val contentChanged: (String) -> Unit = { mode?.invalidateContentRect() }
+    private val contentChanged: (String) -> Unit = { if (isOutdated()) renew() else mode?.invalidateContentRect() }
     private var mode: ActionMode? = null
     private var reopens = false
+    private var isOutdated: () -> Boolean = { false }
 
     fun start() = reads.start()
 
@@ -280,12 +322,10 @@ private class FloatingTextMenu(
         mode?.finish()
     }
 
-    override fun giveWay() {
-        if (mode != null) reopens = true
-    }
+    override fun giveWay() = renew()
 
     fun renew() {
-        giveWay()
+        if (mode != null) reopens = true
         close()
     }
 
@@ -298,43 +338,43 @@ private class FloatingTextMenu(
         }
     }
 
-    suspend fun show(items: () -> List<Item>, content: () -> Rect?) {
+    suspend fun show(items: () -> List<Item>, content: () -> Rect?, made: () -> Any? = { null }) {
         turns.mutate {
-            if (!turn.allows(owner)) awaitTurn()
-            while (open(items, content)) awaitTurn()
+            do awaitPlace(content) while (open(items, content, made))
         }
     }
 
-    private suspend fun awaitTurn() {
-        snapshotFlow { isWindowFocused() && turn.allows(owner) }.first { it }
+    private suspend fun awaitPlace(content: () -> Rect?) {
+        do {
+            snapshotFlow { (isWindowFocused() || !turn.sawWindowFocus) && turn.allows(owner) && content() != null }.first { it }
+        } while (turn.awaitGone(this))
     }
 
-    private suspend fun open(items: () -> List<Item>, content: () -> Rect?): Boolean {
+    private suspend fun open(items: () -> List<Item>, content: () -> Rect?, made: () -> Any?): Boolean {
         val ended = CompletableDeferred<Unit>()
         val callback = Callback(items, content) {
             mode = null
+            turn.closed(this)
             ended.complete(Unit)
         }
+        val shownFor = made()
+        isOutdated = { made() != shownFor }
         reopens = false
+        val started = view.startActionMode(callback, ActionMode.TYPE_FLOATING) ?: return false
         turn.take(owner, this)
+        mode = started
         try {
-            val started = view.startActionMode(callback, ActionMode.TYPE_FLOATING) ?: return false
-            mode = started
-            try {
-                coroutineScope {
-                    val left = launch {
-                        snapshotFlow(isWindowFocused).dropWhile { !it }.first { !it }
-                        renew()
-                    }
-                    ended.await()
-                    left.cancel()
+            coroutineScope {
+                val left = launch {
+                    snapshotFlow(isWindowFocused).dropWhile { !it }.first { !it }
+                    renew()
                 }
-            } finally {
-                reads.clear()
-                if (!ended.isCompleted) started.finish()
+                ended.await()
+                left.cancel()
             }
         } finally {
-            turn.closed(this)
+            reads.clear()
+            if (!ended.isCompleted) started.finish()
         }
         return reopens
     }
@@ -355,7 +395,7 @@ private class FloatingTextMenu(
         override fun onDestroyActionMode(mode: ActionMode) = ended()
 
         override fun onGetContentRect(mode: ActionMode, view: View?, outRect: android.graphics.Rect) {
-            reads.observeReads(CONTENT, contentChanged) { content()?.let { shown = it } }
+            reads.observeReads(CONTENT, contentChanged) { if (!isOutdated()) content()?.let { shown = it } }
             val left = shown.left.roundToInt()
             val top = shown.top.roundToInt()
             outRect.set(left, top, max(left + 1, shown.right.roundToInt()), max(top + 1, shown.bottom.roundToInt()))

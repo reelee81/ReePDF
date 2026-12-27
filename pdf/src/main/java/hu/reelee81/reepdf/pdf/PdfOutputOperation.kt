@@ -132,7 +132,7 @@ class PdfOutputOperation(
                 }
                 progress.idle()
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             runCatching { work.delete() }
             throw e
         }

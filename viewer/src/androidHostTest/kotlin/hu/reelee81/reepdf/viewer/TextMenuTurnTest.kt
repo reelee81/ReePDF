@@ -4,31 +4,45 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.MotionDurationScale
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TextMenuTurnTest {
-    private class Menu : TextMenuShowing {
+    private class Menu(private val leave: (Menu) -> Unit = {}) : TextMenuShowing {
         var givenWay = 0
 
         override fun giveWay() {
             givenWay++
+            leave(this)
         }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    private class Speed(override val scaleFactor: Float) : MotionDurationScale
+
     private val page = Any()
     private val field = Any()
     private val turn = TextMenuTurn().apply { focusChanged(field, hasFocus = true) }
     private var pageShown by mutableStateOf(false)
+    private val scheduler = TestCoroutineScheduler()
+    private val clock = TestTimeSource()
+    private val timed = TextMenuTurn(clock)
+    private var waited: Boolean? = null
 
     @After
     fun tearDown() {
@@ -242,6 +256,106 @@ class TextMenuTurnTest {
         turn.take(page, pageMenu)
         turn.claim(page)
         assertEquals(0, pageMenu.givenWay)
+    }
+
+    @Test
+    fun anAnswerTakesTheTurnOnlyWhenTheFieldWasNotTouchedSinceItWasAskedFor() {
+        turn.request(field)
+        turn.ask(page)
+        turn.answered(page)
+        assertOwner(page)
+        turn.ask(page)
+        turn.request(field)
+        turn.answered(page)
+        assertOwner(field)
+        turn.ask(page)
+        turn.requestEnded(field, windowFocused = true)
+        turn.answered(page)
+        assertOwner(field)
+    }
+
+    @Test
+    fun anAnswerTakesTheTurnAlsoWhenThePageWasMovedWhileItWasAwaited() {
+        turn.request(field)
+        turn.ask(page)
+        movePage()
+        assertOwner(field)
+        turn.answered(page)
+        assertOwner(page)
+    }
+
+    @Test
+    fun aRequestCutOffByTheWindowDoesNotStopAnAnswerStillAwaited() {
+        turn.request(field)
+        turn.ask(page)
+        turn.requestEnded(field, windowFocused = false)
+        turn.request(field)
+        assertOwner(field)
+        turn.answered(page)
+        assertOwner(page)
+    }
+
+    @Test
+    fun aMenuOpensAtOnceWhenNoneWasShownLately() {
+        assertWaits(Menu(), 0.milliseconds)
+        timed.closed(Menu())
+        pass(TextMenuTurn.CLOSING_TIME)
+        assertWaits(Menu(), 0.milliseconds)
+    }
+
+    @Test
+    fun aMenuOpensOnlyWhenTheOneBeforeItHasFaded() {
+        val before = Menu()
+        timed.take(page, before)
+        timed.closed(before)
+        assertWaits(before, TextMenuTurn.CLOSING_TIME)
+        timed.closed(before)
+        pass(100.milliseconds)
+        assertWaits(Menu(), TextMenuTurn.CLOSING_TIME - 100.milliseconds)
+    }
+
+    @Test
+    fun aMenuWaitsAsLongAsThePhoneTakesToFadeTheOneBeforeIt() {
+        for ((scale, time) in listOf(0f to Duration.ZERO, 0.5f to TextMenuTurn.CLOSING_TIME / 2, 2f to TextMenuTurn.CLOSING_TIME * 2)) {
+            timed.closed(Menu())
+            assertWaits(Menu(), time, scale)
+        }
+    }
+
+    @Test
+    fun aMenuStillOpenIsClosedBeforeAnotherOneOpens() {
+        val pageMenu = Menu { timed.closed(it) }
+        timed.take(page, pageMenu)
+        assertWaits(Menu(), TextMenuTurn.CLOSING_TIME)
+        assertEquals(1, pageMenu.givenWay)
+        assertWaits(Menu(), 0.milliseconds)
+        assertEquals(1, pageMenu.givenWay)
+    }
+
+    @Test
+    fun aMenuThatIsOpenItselfIsNotAskedToLeave() {
+        val pageMenu = Menu { timed.closed(it) }
+        timed.take(page, pageMenu)
+        assertWaits(pageMenu, 0.milliseconds)
+        assertEquals(0, pageMenu.givenWay)
+    }
+
+    private fun assertWaits(menu: Menu, time: Duration, scale: Float = 1f) {
+        waited = null
+        CoroutineScope(StandardTestDispatcher(scheduler) + Speed(scale)).launch { waited = timed.awaitGone(menu) }
+        scheduler.runCurrent()
+        if (time.isPositive()) {
+            pass(time - 1.milliseconds)
+            assertNull(waited)
+            pass(1.milliseconds)
+        }
+        assertEquals(time.isPositive(), waited)
+    }
+
+    private fun pass(time: Duration) {
+        clock += time
+        scheduler.advanceTimeBy(time)
+        scheduler.runCurrent()
     }
 
     private fun assertOwner(owner: Any) {

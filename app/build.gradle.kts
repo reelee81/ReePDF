@@ -31,8 +31,8 @@ android {
         applicationId = "hu.reelee81.reepdf"
         minSdk = 26
         targetSdk = 37
-        versionCode = 365
-        versionName = "3.65"
+        versionCode = 366
+        versionName = "3.66"
     }
 
     buildTypes {
@@ -79,8 +79,7 @@ android {
         resources {
             excludes += listOf(
                 "META-INF/services/org.w3c.dom.DOMImplementationSourceList",
-                "META-INF/services/org.xml.sax.driver",
-                "META-INF/services/sharpen.config.MappingConfiguration"
+                "META-INF/services/org.xml.sax.driver"
             )
         }
     }

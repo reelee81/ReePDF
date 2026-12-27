@@ -409,6 +409,22 @@ class PdfLayoutChangeOperationTest {
     }
 
     @Test
+    fun runningOutOfMemoryRestoresTheWorkFiles() {
+        writeMarkedSource(5)
+        nup().writeText("old layout")
+        val progress = TestPdfs.outOfMemoryWhen { File(dir, "nup_temp.pdf.part").exists() }
+        val operation = operation(progress = progress, change = PdfLayoutChangeOperation.Change.Reorder(listOf(2, 0, 1)))
+
+        val failure = runCatching { runBlocking { operation.execute {} } }.exceptionOrNull()
+
+        assertTrue(failure is OutOfMemoryError)
+        assertEquals(listOf(200f, 201f, 202f, 203f, 204f), pageWidths(source()))
+        assertEquals("old layout", nup().readText())
+        assertFalse(File(dir, "source_temp_copy").exists())
+        assertFalse(File(dir, "nup_temp_copy.pdf").exists())
+    }
+
+    @Test
     fun deletingFromASourceInPartsRewritesOnlyTheTouchedParts() {
         writeMarkedParts(2, 2, 1)
         val untouched = File(sourceDir(), "0001.pdf").readBytes()
@@ -553,6 +569,7 @@ class PdfLayoutChangeOperationTest {
         selected: List<Int> = listOf(1),
         defaultPosition: Int = 5,
         batchSize: Int = 2,
+        progress: PdfLayoutChangeOperation.Progress = PdfLayoutChangeOperation.Progress({ 0L }, tickMs = 500L, idleMs = 1_000L),
         change: PdfLayoutChangeOperation.Change = PdfLayoutChangeOperation.Change.Crop(nupIndex, crop, applyToAll)
     ) = PdfLayoutChangeOperation(
         files = PdfLayoutChangeOperation.Files(
@@ -572,6 +589,6 @@ class PdfLayoutChangeOperationTest {
             batchSize = batchSize,
             selected = selected
         ),
-        progress = PdfLayoutChangeOperation.Progress({ 0L }, tickMs = 500L, idleMs = 1_000L)
+        progress = progress
     )
 }

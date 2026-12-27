@@ -21,6 +21,7 @@ import hu.reelee81.reepdf.core.AppSettings
 import hu.reelee81.reepdf.core.PageBatch
 import hu.reelee81.reepdf.core.SignatureGeometry
 import hu.reelee81.reepdf.operations.WorkFolder
+import hu.reelee81.reepdf.operations.errorsAsFailures
 import hu.reelee81.reepdf.pdf.PdfMarkSave
 import hu.reelee81.reepdf.pdf.PdfPageView
 import hu.reelee81.reepdf.pdf.PdfSourceParts
@@ -173,7 +174,9 @@ class AndroidOwnScreens(
         try {
             written = withContext(Dispatchers.IO) {
                 val tracker = ProgressTracker { System.currentTimeMillis() }
-                PdfMarkSave.write(File(document.path), output, marks, PageBatch.PAGES, tracker::stage, fonts) { ensureActive() }
+                errorsAsFailures({ screen.getString(R.string.out_of_memory) }) {
+                    PdfMarkSave.write(File(document.path), output, marks, PageBatch.PAGES, tracker::stage, fonts) { ensureActive() }
+                }
             }
         } finally {
             if (!written) withContext(NonCancellable + Dispatchers.IO) { output.delete() }

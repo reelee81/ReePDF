@@ -12,14 +12,14 @@ import hu.reelee81.reepdf.core.PageBatch
 class PdfPageCost(private val document: PdfDocument, private val objectBytes: Long = OBJECT_BYTES) {
     private val seen = HashSet<PdfIndirectReference>()
 
-    fun of(page: Int): Long {
+    fun of(page: Int, limit: Long = Long.MAX_VALUE): Long {
         val pageDict = document.getPage(page).pdfObject
         val pending = ArrayDeque<PdfObject>()
         addChildren(pageDict, pending)
         if (!pageDict.containsKey(PdfName.Resources)) inheritedResources(pageDict)?.let { pending += it }
         var bytes = 0L
         var objects = 0L
-        while (pending.isNotEmpty()) {
+        while (pending.isNotEmpty() && bytes + objects * objectBytes <= limit) {
             when (val obj = resolve(pending.removeLast()) ?: continue) {
                 is PdfStream -> {
                     objects++

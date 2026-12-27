@@ -76,7 +76,9 @@ class FileImport(
             var password: ByteArray?
 
             while (true) {
-                val probe = PdfImportOperation.probe(tempSrc, typed, context::ensureActive, native.rejectsPassword)
+                val probe = errorsAsFailures({ platform.text(OperationText.OUT_OF_MEMORY) }) {
+                    PdfImportOperation.probe(tempSrc, typed, context::ensureActive, native.rejectsPassword)
+                }
                 pages = probe.pages
                 password = probe.password
                 if (probe.noPages) openFailure = IOException(platform.text(OperationText.NO_PAGES))

@@ -961,6 +961,275 @@ class ViewerSelectionTest {
     }
 
     @Test
+    fun theWholePageTakesThePlaceOfTheSelectionInOneStepWithItsHighlight() {
+        val doc = document()
+        selection.onVisible(0..3)
+        selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f)
+        val before = selection.range
+        val shown = doc.holdHighlights()
+
+        selection.selectAll(2)
+
+        assertArrayEquals(word.highlight.rectangles, selection.rectanglesOf(2), 0f)
+        assertHandlesAt(10f, 50f)
+        assertEquals(before, selection.range)
+        assertFalse(selection.isWholePage(2))
+        assertFalse(selection.showsMenu)
+        assertEquals(1, selection.madeCount)
+
+        shown.complete(Unit)
+
+        assertArrayEquals(floatArrayOf(0f, 10f, 100f, 20f), selection.rectanglesOf(2), 0f)
+        assertHandlesAt(0f, 100f)
+        assertTrue(selection.isWholePage(2))
+        assertTrue(selection.showsMenu)
+        assertEquals(2, selection.madeCount)
+        assertEquals(1, doc.calls.count { it.startsWith("highlight") })
+    }
+
+    @Test
+    fun everyPageOfTheSelectionStaysOnTheScreenUntilTheWholePageIsHighlighted() {
+        for (page in 2..4) {
+            val doc = document()
+            doc.carets = { _, point -> ViewerTextPoint(point.x, 25f) }
+            selection.onVisible(0..5)
+            selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f)
+            drag(ViewerSelection.Handle.END, 4 to 70f)
+            val before = (2..4).map { checkNotNull(selection.rectanglesOf(it)) }
+            val shown = doc.holdHighlights()
+
+            selection.selectAll(page)
+            selection.onVisible(1..5)
+
+            assertHandlesOn(2, 4)
+            assertEquals(before, (2..4).map(selection::rectanglesOf))
+
+            shown.complete(Unit)
+
+            assertTrue(selection.isWholePage(page))
+            assertHandlesOn(page, page)
+            assertEquals(listOf(page), (0..5).filter { selection.rectanglesOf(it) != null })
+        }
+    }
+
+    @Test
+    fun aWholePageStillAwaitedGivesWayToWhatComesAfterIt() {
+        val later = listOf(
+            null to { selection.clear() },
+            null to { selection.attach(null) },
+            2 to { selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f) },
+            2 to { drag(ViewerSelection.Handle.END, 2 to 70f) },
+            3 to { selection.selectAll(3) }
+        )
+        for ((page, step) in later) {
+            val doc = document()
+            selection.onVisible(0..3)
+            selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f)
+            val awaited = doc.holdHighlights()
+            selection.selectAll(2)
+            doc.highlightGate = null
+
+            step()
+            awaited.complete(Unit)
+
+            assertEquals(listOfNotNull(page), (0..3).filter { selection.rectanglesOf(it) != null })
+            assertEquals(page == 3, selection.isWholePage(3))
+            assertFalse(selection.isWholePage(2))
+            assertHandlesOn(page, page)
+            assertEquals(page != null, selection.showsMenu)
+        }
+    }
+
+    @Test
+    fun aWordStillAwaitedGivesWayToAHandleTakenAfterIt() {
+        val doc = document()
+        doc.carets = { _, point -> ViewerTextPoint(point.x, 25f) }
+        selection.onVisible(0..3)
+        selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f)
+        val awaited = CompletableDeferred<Unit>().also { doc.wordGate = it }
+        selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f)
+        assertTrue(selection.isChanging)
+
+        drag(ViewerSelection.Handle.END, 2 to 70f)
+        awaited.complete(Unit)
+
+        assertFalse(selection.isChanging)
+        assertEnds(10f, 70f)
+        assertEquals(1, selection.madeCount)
+        assertTrue(selection.showsMenu)
+    }
+
+    @Test
+    fun aSelectionCountsAsAskedForWhenTheFingerActsNotWhenItsAnswerComes() {
+        fun counts() = selection.askedCount to selection.madeCount
+        selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f)
+        selection.selectAll(2)
+        assertEquals(0 to 0, counts())
+        val doc = document()
+        selection.onVisible(0..3)
+        val found = CompletableDeferred<Unit>().also { doc.wordGate = it }
+        selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f)
+        assertEquals(1 to 0, counts())
+        found.complete(Unit)
+        assertEquals(1 to 1, counts())
+        val shown = doc.holdHighlights()
+        selection.selectAll(2)
+        assertEquals(2 to 1, counts())
+        shown.complete(Unit)
+        assertEquals(2 to 2, counts())
+    }
+
+    @Test
+    fun aPressBesideTheTextDoesNotStopTheWholePageStillAwaited() {
+        val doc = document()
+        selection.onVisible(0..3)
+        selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f)
+        val awaited = doc.holdHighlights()
+        selection.selectAll(2)
+
+        selection.selectWord(1, ViewerTextPoint(20f, 25f), 3f)
+        awaited.complete(Unit)
+
+        assertTrue(selection.isWholePage(2))
+    }
+
+    @Test
+    fun onlyTheLastAnswerAskedForChangesTheSelection() {
+        val doc = document()
+        selection.onVisible(0..3)
+        selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f)
+        val wordGate = CompletableDeferred<Unit>().also { doc.wordGate = it }
+        selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f)
+        val (older, newer) = List(2) { doc.holdHighlights().also { selection.selectAll(2) } }
+
+        wordGate.complete(Unit)
+        older.complete(Unit)
+
+        assertArrayEquals(word.highlight.rectangles, selection.rectanglesOf(2), 0f)
+        assertFalse(selection.isWholePage(2))
+        assertEquals(1, selection.madeCount)
+
+        newer.complete(Unit)
+
+        assertTrue(selection.isWholePage(2))
+        assertArrayEquals(floatArrayOf(0f, 10f, 100f, 20f), selection.rectanglesOf(2), 0f)
+        assertEquals(2, selection.madeCount)
+    }
+
+    @Test
+    fun whatTakesThePlaceOfASelectionLetsGoOfItsHeldHandle() {
+        val steps = listOf({ selection.clear() }, { selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f) }, { selection.selectAll(2) })
+        for (step in steps) {
+            val doc = document()
+            doc.carets = { _, point -> ViewerTextPoint(point.x, 25f) }
+            selection.onVisible(0..3)
+            selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f)
+            assertTrue(selection.beginDrag(ViewerSelection.Handle.END))
+            selection.dragTo(2, ViewerTextPoint(70f, 25f))
+            assertNotNull(selection.heldText())
+
+            step()
+
+            assertNull(selection.dragged)
+            assertNull(selection.heldText())
+            val range = selection.range
+            selection.dragTo(2, ViewerTextPoint(90f, 25f))
+            assertEquals(range, selection.range)
+            if (selection.beginDrag(ViewerSelection.Handle.START)) assertEquals(0f, checkNotNull(selection.heldText()).away, 0f)
+        }
+    }
+
+    @Test
+    fun aWholePageAwaitedOutOfSightIsThereOnTheWayBack() {
+        val doc = document()
+        selection.onVisible(0..3)
+        selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f)
+        val shown = doc.holdHighlights()
+        selection.selectAll(2)
+
+        selection.onVisible(5..6)
+        shown.complete(Unit)
+        assertNull(selection.rectanglesOf(2))
+        selection.onVisible(1..2)
+
+        assertTrue(selection.isWholePage(2))
+        assertHandlesAt(0f, 100f)
+        assertEquals(1, doc.calls.count { it == "highlight 2 null null" })
+    }
+
+    @Test
+    fun aPageThatCannotBeReadEndsTheWaitWithNothingToShow() {
+        val doc = document()
+        selection.onVisible(0..3)
+        selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f)
+        doc.failingPages = setOf(2)
+
+        selection.selectAll(2)
+
+        assertTrue(selection.isWholePage(2))
+        assertTrue(selection.showsMenu)
+        assertEquals(0, checkNotNull(selection.rectanglesOf(2)).size)
+        assertHandlesOn(null, null)
+    }
+
+    @Test
+    fun theMenuOfAPressedWordComesWhenTheFingerIsLifted() {
+        val doc = document()
+        selection.onVisible(0..3)
+        for (made in 1..2) {
+            selection.pressed()
+            val gate = CompletableDeferred<Unit>().also { doc.wordGate = it }
+            selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f)
+            assertEquals(made > 1, selection.showsMenu)
+            gate.complete(Unit)
+            assertEquals(made, selection.madeCount)
+            assertFalse(selection.showsMenu)
+            selection.released()
+            assertTrue(selection.showsMenu)
+        }
+    }
+
+    @Test
+    fun aPressBesideTheTextLeavesTheMenuAndAWordFoundAfterTheLiftShowsItsOwn() {
+        val doc = document()
+        selection.onVisible(0..3)
+        selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f)
+
+        selection.pressed()
+        selection.selectWord(1, ViewerTextPoint(20f, 25f), 3f)
+        assertTrue(selection.showsMenu)
+        val gate = CompletableDeferred<Unit>().also { doc.wordGate = it }
+        selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f)
+        selection.released()
+        gate.complete(Unit)
+
+        assertEquals(2, selection.madeCount)
+        assertTrue(selection.showsMenu)
+    }
+
+    @Test
+    fun aHeldHandleHidesTheMenuUntilItsFinalHighlightIsShown() {
+        val doc = document()
+        doc.carets = { _, point -> ViewerTextPoint(point.x, 25f) }
+        selection.onVisible(0..3)
+        assertFalse(selection.showsMenu)
+        selection.selectWord(2, ViewerTextPoint(20f, 25f), 3f)
+        assertTrue(selection.beginDrag(ViewerSelection.Handle.END))
+        assertFalse(selection.showsMenu)
+        assertTrue(selection.isChanging)
+        val shown = doc.holdHighlights()
+        selection.dragTo(2, ViewerTextPoint(70f, 25f))
+        selection.endDrag()
+        assertFalse(selection.showsMenu)
+        assertTrue(selection.isChanging)
+
+        shown.complete(Unit)
+
+        assertTrue(selection.showsMenu)
+        assertFalse(selection.isChanging)
+    }
+
+    @Test
     fun aHandleDragKeepsTheOtherEndOnTheTextLineEvenWhenItsBoxIsMoved() {
         val doc = document()
         doc.boxShift = 5f

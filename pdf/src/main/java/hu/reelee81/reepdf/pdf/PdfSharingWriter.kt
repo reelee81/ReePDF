@@ -44,6 +44,15 @@ internal class PdfSharingWriter(
     override fun flushObject(pdfObject: PdfObject, canBeInObjStm: Boolean) =
         super.flushObject(pdfObject, canBeInObjStm && !direct)
 
+    override fun containsFlateFilter(pdfStream: PdfStream): Boolean {
+        val filter = pdfStream.get(PdfName.Filter)
+        if (filter != null && filter !is PdfName && filter !is PdfArray) {
+            pdfStream.remove(PdfName.Filter)
+            pdfStream.remove(PdfName.DecodeParms)
+        }
+        return super.containsFlateFilter(pdfStream)
+    }
+
     override fun copyObject(
         obj: PdfObject,
         documentTo: PdfDocument,
@@ -51,6 +60,9 @@ internal class PdfSharingWriter(
         copyFilter: ICopyFilter
     ): PdfObject {
         val target = if (obj is PdfIndirectReference) obj.refersTo else obj
+        if (target is PdfDictionary && isLayer(target)) {
+            return super.copyObject(obj, documentTo, allowDuplicating, WITHOUT_CONDITIONS)
+        }
         val reference = target?.indirectReference
         if (!sharing || allowDuplicating || reference == null || !shareable(target)) {
             return super.copyObject(obj, documentTo, allowDuplicating, copyFilter)
@@ -79,6 +91,11 @@ internal class PdfSharingWriter(
             outline.clear()
             buffers.addLast(outline)
         }
+    }
+
+    private fun isLayer(value: PdfDictionary): Boolean {
+        val type = value.getAsName(PdfName.Type)
+        return type in LAYER_TYPES || type == null && value.containsKey(PdfName.Usage)
     }
 
     private fun copyFromSameSource(
@@ -353,6 +370,9 @@ internal class PdfSharingWriter(
         private const val OTHER: Byte = '?'.code.toByte()
         private const val END: Byte = 0
 
+        private val LAYER_TYPES = setOf(PdfName.OCG, PdfName.OCMD)
+        private val LAYER_CONDITIONS = setOf(PdfName.Usage, PdfName.Intent, PdfName.OCGs, PdfName.VE, PdfName.P)
+        private val WITHOUT_CONDITIONS = ICopyFilter { _, name, _ -> name !in LAYER_CONDITIONS }
         private val EXCLUDED_TYPES = setOf(
             PdfName.Page, PdfName.Pages, PdfName.Catalog, PdfName.OCG, PdfName.OCMD, PdfName.Annot,
             PdfName.StructElem, PdfName.StructTreeRoot, PdfName.Outlines, PdfName.Sig, PdfName.ObjStm, PdfName.XRef

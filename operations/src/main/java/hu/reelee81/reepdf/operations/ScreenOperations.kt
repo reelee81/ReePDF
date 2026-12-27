@@ -288,7 +288,10 @@ class ScreenOperations(
         start: MainStart,
         onCancelled: suspend () -> Unit,
         work: suspend (report: (percent: Int?) -> Unit) -> PdfOperationResult?
-    ): Long? = host.run(start.kind, start.message, onCancelled, work)
+    ): Long? {
+        val outOfMemory = platform.text(OperationText.OUT_OF_MEMORY)
+        return host.run(start.kind, start.message, onCancelled) { report -> errorsAsFailures({ outOfMemory }) { work(report) } }
+    }
 
     private fun handleEditedPdfFromViewer(edited: File) {
         screen.operations.start(PdfOperationKind.VIEWER_EDIT, MainStarter.RESULT) { start ->
@@ -415,7 +418,7 @@ class ScreenOperations(
                         } ?: throw IOException(streamNull)
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (e: Exception) {
+                    } catch (e: Throwable) {
                         discardTarget()
                         throw e
                     }

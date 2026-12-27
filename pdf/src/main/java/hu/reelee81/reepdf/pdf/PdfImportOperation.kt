@@ -158,7 +158,7 @@ class PdfImportOperation(
                     )
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     runCatching { files.backup.restore() }.exceptionOrNull()?.let(e::addSuppressed)
                     backedUp = false
                     throw e
@@ -179,7 +179,7 @@ class PdfImportOperation(
     ) {
         val doneBefore = tracker.doneUnits()
         val failure = source.openFailure ?: try {
-            append(listOf(source.file), source.password, laterPages, tracker, loss, ownRotations)
+            PdfIo.failingOnDeepNesting { append(listOf(source.file), source.password, laterPages, tracker, loss, ownRotations) }
             return
         } catch (e: CancellationException) {
             throw e
@@ -210,7 +210,7 @@ class PdfImportOperation(
             ensureActive = ensureActive,
             isUsable = { revision ->
                 try {
-                    PdfIo.document(revision.absolutePath, source.password).use { it.numberOfPages > 0 }
+                    PdfIo.failingOnDeepNesting { PdfIo.document(revision.absolutePath, source.password).use { it.numberOfPages > 0 } }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -292,8 +292,8 @@ class PdfImportOperation(
             rejectsPassword: (File, ByteArray?) -> Boolean
         ): Probe = try {
             ensureActive()
-            val (encrypted, pageCount) = PdfIo.document(file.absolutePath, password).use {
-                it.reader.isEncrypted to it.numberOfPages
+            val (encrypted, pageCount) = PdfIo.failingOnDeepNesting {
+                PdfIo.document(file.absolutePath, password).use { it.reader.isEncrypted to it.numberOfPages }
             }
             if (encrypted) ensureActive()
             Probe(

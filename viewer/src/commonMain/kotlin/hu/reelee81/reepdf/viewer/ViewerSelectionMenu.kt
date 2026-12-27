@@ -43,7 +43,7 @@ internal class ViewerSelectionActions(
         val range = state.selection.range ?: return
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val text = state.selection.copyText(range)
-            use(text, state.selection.range == range)
+            use(text, state.selection.range == range && !state.selection.isChanging)
         }
         reading = job
         job.start()
@@ -65,6 +65,7 @@ internal fun ViewerPageMenu(state: ViewerState, area: () -> Rect, onCopy: () -> 
         apps = state.textApps,
         onApp = onApp,
         owner = state.selection,
+        made = { state.selection.madeCount },
         bounds = { state.selectionBounds() },
         reach = state::handleReach,
         area = area
@@ -89,6 +90,7 @@ internal fun ViewerTypedMenu(state: ViewerState, actions: ViewerActions, area: (
         apps = state.textApps.takeIf { open.hasSelection },
         onApp = { app -> editor.typing?.selectedText?.let { state.textApps.open(app, it, actions) } },
         owner = editor,
+        made = { editor.typing?.let { it.anchor to it.cursor } },
         bounds = { typedBounds(state) },
         reach = state::handleReach,
         area = area
@@ -102,6 +104,7 @@ private fun SelectionMenu(
     apps: ViewerTextApps?,
     onApp: (ViewerTextApp) -> Unit,
     owner: Any,
+    made: () -> Any?,
     bounds: () -> Rect?,
     reach: (radius: Float) -> ViewerHandleReach,
     area: () -> Rect
@@ -109,7 +112,7 @@ private fun SelectionMenu(
     val density = LocalDensity.current
     val radius = with(density) { ViewerSelectionHandles.RADIUS.toPx() }
     val room = with(density) { TextMenuPlacement.ROOM.toPx() }
-    TextMenu(actions, onAction, apps?.list.orEmpty(), onApp, owner) {
+    TextMenu(actions, onAction, apps?.list.orEmpty(), onApp, owner, made) {
         if (apps != null && apps.list == null) return@TextMenu null
         val shown = area()
         bounds()?.let { TextMenuPlacement.content(it.translate(Offset(shown.left, shown.top)), shown, reach(radius), room) }

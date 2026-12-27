@@ -64,13 +64,11 @@ References:
 
 ## iText Core for Android (AGPL-3.0)
 
-The app uses **iText Core for Android 9.8.1** via the following modules:
+The app uses **iText Core for Android 9.8.2** via the following modules:
 
-- `com.itextpdf.android:kernel-android:9.8.1`
-- `com.itextpdf.android:layout-android:9.8.1`
-- `com.itextpdf.android:forms-android:9.8.1`
-- `com.itextpdf.android:bouncy-castle-adapter-android:9.8.1`
-- `com.itextpdf.android:bouncy-castle-connector-android:9.8.1`
+- `com.itextpdf.android:kernel-android:9.8.2`
+- `com.itextpdf.android:bouncy-castle-adapter-android:9.8.2`
+- `com.itextpdf.android:bouncy-castle-connector-android:9.8.2`
 
 These libraries are licensed under the **GNU Affero General Public License v3**,
 or can be used under a separate commercial license purchased from iText.
@@ -79,6 +77,61 @@ References:
 - <https://itextpdf.com/>
 - <https://github.com/itext/itext-java>
 - <https://www.gnu.org/licenses/agpl-3.0.html>
+
+
+## Bouncy Castle (Bouncy Castle Licence)
+
+iText uses **Bouncy Castle 1.87** for cryptography:
+
+- `org.bouncycastle:bcprov-jdk15to18:1.87`
+- `org.bouncycastle:bcpkix-jdk15to18:1.87`
+- `org.bouncycastle:bcutil-jdk15to18:1.87`
+
+Copyright 2000-2023 The Legion of the Bouncy Castle Inc.
+
+The wording of this license is that of the MIT License.
+
+References:
+- <https://www.bouncycastle.org/>
+- <https://www.bouncycastle.org/licence.html>
+
+
+## Apache Xerces and XML Commons (Apache License 2.0)
+
+iText uses **Apache Xerces Java 2.12.2** for XML, together with the XML
+interfaces of **Apache XML Commons 1.4.01**:
+
+- `xerces:xercesImpl:2.12.2` – Copyright 1999-2022 The Apache Software Foundation
+- `xml-apis:xml-apis:1.4.01` – Copyright 1999-2009 The Apache Software Foundation
+
+Both products include software developed at
+The Apache Software Foundation (<https://www.apache.org/>). Portions of them were
+originally based on software copyright 1999 IBM Corporation, 1999 Sun Microsystems,
+1999 iClick, Inc. and 2000 World Wide Web Consortium.
+
+In `xml-apis` the DOM interfaces (`org.w3c.dom`) are licensed under the
+**W3C Software Notice and License** (Copyright 2004 World Wide Web Consortium),
+and the SAX interfaces (`org.xml.sax`) are in the public domain.
+
+References:
+- <https://xerces.apache.org/xerces2-j/>
+- <https://xerces.apache.org/xml-commons/>
+- <https://www.apache.org/licenses/LICENSE-2.0>
+- <https://www.w3.org/copyright/software-license-2002/>
+- <http://www.saxproject.org/copying.html>
+
+
+## SLF4J (MIT License)
+
+iText writes its log messages through the **SLF4J 2.0.9** API:
+
+- `org.slf4j:slf4j-api:2.0.9`
+
+Copyright 2004-2022 QOS.ch Sarl (Switzerland)
+
+References:
+- <https://www.slf4j.org/>
+- <https://www.slf4j.org/license.html>
 
 
 ## MuPDF (AGPL-3.0)
