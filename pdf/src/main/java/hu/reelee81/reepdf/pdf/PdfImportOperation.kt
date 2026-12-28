@@ -23,7 +23,7 @@ class PdfImportOperation(
     private val files: PdfLayoutChangeOperation.Files,
     private val input: Input,
     private val progress: PdfLayoutChangeOperation.Progress,
-    private val imageToPdf: (File) -> File,
+    private val imageToPdf: (image: File, ensureActive: () -> Unit) -> File,
     private val repair: Repair = Repair(PdfMuPdfRepair::withRepairedParts),
     private val warn: (message: String, error: Throwable) -> Unit = { _, _ -> }
 ) {
@@ -107,7 +107,7 @@ class PdfImportOperation(
                         val loss = Loss()
                         val laterPages = knownPages.drop(index + 1).sum()
                         if (source.isImage) {
-                            val imagePdf = imageToPdf(source.file)
+                            val imagePdf = imageToPdf(source.file, ensureActive)
                             try {
                                 append(listOf(imagePdf), null, laterPages, tracker, loss, ownRotations)
                             } finally {

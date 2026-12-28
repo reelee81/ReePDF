@@ -65,7 +65,7 @@ object PdfCopySupport {
                         if (pathPending || arguments.size != 1) return false
                         val name = arguments[0] as? PdfName ?: return false
                         val form = resources.getAsDictionary(PdfName.XObject)?.getAsStream(name) ?: return false
-                        if (form.getAsName(PdfName.Subtype) != PdfName.Form) return false
+                        if (form.isFlushed || form.getAsName(PdfName.Subtype) != PdfName.Form) return false
                         forms++
                     } else {
                         if (operator !in RESOURCE_FREE_OPERATORS || !arguments.all(::isNumeric)) return false

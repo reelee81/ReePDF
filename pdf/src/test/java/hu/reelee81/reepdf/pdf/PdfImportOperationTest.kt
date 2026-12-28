@@ -22,6 +22,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.charset.Charset
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -162,7 +163,7 @@ class PdfImportOperationTest {
         runBlocking {
             operation(
                 listOf(PdfImportOperation.Source(image, null, null, isImage = true)),
-                imageToPdf = { file ->
+                imageToPdf = { file, _ ->
                     converted += file
                     writeMarked(File(dir, "from_image.pdf"), 1, firstWidth = 500f)
                 }
@@ -173,6 +174,30 @@ class PdfImportOperationTest {
         assertEquals(listOf(200f, 500f), pageWidths(source()))
         assertFalse(image.exists())
         assertFalse(File(dir, "from_image.pdf").exists())
+    }
+
+    @Test
+    fun theConversionOfAnImageNoticesThatTheImportIsCancelled() {
+        val image = File(dir, "1_photo.png").apply { writeText("png") }
+        var asked = 0
+        val failure = runCatching {
+            runBlocking {
+                val operation = operation(
+                    listOf(PdfImportOperation.Source(image, null, null, isImage = true)),
+                    imageToPdf = { _, ensureActive ->
+                        ensureActive()
+                        asked++
+                        cancel()
+                        ensureActive()
+                        error("the conversion went on")
+                    }
+                )
+                operation.execute {}
+            }
+        }.exceptionOrNull()
+
+        assertEquals(1, asked)
+        assertTrue("$failure", failure is CancellationException)
     }
 
     @Test
@@ -632,7 +657,7 @@ class PdfImportOperationTest {
         selected: List<Int> = emptyList(),
         batchSize: Int = 2,
         progress: PdfLayoutChangeOperation.Progress = PdfLayoutChangeOperation.Progress({ 0L }, tickMs = 500L, idleMs = 1_000L),
-        imageToPdf: (File) -> File = { error("no image expected") },
+        imageToPdf: (image: File, ensureActive: () -> Unit) -> File = { _, _ -> error("no image expected") },
         repair: PdfImportOperation.Repair = PdfImportOperation.Repair { _, _, _, _, _, _ -> error("no repair expected") }
     ) = PdfImportOperation(
         files = PdfLayoutChangeOperation.Files(

@@ -15,6 +15,8 @@ import hu.reelee81.reepdf.viewer.MainWorkKind
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
@@ -72,30 +74,69 @@ class ImportTest {
     }
 
     @Test
-    fun aPngIsRecognizedByItsContentAndGoesThroughThePlatform() {
+    fun aPngIsRecognizedByItsContentAndBecomesAPageOfItsOwnSize() {
         files["scan"] = image("scan.jpg", "scan.png")
-        bench.platform.size = MainImageSize(50, 20)
 
         share("scan", "scan")
 
         assertEquals(listOf(50), bench.sources())
-        assertEquals(listOf("window", "png 50x20"), bench.platform.calls)
+        assertEquals(listOf("window"), bench.platform.calls)
+        assertEquals(setOf("nup_temp.pdf", "source_temp", "page_arrays.bin"), bench.cache())
+    }
+
+    @Test
+    fun anImageUnderAnotherNameComesInByItsContent() {
+        files["dot"] = photo("dot.jpg", byteArrayOf(71, 73, 70, 56, 57, 97, 1, 0, 1, 0, -128, 0, 0, 0, 0, 0, -1, -1, -1, 44, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 68, 1, 0, 59))
+        files["small"] = photo("small.png", bitmap(3, 2))
+        files["large"] = photo("large.jpg", bitmap(50, 40))
+
+        bench.import("dot", "small", "large")
+
+        assertEquals(emptyList<MainScreenMessage>(), bench.told)
+        assertEquals(listOf(1, 3, 50), bench.sources())
     }
 
     @Test
     fun anImageThatIsTooLargeOrUnreadableIsRefusedWithItsReason() {
-        files["photo"] = image("photo.jpg", "photo.jpg")
-        for ((size, text) in listOf(
-            MainImageSize(8412, 10) to "IMAGE_TOO_LARGE", MainImageSize(10, 8412) to "IMAGE_TOO_LARGE", MainImageSize(-1, -1) to "IMAGE_UNREADABLE"
-        )) {
-            bench.platform.size = size
+        val refused = mapOf("wide.png" to png(8412, 10), "tall.png" to png(10, 8412)).mapValues { (_, content) -> content to "IMAGE_TOO_LARGE" } + mapOf(
+            "flat.png" to png(10, 0), "negative.png" to png(-1, 10), "signature.png" to png(10, 10).copyOf(8), "cut.png" to png(10, 10).copyOf(45),
+            "empty.png" to ByteArray(0), "notes.jpg" to "notes of a meeting".toByteArray(), "scan.jpg" to "RIFF1234WEBP".toByteArray()
+        ).mapValues { (_, content) -> content to "IMAGE_UNREADABLE" }
+        for ((name, expected) in refused) {
+            files["image"] = photo(name, expected.first)
             bench.told.clear()
-            bench.import("photo")
-            assertEquals(listOf(failed(text)), bench.told)
+            bench.import("image")
+            assertEquals(name, listOf(failed(expected.second)), bench.told)
+            assertEquals(name, emptySet<String>(), bench.cache() - "page_arrays.bin")
         }
-        bench.platform.size = MainImageSize(8411, 8411)
-        bench.import("photo")
-        assertEquals(listOf(60), bench.sources())
+
+        files["largest"] = photo("largest.png", png(8411, 8411))
+        bench.import("largest")
+        assertEquals(listOf(8411), bench.sources())
+    }
+
+    @Test
+    fun aJpegThatTheDrawingEngineCannotOpenIsRefused() {
+        files["photo"] = image("photo.jpg", "photo.jpg")
+        Bench(temp.newFolder(), files, Bench.withoutMuPdf(imageSize = { MainImageSize(0, 0) })).use { blind ->
+            blind.import("photo")
+
+            assertEquals(listOf(failed("IMAGE_UNREADABLE")), blind.told)
+            assertEquals(emptySet<String>(), blind.cache() - "page_arrays.bin")
+        }
+    }
+
+    @Test
+    fun aRunningImportAsksNothingOfTheScreen() {
+        files["scan"] = image("scan.png", "scan.png")
+        files["wide"] = photo("wide.png", png(8412, 10))
+        files["notes"] = photo("notes.jpg", "notes of a meeting".toByteArray())
+        bench.platform.asking = { check(!bench.host.runner.state.value.isBusy) { "$it is asked while the import runs" } }
+
+        bench.import("scan", "wide", "notes")
+
+        assertEquals(listOf(failed("IMAGE_TOO_LARGE"), failed("IMAGE_UNREADABLE")), bench.told)
+        assertEquals(listOf(50), bench.sources())
     }
 
     @Test
@@ -292,7 +333,20 @@ class ImportTest {
         ).readBytes()
     )
 
-    private fun image(name: String, resource: String) = FakeFile(name, "image/jpeg", File("src/test/resources", resource).readBytes())
+    private fun image(name: String, resource: String) = photo(name, File("src/test/resources", resource).readBytes())
+
+    private fun photo(name: String, content: ByteArray) = FakeFile(name, "image/jpeg", content)
+
+    private fun bitmap(width: Int, height: Int): ByteArray {
+        val pixels = (width * 3 + 3) / 4 * 4 * height
+        return ByteBuffer.allocate(BITMAP_HEADER + pixels).order(ByteOrder.LITTLE_ENDIAN)
+            .put("BM".toByteArray()).putInt(BITMAP_HEADER + pixels).putInt(0).putInt(BITMAP_HEADER)
+            .putInt(40).putInt(width).putInt(height).putShort(1).putShort(24).putInt(0).putInt(pixels).array()
+    }
+
+    private companion object {
+        const val BITMAP_HEADER = 54
+    }
 
     private class Cut : InputStream() {
         private var given = false

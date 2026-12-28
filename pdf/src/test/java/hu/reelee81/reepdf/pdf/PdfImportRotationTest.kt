@@ -243,7 +243,7 @@ class PdfImportRotationTest {
             listOf(PdfImportOperation.Source(rotated, null, null), PdfImportOperation.Source(image, null, null, isImage = true)),
             rotation = rotation,
             position = position,
-            imageToPdf = { throw CancellationException("cancelled") }
+            imageToPdf = { _, _ -> throw CancellationException("cancelled") }
         )
 
         val failure = runCatching { runBlocking { operation.execute {} } }.exceptionOrNull()
@@ -542,7 +542,7 @@ class PdfImportRotationTest {
         rotation: IntArray = IntArray(0),
         position: IntArray = IntArray(0),
         selected: List<Int> = emptyList(),
-        imageToPdf: (File) -> File = { error("no image expected") },
+        imageToPdf: (image: File, ensureActive: () -> Unit) -> File = { _, _ -> error("no image expected") },
         repair: PdfImportOperation.Repair = PdfImportOperation.Repair { _, _, _, _, _, _ -> error("no repair expected") }
     ) = PdfImportOperation(
         files = PdfLayoutChangeOperation.Files(

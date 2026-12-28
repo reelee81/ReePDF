@@ -5,7 +5,6 @@ import com.itextpdf.kernel.geom.PageSize
 import com.itextpdf.kernel.geom.Rectangle
 import com.itextpdf.kernel.pdf.PdfArray
 import com.itextpdf.kernel.pdf.PdfDocument
-import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import hu.reelee81.reepdf.core.NupBox
 import hu.reelee81.reepdf.core.NupCellLayout
@@ -34,7 +33,6 @@ object PdfNupBuilder {
         budget: Long = PdfBatchBudget.bytes(),
         warn: (message: String, error: Throwable) -> Unit = { _, _ -> }
     ): PageSizes? {
-        val writerProps = PdfIo.writerProperties()
         val fitBounds = HashMap<Int, PdfMuPdfFitBounds?>()
         val pageSizes = if (PdfPageSizes.isNeeded(config)) {
             val (fallbackW, fallbackH) = PdfPageSizes.fallback(config)
@@ -92,7 +90,7 @@ object PdfNupBuilder {
                     val srcEnd = min(totalSrcPages - 1, (outPageEnd + 1) * per - 1)
 
                     PdfDocument(
-                        PdfWriter(partFile.absolutePath, writerProps)
+                        PdfIo.copyingWriter(partFile.absolutePath)
                     ).use { pdf ->
                         pdf.setFlushUnusedObjects(true)
 

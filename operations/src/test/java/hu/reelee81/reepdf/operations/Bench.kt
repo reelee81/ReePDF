@@ -50,11 +50,15 @@ import hu.reelee81.reepdf.viewer.ViewerPageSource
 import hu.reelee81.reepdf.viewer.ViewerTextApp
 import hu.reelee81.reepdf.viewer.ViewerTextFonts
 import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.ByteBuffer
 import java.util.Collections
 import java.util.concurrent.Executors
+import java.util.zip.CRC32
+import java.util.zip.DeflaterOutputStream
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -94,22 +98,18 @@ internal class FakeFile(private val fileName: String, private val fileType: Stri
 
 internal class FakePlatform(private val files: Map<String, ExternalFile>) : OperationPlatform {
     val calls: MutableList<String> = Collections.synchronizedList(mutableListOf())
-    var size = MainImageSize(40, 30)
+    var asking: (OperationText) -> Unit = {}
     var sharing: (File) -> Boolean = { true }
     var printing: (File) -> Unit = {}
     var saving: (String) -> Unit = {}
     var printed: () -> Unit = {}
 
-    override fun text(text: OperationText): String = text.name
+    override fun text(text: OperationText): String {
+        asking(text)
+        return text.name
+    }
 
     override fun external(address: String): ExternalFile = files.getValue(address)
-
-    override fun imageSize(image: File): MainImageSize = size
-
-    override fun pngToPdf(image: File, target: File, size: MainImageSize) {
-        calls += "png ${size.width}x${size.height}"
-        pdf(target, size.width)
-    }
 
     override suspend fun awaitWindow() {
         calls += "window"
@@ -137,6 +137,24 @@ internal fun pdf(file: File, vararg widths: Int, properties: WriterProperties = 
         for (width in widths) PdfCanvas(pdf.addNewPage(PageSize(width.toFloat(), 300f))).rectangle(10.0, 10.0, 20.0, 20.0).fill().release()
     }
     return file
+}
+
+internal fun png(width: Int, height: Int): ByteArray {
+    val file = ByteArrayOutputStream()
+    val output = DataOutputStream(file)
+    fun chunk(name: Int, content: ByteArray) {
+        val named = ByteBuffer.allocate(4 + content.size).putInt(name).put(content).array()
+        output.writeInt(content.size)
+        output.write(named)
+        output.writeInt(CRC32().apply { update(named) }.value.toInt())
+    }
+    val rows = ByteArrayOutputStream().also { compressed ->
+        DeflaterOutputStream(compressed).use { it.write(ByteArray(((width + 7) / 8 + 1) * height)) }
+    }
+    output.write(byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10))
+    chunk(0x49484452, ByteBuffer.allocate(13).putInt(width).putInt(height).put(1).array())
+    chunk(0x49444154, rows.toByteArray())
+    return file.toByteArray()
 }
 
 internal fun widths(file: File, password: ByteArray? = null): List<Int> =
@@ -414,8 +432,9 @@ internal class Bench(val root: File, files: Map<String, ExternalFile> = emptyMap
     companion object {
         fun withoutMuPdf(
             rejectsPassword: (File, ByteArray?) -> Boolean = { _, _ -> false },
+            imageSize: (File) -> MainImageSize = { MainImageSize(40, 30) },
             repair: PdfImportOperation.Repair = PdfImportOperation.Repair { _, _, _, _, _, _ -> null }
-        ) = NativePdf(rejectsPassword, repair) { SignedPageRenderer(::WhitePages) }
+        ) = NativePdf(rejectsPassword, repair, imageSize) { SignedPageRenderer(::WhitePages) }
     }
 
     private class WhitePages(layout: File) : SignedPageRenderer.Pages {

@@ -19,6 +19,8 @@ object PdfIo {
 
     fun workFileWriter(path: String): PdfWriter = DirectObjectWriter(path, writerProperties())
 
+    fun copyingWriter(path: String): PdfWriter = PdfCopyingWriter(path, writerProperties())
+
     fun sharingWorkFileWriter(path: String, readableCopies: Boolean = true): PdfWriter =
         PdfSharingWriter(path, writerProperties(), direct = true, readableCopies = readableCopies)
 

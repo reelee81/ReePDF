@@ -67,8 +67,7 @@ class ScreenOperations(
     val progressTracker = ProgressTracker(host.clock)
 
     private val folder = host.folder
-    private val images = ImagePages(folder, platform)
-    private val signatureFiles = SignatureFiles(signaturesDir, folder, platform)
+    private val signatureFiles = SignatureFiles(signaturesDir, folder, native.imageSize)
     private val listReader = ListReader(host, progressTracker::stage)
     private val fileImport = FileImport(host, platform, native, tell, ::startImport)
 
@@ -231,6 +230,14 @@ class ScreenOperations(
 
     private fun startImport(sources: List<PdfImportOperation.Source>): Boolean =
         screen.operations.start(PdfOperationKind.IMPORT, MainStarter.INCOMING) { start ->
+            val images = ImagePages(
+                folder,
+                native.imageSize,
+                ImagePages.Messages(
+                    unreadable = platform.text(OperationText.IMAGE_UNREADABLE),
+                    tooLarge = platform.text(OperationText.IMAGE_TOO_LARGE)
+                )
+            )
             val operation = PdfImportOperation(
                 files = folder.files,
                 input = PdfImportOperation.Input(

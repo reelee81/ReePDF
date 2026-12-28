@@ -12,6 +12,7 @@ import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfName
 import com.itextpdf.kernel.pdf.PdfNumber
 import com.itextpdf.kernel.pdf.PdfReader
+import com.itextpdf.kernel.pdf.PdfStream
 import com.itextpdf.kernel.pdf.PdfString
 import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.ReaderProperties
@@ -28,7 +29,9 @@ import hu.reelee81.reepdf.core.SourcePartPlan
 import hu.reelee81.reepdf.core.WorkFileBackup
 import java.io.File
 import java.io.IOException
+import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -131,6 +134,57 @@ class PdfSharingFlowTest {
     }
 
     @Test
+    fun aLargeImageGoesThroughEveryOperationUnchangedAndIsWrittenFirst() {
+        val picture = Random(7).nextBytes(640 * 480)
+        val label = label(annotated = true, picture = picture)
+        fun check(name: String, file: File, password: ByteArray? = null) = PdfDocument(reader(file, password)).use { pdf ->
+            val streams = (1 until pdf.numberOfPdfObjects).mapNotNull { pdf.getPdfObject(it) as? PdfStream }.sortedBy { it.indirectReference.offset }
+            assertEquals(name, PdfName.Image, streams.first().getAsName(PdfName.Subtype))
+            assertArrayEquals(name, picture, streams.first().bytes)
+            assertCount(1, streams.count { it.getAsName(PdfName.Subtype) == PdfName.Image })
+        }
+
+        val source = import(List(2) { label })
+        check("import", source.file(0))
+        val part = File(dir, "part.pdf")
+        build(source, 2, single) { File(dir, "nup_temp.pdf.p0").takeIf { it.exists() }?.copyTo(part, overwrite = true) }
+        check("part of the layout", part)
+        check("layout", nup())
+        project(save(PdfMarkSave.Plan(added = mapOf(0 to listOf(pen("first"))))))
+        check("edited pages", source.file(0))
+        check("layout after the edit", nup())
+        project(save(PdfMarkSave.Plan(added = mapOf(0 to listOf(pen("second")), 1 to listOf(pen("third"))))))
+        assertEquals(listOf("first", "second"), layerIds(0))
+        assertEquals(listOf("third"), layerIds(1))
+        check("pages edited again", source.file(0))
+        check("saved", runBlocking { export(password = null).execute {} }.file)
+        check("saved with a password", runBlocking { export().execute {} }.file, password)
+        val single = File(dir, "page.pdf")
+        PdfPageExtract.write(nup(), 2, single)
+        check("extracted page", single)
+    }
+
+    @Test
+    fun noOperationTakesALargeImageIntoMemory() {
+        val picture = Random(9).nextBytes(3000 * 2000)
+        import(List(2) { label() })
+        val label = label(annotated = true, picture = picture)
+        assertTrue(label.length() > picture.size)
+        fun check(name: String, operation: () -> Unit) {
+            val allocated = TestMemory.allocatedBy(operation)
+            assertTrue("$name: $allocated bytes", allocated < picture.size / 2)
+        }
+
+        lateinit var source: PdfSourceParts
+        check("import") { source = import(List(2) { label }) }
+        check("layout") { build(source, 2, single) }
+        val edited = save(PdfMarkSave.Plan(added = mapOf(0 to listOf(pen("first")))))
+        check("edit") { project(edited) }
+        check("save") { runBlocking { export(password = null).execute {} } }
+        check("extracted page") { PdfPageExtract.write(nup(), 2, File(dir, "page.pdf")) }
+    }
+
+    @Test
     fun strokesOfAReopenedSavedFileStayVisibleButCannotBeErased() {
         val label = label()
         build(import(List(2) { label }), 2, single)
@@ -152,7 +206,7 @@ class PdfSharingFlowTest {
         assertEquals(listOf("saved"), drawn(2))
     }
 
-    private fun label(annotated: Boolean = false, embedded: Boolean = false): File {
+    private fun label(annotated: Boolean = false, embedded: Boolean = false, picture: ByteArray? = null): File {
         val file = File(dir, "label.pdf")
         PdfDocument(PdfWriter(file.absolutePath)).use { pdf ->
             val page = pdf.addNewPage(PageSize.A6)
@@ -165,7 +219,8 @@ class PdfSharingFlowTest {
             }
             val form = PdfFormXObject(Rectangle(80f, 80f))
             PdfCanvas(form, pdf).rectangle(5.0, 5.0, 30.0, 30.0).fill().rectangle(40.0, 40.0, 30.0, 30.0).fill()
-            val image = PdfImageXObject(ImageDataFactory.create(40, 40, 1, 8, ByteArray(1600) { (it % 251).toByte() }, null))
+            val data = picture?.let { ImageDataFactory.create(it.size / 480, 480, 1, 8, it, null) } ?: ImageDataFactory.create(40, 40, 1, 8, ByteArray(1600) { (it % 251).toByte() }, null)
+            val image = PdfImageXObject(data)
             PdfCanvas(page).addXObjectAt(form, 10f, 10f)
                 .addXObjectFittedIntoRectangle(image, Rectangle(120f, 10f, 40f, 40f))
                 .beginText().setFontAndSize(font, 12f).moveText(20.0, 200.0).showText("LABEL").endText()
@@ -259,7 +314,7 @@ class PdfSharingFlowTest {
         )
     }
 
-    private fun build(source: PdfSourceParts, pages: Int, config: NupConfig) {
+    private fun build(source: PdfSourceParts, pages: Int, config: NupConfig, onProgress: () -> Unit = {}) {
         PdfNupBuilder.build(
             source = source,
             totalSrcPages = pages,
@@ -270,7 +325,12 @@ class PdfSharingFlowTest {
             position = IntArray(pages) { 5 },
             crop = emptyMap(),
             batchSize = 2,
-            progressStage = { NoProgress }
+            progressStage = {
+                object : PdfProgress {
+                    override fun advance(units: Int) = onProgress()
+                    override fun idle() = Unit
+                }
+            }
         )
     }
 

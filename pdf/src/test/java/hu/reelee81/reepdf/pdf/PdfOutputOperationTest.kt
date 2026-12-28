@@ -2,9 +2,11 @@ package hu.reelee81.reepdf.pdf
 
 import com.itextpdf.kernel.exceptions.BadPasswordException
 import com.itextpdf.kernel.geom.PageSize
+import com.itextpdf.kernel.pdf.PdfDictionary
 import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfName
 import com.itextpdf.kernel.pdf.PdfReader
+import com.itextpdf.kernel.pdf.PdfStream
 import com.itextpdf.kernel.pdf.PdfVersion
 import com.itextpdf.kernel.pdf.ReaderProperties
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
@@ -177,6 +179,26 @@ class PdfOutputOperationTest {
                     }
                     assertEquals(expected, pageContents(result.file, pwd))
                 }
+            }
+        }
+    }
+
+    @Test
+    fun aPasswordLocksALayoutWhoseImagesShareTheirFilterToo() {
+        val pictures = listOf("First", "Second").associate { PdfName(it) to it.toByteArray() }
+        PdfDocument(PdfIo.workFileWriter(nup().absolutePath)).use { pdf ->
+            val filter = PdfName("DCTDecode").makeIndirect(pdf)
+            val images = PdfDictionary()
+            for ((name, content) in pictures) images.put(name, PdfStream(content).apply { put(PdfName.Filter, filter) })
+            pdf.addNewPage(PageSize.A6).pdfObject.put(PdfName.Resources, PdfDictionary().apply { put(PdfName.XObject, images) })
+        }
+
+        for (pwd in listOf(null, password)) {
+            val result = runBlocking { operation(password = pwd, packed = true).execute {} }
+
+            PdfDocument(reader(result.file, pwd)).use { pdf ->
+                val saved = pdf.getPage(1).resources.pdfObject.getAsDictionary(PdfName.XObject)
+                for ((name, content) in pictures) assertArrayEquals(content, saved.getAsStream(name).getBytes(false))
             }
         }
     }

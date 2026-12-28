@@ -64,9 +64,6 @@
     <string name="error_invalid_prefs_value">Invalid file: wrong value for &quot;%1$s&quot;.</string>
     <string name="error_prefs_file_too_large">Invalid file: larger than 1 MB.</string>
     <string name="output_stream_is_null">OutputStream is null</string>
-    <string name="bitmap_region_decoder_init_failed">BitmapRegionDecoder init failed</string>
-    <string name="decode_region_returned_null_at">decodeRegion returned null at y=%1$d</string>
-    <string name="jpeg_compress_failed_at">JPEG compress failed at y=%1$d</string>
     <string name="failed_to_rename_encrypted_pdf">Failed to rename encrypted PDF</string>
     <string name="pdf_edits_save_failed">Saving PDF edits failed: %1$s</string>
     <string name="no_app_can_open_link">No app can open the link</string>

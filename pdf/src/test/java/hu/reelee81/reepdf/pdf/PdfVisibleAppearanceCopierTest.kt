@@ -634,6 +634,33 @@ class PdfVisibleAppearanceCopierTest {
         assertEquals(0, missing)
     }
 
+    @Test
+    fun aButtonWhosePictureIsALargeImageComesInAsBefore() {
+        for (size in listOf(100, 300_000)) {
+            val pixels = ByteArray(size) { (it * 7 % 251).toByte() }
+            val original = makePdf { pdf ->
+                val image = PdfStream(pixels, CompressionConstants.NO_COMPRESSION).apply {
+                    put(PdfName.Subtype, PdfName.Image)
+                    makeIndirect(pdf)
+                }
+                pdf.getPage(1).addAnnotation(PdfAnnotation.makeAnnotation(baseWidget(40f).apply { put(PdfName.AP, pictures(image)) }))
+            }
+            val bytes = File(temporary.root, "imported.pdf")
+            PdfDocument(PdfReader(ByteArrayInputStream(original))).use { source ->
+                PdfDocument(PdfIo.sharingWorkFileWriter(bytes.absolutePath)).use { destination ->
+                    source.copyPagesTo(1, 1, destination, PdfVisibleAppearanceCopier(temporary.root, generateAppearances = noMuPdf, textWidth = halfEm))
+                    PdfCopySupport.flushCopiedObjects(destination, source)
+                }
+            }
+            PdfDocument(PdfReader(bytes)).use { result ->
+                val xObjects = result.getPage(1).resources.pdfObject.getAsDictionary(PdfName.XObject)
+                val drawn = xObjects.getAsStream(xObjects.keySet().single())
+                assertArrayEquals(pixels, drawn.bytes)
+                assertEquals(4, drawn.getAsArray(PdfName.BBox).size())
+            }
+        }
+    }
+
     private val markupSubtypes = listOf(PdfName.Highlight, PdfName.Underline, PdfName.Squiggly, PdfName.StrikeOut)
 
     private fun markupPdf(vararg flags: Int): ByteArray = makePdf { pdf ->

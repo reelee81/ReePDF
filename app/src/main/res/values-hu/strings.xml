@@ -63,9 +63,6 @@
     <string name="error_invalid_prefs_value">Érvénytelen fájl: hibás érték a(z) &quot;%1$s&quot; kulcsnál.</string>
     <string name="error_prefs_file_too_large">Érvénytelen fájl: nagyobb, mint 1 MB.</string>
     <string name="output_stream_is_null">OutputStream null-t adott</string>
-    <string name="bitmap_region_decoder_init_failed">A BitmapRegionDecoder inicializálása sikertelen</string>
-    <string name="decode_region_returned_null_at">A decodeRegion null-t adott vissza, y=%1$d</string>
-    <string name="jpeg_compress_failed_at">A JPEG tömörítés sikertelen, y=%1$d</string>
     <string name="failed_to_rename_encrypted_pdf">A titkosított PDF átnevezése sikertelen</string>
     <string name="pdf_edits_save_failed">A PDF-módosítások mentése sikertelen: %1$s</string>
     <string name="no_app_can_open_link">Nincs olyan alkalmazás, ami meg tudja nyitni a linket</string>

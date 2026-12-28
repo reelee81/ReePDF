@@ -8,12 +8,6 @@ import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.BitmapRegionDecoder
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Build.VERSION_CODES
@@ -35,15 +29,12 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.RequiresApi
-import androidx.annotation.WorkerThread
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntRect
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -51,12 +42,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.window.layout.WindowMetricsCalculator
-import com.itextpdf.io.image.ImageDataFactory
-import com.itextpdf.kernel.geom.PageSize
-import com.itextpdf.kernel.geom.Rectangle
-import com.itextpdf.kernel.pdf.PdfDocument
-import com.itextpdf.kernel.pdf.PdfWriter
-import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import hu.reelee81.reepdf.core.AppSettings
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainDialog
@@ -73,9 +58,7 @@ import hu.reelee81.reepdf.operations.OperationHost
 import hu.reelee81.reepdf.operations.OperationPlatform
 import hu.reelee81.reepdf.operations.OperationText
 import hu.reelee81.reepdf.operations.ScreenOperations
-import hu.reelee81.reepdf.pdf.PdfIo
 import hu.reelee81.reepdf.viewer.MainDialogShell
-import hu.reelee81.reepdf.viewer.MainImageSize
 import hu.reelee81.reepdf.viewer.MainListPlatform
 import hu.reelee81.reepdf.viewer.MainListView
 import hu.reelee81.reepdf.viewer.MainOperationCommon
@@ -93,13 +76,10 @@ import hu.reelee81.reepdf.viewer.MainTick
 import hu.reelee81.reepdf.viewer.MainPanelPlaces
 import hu.reelee81.reepdf.viewer.SettingsProfiles
 import hu.reelee81.reepdf.viewer.mainScreenView
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.Locale
 import kotlin.coroutines.resume
-import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -220,14 +200,6 @@ class MainActivity : AppCompatActivity() {
         override fun text(text: OperationText): String = getString(operationText(text))
 
         override fun external(address: String): ExternalFile = AndroidExternalFile(this@MainActivity, address.toUri())
-
-        override fun imageSize(image: File): MainImageSize {
-            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(image.absolutePath, opts)
-            return MainImageSize(opts.outWidth, opts.outHeight)
-        }
-
-        override fun pngToPdf(image: File, target: File, size: MainImageSize) = createPdfFromPngTiled(image, target, size.width, size.height)
 
         override suspend fun awaitWindow() {
             val decor = window?.decorView
@@ -822,120 +794,6 @@ class MainActivity : AppCompatActivity() {
             )
         }
         pdfPickerLauncher.launch(i)
-    }
-
-    private object BitmapRegionDecoderCompat {
-
-        @RequiresApi(VERSION_CODES.S)
-        private object Api31Impl {
-            @JvmStatic
-            fun newInstance(path: String): BitmapRegionDecoder {
-                return BitmapRegionDecoder.newInstance(path)
-            }
-        }
-
-        private object LegacyImpl {
-            @Suppress("DEPRECATION")
-            @JvmStatic
-            fun newInstance(path: String): BitmapRegionDecoder {
-                return BitmapRegionDecoder.newInstance(path, false)
-            }
-        }
-
-        fun newInstance(file: File): BitmapRegionDecoder {
-            val path = file.absolutePath
-            return if (Build.VERSION.SDK_INT >= VERSION_CODES.S) {
-                Api31Impl.newInstance(path)
-            } else {
-                LegacyImpl.newInstance(path)
-            }
-        }
-    }
-
-    private fun newRegionDecoderCompat(pngFile: File): BitmapRegionDecoder {
-        return BitmapRegionDecoderCompat.newInstance(pngFile)
-    }
-
-    private fun pickTileHeight(width: Int, bytesPerPixel: Int = 4): Int {
-        val budgetBytes = 8 * 1024 * 1024
-        val perRow = (width.toLong() * bytesPerPixel).coerceAtLeast(1L)
-        return (budgetBytes / perRow).toInt().coerceIn(256, 2048)
-    }
-
-    @WorkerThread
-    @Throws(IOException::class)
-    private fun createPdfFromPngTiled(
-        pngFile: File,
-        outFile: File,
-        width: Int,
-        height: Int
-    ) {
-        val pageRect = Rectangle(width.toFloat(), height.toFloat())
-        val tileHeight = pickTileHeight(width)
-
-        PdfDocument(PdfWriter(outFile.absolutePath, PdfIo.writerProperties())).use { pdf ->
-            pdf.setFlushUnusedObjects(true)
-            val page = pdf.addNewPage(PageSize(pageRect))
-            val canvas = PdfCanvas(page)
-
-            val decoder = try {
-                newRegionDecoderCompat(pngFile)
-            } catch (e: Throwable) {
-                throw IOException(getString(R.string.bitmap_region_decoder_init_failed), e)
-            }
-
-            val opts = BitmapFactory.Options().apply {
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-
-            val bos = ByteArrayOutputStream(1 shl 20)
-            try {
-                var y = 0
-                while (y < height) {
-                    val h = min(tileHeight, height - y)
-                    val srcRect = Rect(0, y, width, y + h)
-
-                    val bmp: Bitmap = decoder.decodeRegion(srcRect, opts)
-                        ?: throw IOException(getString(R.string.decode_region_returned_null_at, y))
-
-                    var toRecycleFlattened: Bitmap? = null
-                    try {
-                        val toCompress: Bitmap = if (bmp.hasAlpha()) {
-                            createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888).apply {
-                                setHasAlpha(false)
-                                Canvas(this).apply {
-                                    drawColor(Color.WHITE)
-                                    drawBitmap(bmp, 0f, 0f, null)
-                                }
-                            }.also { toRecycleFlattened = it }
-                        } else {
-                            bmp
-                        }
-
-                        bos.reset()
-                        if (!toCompress.compress(Bitmap.CompressFormat.JPEG, 100, bos)) {
-                            throw IOException(getString(R.string.jpeg_compress_failed_at, y))
-                        }
-
-                        val imgData = ImageDataFactory.create(bos.toByteArray())
-                        val destY = (height - (y + h)).toFloat()
-                        val destRect = Rectangle(0f, destY, width.toFloat(), h.toFloat())
-                        canvas.addImageFittedIntoRectangle(imgData, destRect, false)
-                    } finally {
-                        toRecycleFlattened?.recycle()
-                        bmp.recycle()
-                    }
-
-                    y += h
-                }
-
-                canvas.release()
-                page.flush()
-            } finally {
-                try { bos.close() } catch (_: Throwable) {}
-                decoder.recycle()
-            }
-        }
     }
 
     private fun securePasswordWindow() {

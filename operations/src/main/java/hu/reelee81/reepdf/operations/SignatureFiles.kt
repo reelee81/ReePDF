@@ -15,14 +15,14 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-class SignatureFiles(private val signaturesDir: File, private val folder: WorkFolder, private val platform: OperationPlatform) {
+class SignatureFiles(private val signaturesDir: File, private val folder: WorkFolder, private val sizeOf: (image: File) -> MainImageSize) {
     suspend fun list(): List<MainSignatureFile> = withContext(Dispatchers.IO) {
         (signaturesDir.listFiles { file -> file.isFile }?.toList() ?: emptyList())
             .sortedBy { it.lastModified() }
             .map { MainSignatureFile(it.absolutePath, it.name) }
     }
 
-    suspend fun size(path: String): MainImageSize = withContext(Dispatchers.IO) { platform.imageSize(File(path)) }
+    suspend fun size(path: String): MainImageSize = withContext(Dispatchers.IO) { sizeOf(File(path)) }
 
     suspend fun delete(path: String): Boolean = withContext(Dispatchers.IO) { File(path).delete() }
 

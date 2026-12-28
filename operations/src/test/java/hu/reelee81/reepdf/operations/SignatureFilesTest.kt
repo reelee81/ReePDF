@@ -108,7 +108,7 @@ class SignatureFilesTest {
         assertEquals(listOf("sign_name.png"), stored())
 
         Bench(temp.newFolder(), files).use { next ->
-            val signatures = SignatureFiles(bench.signaturesDir, next.folder, next.platform)
+            val signatures = SignatureFiles(bench.signaturesDir, next.folder) { error("no size expected") }
             next.onMain {
                 next.screen.works.start(MainWorkKind.SIGNATURE_IMAGE) { work -> signatures.add(work, files.getValue("one"), again = true) {} }
             }
@@ -145,7 +145,7 @@ class SignatureFilesTest {
 
     private fun holdTheList(gate: CompletableDeferred<Unit>) {
         val listing = CountDownLatch(1)
-        val signatures = SignatureFiles(bench.signaturesDir, bench.folder, bench.platform)
+        val signatures = SignatureFiles(bench.signaturesDir, bench.folder) { error("no size expected") }
         bench.onMain {
             bench.screen.works.start(MainWorkKind.SIGNATURE_IMAGE) { work ->
                 signatures.add(work, files.getValue("one"), again = false) {

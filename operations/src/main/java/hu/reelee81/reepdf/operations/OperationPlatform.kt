@@ -1,6 +1,5 @@
 package hu.reelee81.reepdf.operations
 
-import hu.reelee81.reepdf.viewer.MainImageSize
 import java.io.File
 
 enum class OperationText {
@@ -18,10 +17,6 @@ interface OperationPlatform {
     fun text(text: OperationText): String
 
     fun external(address: String): ExternalFile
-
-    fun imageSize(image: File): MainImageSize
-
-    fun pngToPdf(image: File, target: File, size: MainImageSize)
 
     suspend fun awaitWindow()
 

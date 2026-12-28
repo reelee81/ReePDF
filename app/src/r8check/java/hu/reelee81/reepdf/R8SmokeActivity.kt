@@ -45,6 +45,7 @@ import hu.reelee81.reepdf.core.PageBatch
 import hu.reelee81.reepdf.core.PdfCropRect
 import hu.reelee81.reepdf.core.SignatureGeometry
 import hu.reelee81.reepdf.operations.ImagePages
+import hu.reelee81.reepdf.operations.NativePdf
 import hu.reelee81.reepdf.operations.OpenViewerDocuments
 import hu.reelee81.reepdf.operations.WorkFolder
 import hu.reelee81.reepdf.pdf.MuPdfSignedPageRenderer
@@ -95,11 +96,14 @@ import hu.reelee81.reepdf.viewer.ViewerTile
 import hu.reelee81.reepdf.viewer.ViewerTilesRender
 import hu.reelee81.reepdf.viewer.ViewerViewport
 import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.zip.CRC32
 import java.util.zip.Deflater
 import java.util.zip.DeflaterOutputStream
 import kotlin.concurrent.thread
@@ -133,6 +137,8 @@ class R8SmokeActivity : Activity() {
     private val typedPassword = "r8smoke"
     private val password = PdfPasswords.outputBytes(typedPassword)
     private val fonts by lazy { AndroidTextFonts(resources) }
+    private val imageSize = NativePdf().imageSize
+    private val images by lazy { ImagePages(folder, imageSize, ImagePages.Messages(UNREADABLE, "too large image")) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -219,6 +225,11 @@ class R8SmokeActivity : Activity() {
         reset()
         step("import: generated PDF") { import(generatedPdf()) }
         step("import: JPEG image") { import(generatedJpeg(), isImage = true) }
+        step("import: a JPEG cut in its header is refused") {
+            val cut = generatedJpeg().apply { writeBytes(readBytes().let { it.copyOf(scanStart(it)) }) }
+            val failure = runCatching { images.toPdf(cut) {} }.exceptionOrNull()
+            check(failure?.message == UNREADABLE) { "$failure" }
+        }
 
         step("layout: 2x2, scale + fit (MuPDF bounds)") {
             change(
@@ -234,6 +245,12 @@ class R8SmokeActivity : Activity() {
         step("delete") { change(PdfLayoutChangeOperation.Change.DeleteGroups(listOf(0))) }
 
         val signature = generatedSignature()
+        step("signature: its size is read by MuPDF, an unreadable one has none") {
+            val size = imageSize(signature)
+            check(size.width == SIGNATURE_W && size.height == SIGNATURE_H) { "${size.width} x ${size.height}" }
+            val unreadable = imageSize(File(dir, "unreadable.png").apply { writeText("no image") })
+            check(unreadable.width == 0 && unreadable.height == 0) { "an unreadable image has a size" }
+        }
         step("sign 144 dpi") { sign(signature, highDpi = false, scanEffect = false, grayscale = false) }
         step("sign 300 dpi, scan effect + grayscale") { sign(signature, highDpi = true, scanEffect = true, grayscale = true) }
 
@@ -288,6 +305,11 @@ class R8SmokeActivity : Activity() {
         step("editor: 2x2 labels, a mark leaving its cropped label shows beyond the old border once the crop is reset") { labelsCropLeft() }
         step("editor: 2x2 fitted labels keep their size, no copy and no ghost") { labelsFit() }
         step("import: pages sharing one list of images need little temporary space") { sharedImages() }
+        step("import: a transparent PNG is white where nothing is drawn, a palette and a cut file too") {
+            checkOnWhite("true color") { transparentPng() }
+            checkOnWhite("palette") { palettePng() }
+            checkOnWhite("cut") { transparentPng().apply { writeBytes(readBytes().let { it.copyOf(it.size * 3 / 4) }) } }
+        }
         step("MuPDF repair: layers, field fonts, blending, images and linked pages look like without a repair") {
             for (name in listOf(LAYERS, FALLBACK, LINKS)) {
                 checkSame(name, drawnSample(name), drawnSample(name, failure = IllegalStateException("forced repair")))
@@ -301,6 +323,27 @@ class R8SmokeActivity : Activity() {
             check(opens(typedPassword) && !opens("wrong")) { "$LAYERS_MAC: the password is not checked" }
             checkSame(LAYERS_MAC, drawnSample(LAYERS), drawnSample(LAYERS_MAC, typedPassword))
         }
+    }
+
+    private fun checkOnWhite(name: String, picture: () -> File) {
+        reset()
+        import(picture(), isImage = true)
+        var solid = 0
+        var blended = 0
+        val others = runBlocking {
+            withViewerDocument(nup) { document ->
+                countPixels(document, document.pageMarks(0).toPage, SHEET) { red, green, blue ->
+                    val isWhite = red == 0xFF && green == 0xFF && blue == 0xFF
+                    val isSolid = red == 0 && green == 0 && blue == 0xFF
+                    val isBlended = red == 0xFF && abs(green - HALF) <= 1 && abs(blue - HALF) <= 1
+                    if (isSolid) solid++
+                    if (isBlended) blended++
+                    !isWhite && !isSolid && !isBlended
+                }
+            }
+        }
+        check(solid > PICTURE_PIXELS && blended > PICTURE_PIXELS) { "$name: $solid solid and $blended blended pixels" }
+        check(others < PICTURE_PIXELS) { "$name: $others pixels of another color" }
     }
 
     private fun sharedImages() {
@@ -719,7 +762,7 @@ class R8SmokeActivity : Activity() {
                 selected = emptyList()
             ),
             progress = progress,
-            imageToPdf = ::imageToPdf
+            imageToPdf = images::toPdf
         )
         take(runBlocking { operation.execute {} })
         check(PdfSourceParts.open(sourceDir).total > before) { "no pages added" }
@@ -748,7 +791,7 @@ class R8SmokeActivity : Activity() {
                 selected = emptyList()
             ),
             progress = progress,
-            imageToPdf = ::imageToPdf
+            imageToPdf = images::toPdf
         )
 
         val sourceLengths = lengths(sourceDir)
@@ -1625,6 +1668,48 @@ class R8SmokeActivity : Activity() {
         return file
     }
 
+    private fun scanStart(jpeg: ByteArray): Int = jpeg.indices.first { jpeg[it] == (-1).toByte() && jpeg.getOrNull(it + 1) == 0xDA.toByte() }
+
+    private fun transparentPng(): File {
+        val file = File(dir, "transparent.png")
+        val bitmap = createBitmap(PICTURE_W, PICTURE_H)
+        Canvas(bitmap).apply {
+            drawRect(SOLID_X.first.toFloat(), DRAWN_Y.first.toFloat(), SOLID_X.last + 1f, DRAWN_Y.last + 1f, Paint().apply { color = Color.BLUE })
+            drawRect(BLENDED_X.first.toFloat(), DRAWN_Y.first.toFloat(), BLENDED_X.last + 1f, DRAWN_Y.last + 1f, Paint().apply { color = HALF_RED })
+        }
+        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        return file
+    }
+
+    private fun palettePng(): File {
+        val file = File(dir, "palette.png")
+        val rows = ByteArrayOutputStream()
+        DeflaterOutputStream(rows).use { output ->
+            repeat(PICTURE_H) { y ->
+                output.write(0)
+                output.write(ByteArray(PICTURE_W / 4) { at ->
+                    if (y !in DRAWN_Y) 0 else if (at * 4 in SOLID_X) 0x55 else if (at * 4 in BLENDED_X) 0xAA.toByte() else 0
+                })
+            }
+        }
+        DataOutputStream(FileOutputStream(file)).use { output ->
+            fun chunk(name: Int, content: ByteArray) {
+                val named = ByteBuffer.allocate(4 + content.size).putInt(name).put(content).array()
+                output.writeInt(content.size)
+                output.write(named)
+                output.writeInt(CRC32().apply { update(named) }.value.toInt())
+            }
+            output.write(byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10))
+            chunk(0x49484452, ByteBuffer.allocate(13).putInt(PICTURE_W).putInt(PICTURE_H).put(2).put(3).array())
+            chunk(0x504C5445, byteArrayOf(0, 0, 0, 0, 0, -1, -1, 0, 0))
+            chunk(0x74524E53, byteArrayOf(0, -1, Color.alpha(HALF_RED).toByte()))
+            chunk(0x49444154, rows.toByteArray())
+            chunk(0x49454E44, ByteArray(0))
+        }
+        return file
+    }
+
     private fun generatedSignature(): File {
         val file = File(dir, "signature.png")
         val bitmap = createBitmap(SIGNATURE_W, SIGNATURE_H)
@@ -1637,17 +1722,20 @@ class R8SmokeActivity : Activity() {
         return file
     }
 
-    private fun imageToPdf(image: File): File {
-        val out = File(image.parentFile, "${image.nameWithoutExtension}_image.pdf")
-        ImagePages.jpegToPdf(image, out)
-        return out
-    }
-
     private companion object {
         const val TAG = "ReePDFR8Smoke"
         const val BATCH = PageBatch.PAGES
         const val SIGNATURE_W = 400
         const val SIGNATURE_H = 100
+        const val UNREADABLE = "unreadable image"
+        const val PICTURE_W = 400
+        const val PICTURE_H = 300
+        const val PICTURE_PIXELS = 10_000
+        const val HALF = 127
+        val HALF_RED = Color.argb(255 - HALF, 255, 0, 0)
+        val SOLID_X = 40 until 160
+        val BLENDED_X = 240 until 360
+        val DRAWN_Y = 60 until 240
         const val SHOWN_LINES = 40
         const val CANCEL_FILE = "1000.pdf"
         const val LAYERS = "layers.pdf"

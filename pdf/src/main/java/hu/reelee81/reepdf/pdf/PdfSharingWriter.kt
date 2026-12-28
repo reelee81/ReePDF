@@ -10,7 +10,6 @@ import com.itextpdf.kernel.pdf.PdfNumber
 import com.itextpdf.kernel.pdf.PdfObject
 import com.itextpdf.kernel.pdf.PdfStream
 import com.itextpdf.kernel.pdf.PdfString
-import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.WriterProperties
 import com.itextpdf.kernel.utils.ICopyFilter
 import java.io.ByteArrayOutputStream
@@ -26,7 +25,7 @@ internal class PdfSharingWriter(
     private val sameSource: Boolean = false,
     private val maxKeys: Int = MAX_KEYS,
     private val maxHashedBytes: Int = MAX_HASHED_BYTES
-) : PdfWriter(path, properties) {
+) : PdfCopyingWriter(path, properties) {
     var sharing = true
 
     val keys: Int get() = shared.size
@@ -53,7 +52,7 @@ internal class PdfSharingWriter(
         return super.containsFlateFilter(pdfStream)
     }
 
-    override fun copyObject(
+    override fun makeCopy(
         obj: PdfObject,
         documentTo: PdfDocument,
         allowDuplicating: Boolean,
@@ -61,21 +60,21 @@ internal class PdfSharingWriter(
     ): PdfObject {
         val target = if (obj is PdfIndirectReference) obj.refersTo else obj
         if (target is PdfDictionary && isLayer(target)) {
-            return super.copyObject(obj, documentTo, allowDuplicating, WITHOUT_CONDITIONS)
+            return super.makeCopy(obj, documentTo, allowDuplicating, WITHOUT_CONDITIONS)
         }
         val reference = target?.indirectReference
         if (!sharing || allowDuplicating || reference == null || !shareable(target)) {
-            return super.copyObject(obj, documentTo, allowDuplicating, copyFilter)
+            return super.makeCopy(obj, documentTo, allowDuplicating, copyFilter)
         }
         if (sameSource) return copyFromSameSource(obj, target, reference, documentTo, copyFilter)
         known[reference]?.let { existing -> usable(existing)?.let { return it } }
-        if (!active.add(reference)) return super.copyObject(obj, documentTo, false, copyFilter)
+        if (!active.add(reference)) return super.makeCopy(obj, documentTo, false, copyFilter)
         val outline = buffers.removeLastOrNull() ?: KeyBuffer()
         try {
-            if (!outline.describe(target, documentTo, copyFilter)) return super.copyObject(obj, documentTo, false, copyFilter)
+            if (!outline.describe(target, documentTo, copyFilter)) return super.makeCopy(obj, documentTo, false, copyFilter)
             val key = if (target is PdfStream) {
                 if (outline.hash() !in seenStreams) return copyNewStream(obj, outline, reference, documentTo, copyFilter)
-                keyOf(outline) { digest -> digest.update(target.getBytes(false)) }
+                keyOf(outline) { digest -> digestContent(target, digest) }
             } else {
                 keyOf(outline)
             }
@@ -106,9 +105,9 @@ internal class PdfSharingWriter(
         copyFilter: ICopyFilter
     ): PdfObject {
         val number = reference.objNumber
-        if (reference.genNumber != 0 || !eligible(target, number)) return super.copyObject(obj, documentTo, false, copyFilter)
+        if (reference.genNumber != 0 || !eligible(target, number)) return super.makeCopy(obj, documentTo, false, copyFilter)
         reused.getOrNull(number)?.let { existing -> usable(existing)?.let { return it } }
-        val copy = super.copyObject(obj, documentTo, false, copyFilter)
+        val copy = super.makeCopy(obj, documentTo, false, copyFilter)
         copy.indirectReference?.let { copied ->
             if (number >= reused.size) reused = reused.copyOf(maxOf(number + 1, reused.size * 2))
             reused[number] = copied
@@ -150,7 +149,7 @@ internal class PdfSharingWriter(
         documentTo: PdfDocument,
         copyFilter: ICopyFilter
     ): PdfObject {
-        val copy = super.copyObject(obj, documentTo, false, copyFilter)
+        val copy = super.makeCopy(obj, documentTo, false, copyFilter)
         val copied = copy.indirectReference ?: return copy
         known[reference] = copied
         val content = (copy as? PdfStream)?.outputStream?.outputStream as? ByteArrayOutputStream ?: return copy
@@ -168,7 +167,7 @@ internal class PdfSharingWriter(
         documentTo: PdfDocument,
         copyFilter: ICopyFilter
     ): PdfObject {
-        val copy = super.copyObject(obj, documentTo, false, copyFilter)
+        val copy = super.makeCopy(obj, documentTo, false, copyFilter)
         copy.indirectReference?.let { copied ->
             known[reference] = copied
             if (shared.size < maxKeys || shared.containsKey(key)) shared[key] = copied
@@ -193,6 +192,11 @@ internal class PdfSharingWriter(
 
     private fun isNavigation(value: PdfDictionary): Boolean =
         value.getAsName(PdfName.S) == PdfName.GoTo || value.getAsName(PdfName.Subtype) == PdfName.Link
+
+    private fun digestContent(stream: PdfStream, digest: MessageDigest) {
+        val content = PdfFileRange.of(stream)
+        if (content != null) content.writeTo(DigestSink(digest)) else digest.update(stream.getBytes(false))
+    }
 
     private inline fun keyOf(outline: KeyBuffer, content: (MessageDigest) -> Unit = {}): Key {
         val digest = digests.removeLastOrNull() ?: MessageDigest.getInstance(DIGEST)
