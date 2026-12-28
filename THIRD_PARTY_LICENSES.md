@@ -17,7 +17,6 @@ the **Apache License 2.0**:
 - `androidx.appcompat:appcompat:1.8.0`
 - `androidx.activity:activity:1.13.1`
 - `androidx.fragment:fragment:1.9.2`
-- `androidx.window:window:1.5.1`
 - `androidx.lifecycle:lifecycle-runtime:2.11.1`
 - `androidx.autofill:autofill:1.3.0`
 

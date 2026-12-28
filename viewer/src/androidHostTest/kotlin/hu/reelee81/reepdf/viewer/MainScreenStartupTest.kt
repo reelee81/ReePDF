@@ -83,7 +83,7 @@ class MainScreenStartupTest {
     }
 
     @Test
-    fun aFreshStartLeavesTheWindowAndTheLockOfAnOperationStartedDuringItsReload() {
+    fun aFreshStartLeavesTheWindowOfAnOperationStartedDuringItsReload() {
         startup.restore(null)
         settle()
         assertTrue(operations.start(PdfOperationKind.IMPORT, MainStarter.INCOMING, work::launch))
@@ -95,14 +95,14 @@ class MainScreenStartupTest {
         assertTrue(startup.done)
         assertTrue(operations.blocked)
         assertNotNull(operations.operationWindow)
-        assertFalse(calls.drop(started).any { it == "hideUpdate" || it == "unlock" })
+        assertFalse(calls.drop(started).any { it == "hideNotification" })
     }
 
     @Test
     fun aRecreatedScreenRestoresBehindTheUpdateWindowAndObservesOnlyAfterTheArrays() {
         startup.restore(record(placer = null, crop = null, viewer = null, fields = null))
         settle()
-        assertCalls("notify Updating -2", "resetProgress", "lock", "reload", "scrollRoot 291", "readSavedArrays")
+        assertCalls("notify Updating -2", "resetProgress", "reload", "scrollRoot 291", "readSavedArrays")
         assertReload(work.reloads.single(), first = 12, offset = -240, restorePrevious = false, selected = setOf(1, 3), thumbnailsFrom = 0)
         assertEquals(BUILT, list.built)
         assertTrue(operations.blocked)
@@ -113,7 +113,7 @@ class MainScreenStartupTest {
         startupShell.arraysArrive(ARRAYS)
         settle()
         assertSame(ARRAYS, list.arrays)
-        assertEquals(listOf("observe", "hideUpdate", "unlock"), calls.takeLast(3))
+        assertEquals(listOf("observe", "hideNotification"), calls.takeLast(2))
         assertFalse(operations.blocked)
         assertTrue(startup.done)
     }
@@ -165,7 +165,6 @@ class MainScreenStartupTest {
         startup.restore(record(placer = SIGNED, crop = CROPPED, viewer = EDITED, fields = null))
         settle()
         assertFalse("reload" in calls)
-        assertFalse("lock" in calls)
         assertTrue(startup.done)
         assertTrue(list.cropAllPages)
         startupShell.arraysArrive(ARRAYS)
@@ -261,12 +260,12 @@ class MainScreenStartupTest {
     }
 
     @Test
-    fun aCropResultStartedWhenTheRestoredListShowsKeepsItsCancelItsSelectionAndItsLock() {
+    fun aCropResultStartedWhenTheRestoredListShowsKeepsItsCancelAndItsSelection() {
         assertStartedClean(crop = CROPPED, viewer = null, PdfOperationKind.CROP)
     }
 
     @Test
-    fun aViewerResultStartedWhenTheRestoredListShowsKeepsItsCancelItsSelectionAndItsLock() {
+    fun aViewerResultStartedWhenTheRestoredListShowsKeepsItsCancelAndItsSelection() {
         startupShell.viewerStarts = { operations.start(PdfOperationKind.VIEWER_EDIT, MainStarter.RESULT, work::launch) }
         assertStartedClean(crop = null, viewer = EDITED, PdfOperationKind.VIEWER_EDIT)
     }
@@ -859,7 +858,6 @@ class MainScreenStartupTest {
     }
 
     private fun assertStartedClean(crop: MainCropResult?, viewer: String?, kind: PdfOperationKind) {
-        work.holdsUnlock = true
         startup.restore(record(placer = null, crop = crop, viewer = viewer, fields = null))
         startupShell.arraysArrive(ARRAYS)
         settle()
@@ -877,9 +875,6 @@ class MainScreenStartupTest {
         val saved = backup.read(defaultPosition = 0)
         assertEquals(setOf(1), saved.selected)
         assertEquals(listOf(3, -12), listOf(saved.first, saved.offset))
-        val launched = calls.indexOf("launch $kind")
-        assertTrue(calls.indexOf("unlockIfAsked") in 0 until launched)
-        assertFalse(calls.drop(launched).any { it == "unlock" || it == "unlockIfAsked" })
     }
 
     private fun endOperation() {

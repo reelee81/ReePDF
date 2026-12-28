@@ -35,5 +35,8 @@ object ProbeViews {
         return null
     }
 
+    fun keepsAwake(view: View): Boolean =
+        view.keepScreenOn || (view is ViewGroup && (0 until view.childCount).any { keepsAwake(view.getChildAt(it)) })
+
     private const val DESCRIPTION = "desc:"
 }

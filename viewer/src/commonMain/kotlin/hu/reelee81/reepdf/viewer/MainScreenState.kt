@@ -15,8 +15,10 @@ import hu.reelee81.reepdf.core.SettingsProfile
 import hu.reelee81.reepdf.core.SettingsStore
 import hu.reelee81.reepdf.core.SettingsValue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 interface MainScreenSettings {
     fun <T> locked(block: (SettingsStore) -> T): T
@@ -67,11 +69,11 @@ interface MainScreenCommon {
 interface MainScreenShell : MainScreenPlatform, MainScreenCommon
 
 class MainScreenState(
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     settings: MainScreenSettings,
     profiles: MainScreenProfiles,
     shell: MainScreenShell,
-    runner: MainScreenRunner,
+    private val runner: MainScreenRunner,
     work: MainOperationShell,
     startupShell: MainStartupShell,
     backup: MainOperationBackup,
@@ -94,6 +96,10 @@ class MainScreenState(
 
     private var inFront = false
 
+    private var shownWork: (suspend () -> Unit)? = null
+
+    private var shownJob: Job? = null
+
     private val awake = MutableStateFlow(true)
 
     private var fingerHeld = false
@@ -110,7 +116,7 @@ class MainScreenState(
 
     internal val loader: MainListLoader = MainListLoader(scope, this, work, listShell, backup) { startupShell.ending }
 
-    val operations: MainScreenOperations = MainScreenOperations(scope, runner, work, shell, listShell, backup, this)
+    val operations: MainScreenOperations = MainScreenOperations(scope, runner, work, shell, listShell, backup, this) { startupShell.ending }
 
     val works: MainScreenWorks = MainScreenWorks(scope, startupShell, listShell, this)
 
@@ -203,8 +209,21 @@ class MainScreenState(
     fun started() {
         windowStarted = true
         windowStopped = false
+        runner.screenStarted()
         val above = own.shown
         if (above == null) wake() else above.onShown()
+        startShownWork()
+    }
+
+    fun whileShown(work: suspend () -> Unit) {
+        shownWork = work
+        if (windowStarted) startShownWork()
+    }
+
+    private fun startShownWork() {
+        val work = shownWork ?: return
+        shownJob?.cancel()
+        shownJob = scope.launch { work() }
     }
 
     suspend fun awaitStarted() {
@@ -223,6 +242,8 @@ class MainScreenState(
     }
 
     fun stopped() {
+        shownJob?.cancel()
+        runner.screenStopped()
         windowStarted = false
         windowStopped = true
         val above = own.shown
@@ -273,7 +294,7 @@ class MainScreenState(
         isAlive = false
         isEnded = true
         if (isRestored) fields.storeCurrent()
-        operations.abandonHandover()
+        operations.destroyed()
         if (finishing && newest) startup.abandon()
     }
 }

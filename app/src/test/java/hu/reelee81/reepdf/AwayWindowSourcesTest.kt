@@ -52,7 +52,7 @@ class AwayWindowSourcesTest {
     fun aFileGoesIntoTheQueueOfTheBrainOnceAndBeforeTheScreenIsRestored() {
         assertEquals(
             mapOf("MainActivity.kt" to 1),
-            uses("""if \(savedInstanceState == null\) receiveShared\(intent\)\s+intent = Intent\(\)\s+savedInstanceState\?\.let\(::adoptOrientationLock\)\s+screen\.restore\(""")
+            uses("""if \(savedInstanceState == null\) receiveShared\(intent\)\s+intent = Intent\(\)\s+screen\.restore\(""")
         )
         assertEquals(mapOf("MainActivity.kt" to 1), uses("""super\.onNewIntent\(intent\)\s+receiveShared\(intent\)\s+setIntent\(Intent\(\)\)"""))
         assertEquals(mapOf("MainActivity.kt" to 1), uses("""intent\.sharedFiles\(\)\?\.let\(screen\.works::receive\)"""))
@@ -93,6 +93,12 @@ class AwayWindowSourcesTest {
         )
         assertEquals(mapOf("PdfProcessingNotifications.kt" to 1), uses("""FLAG_ACTIVITY_NEW_TASK"""))
         assertEquals(mapOf("AndroidTextApps.kt" to 1), uses("""\.startActivity\("""))
+    }
+
+    @Test
+    fun theScreenTurnsWithThePhoneAlsoDuringAnOperation() {
+        assertEquals(emptyMap<String, Int>(), uses("""requestedOrientation|SCREEN_ORIENTATION"""))
+        assertEquals(0, Regex("android:screenOrientation").findAll(File("src/main/AndroidManifest.xml").readText()).count())
     }
 
     private fun uses(pattern: String): Map<String, Int> =

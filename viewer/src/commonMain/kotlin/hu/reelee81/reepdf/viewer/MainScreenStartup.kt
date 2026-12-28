@@ -20,11 +20,11 @@ class MainWorkspaceRead(val nup: Boolean, val parts: Boolean, val current: Boole
 interface MainStartupPlatform {
     val ending: Boolean
     val covered: Boolean
-    fun observe()
     fun scrollRoot(y: Int)
 }
 
 interface MainStartupCommon {
+    fun observe()
     suspend fun readFiles(work: MainWork, files: IncomingFiles)
     suspend fun readSavedArrays(): PageArrays?
     suspend fun readWorkspace(): MainWorkspaceRead
@@ -78,7 +78,6 @@ class MainScreenStartup internal constructor(
             is MainScreenRestore.Plan.Reload -> {
                 if (plan.recreated) {
                     operations.showUpdate(null)
-                    work.lockOrientation()
                 } else {
                     finish()
                 }
@@ -87,7 +86,6 @@ class MainScreenStartup internal constructor(
                 ) {
                     if (plan.recreated) afterArrays {
                         operations.hideUpdate()
-                        work.unlockOrientation()
                         finish()
                     }
                 }

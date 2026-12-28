@@ -4,7 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.view.View
-import android.view.WindowManager
 import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainFields
@@ -94,7 +93,6 @@ class ProbeCommands(private val screen: MainActivity) {
         val cancel = progress?.let { flag(it.cancelEnabled) } ?: "-"
         val dialogs = ProbeDialogs(screen).openNames()
         val works = screen.screen.works
-        val keepAwake = (screen.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
         val operations = listOf(
             "op=${operationName(operation)}",
             "opKind=${operation.request?.kind?.name ?: "-"}",
@@ -106,8 +104,7 @@ class ProbeCommands(private val screen: MainActivity) {
             "workShown=${flag(works.windowShown)}",
             "workAge=${workAge(works)}",
             "workCancel=${works.current?.let { flag(it.cancelEnabled) } ?: "-"}",
-            "lock=${flag(screen.orientationLocked)}",
-            "awake=${flag(keepAwake)}",
+            "awake=${flag(ProbeViews.keepsAwake(screen.window.decorView))}",
             "dialogs=$dialogs"
         )
         val list = listOf(

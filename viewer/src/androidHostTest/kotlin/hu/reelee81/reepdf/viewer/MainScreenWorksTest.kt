@@ -137,7 +137,7 @@ class MainScreenWorksTest {
         assertTrue(operations.operationShown)
         assertTrue(state.layerShown)
         assertEquals(
-            listOf("acceptProgress", "resetProgress", "showOperation", "lock", "render cancelAll", "launch ROTATION", "start 1"),
+            listOf("acceptProgress", "resetProgress", "render cancelAll", "launch ROTATION", "start 1"),
             calls
         )
     }

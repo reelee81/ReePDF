@@ -48,6 +48,25 @@ class OperationHostTest {
     fun tearDown() = main.close()
 
     @Test
+    fun theProgressIsReadByTheClockThatStartedIt() {
+        var clock = 40_000L
+        val timed = OperationHost(folder, main, keepAlive, { clock }) { _, _, _ -> }
+        val operations = ScreenOperations(timed, FakePlatform(emptyMap()), root, {}, Bench.withoutMuPdf()) { throw UnsupportedOperationException() }
+        operations.resetProgress()
+        val stage = operations.progressTracker.stage(10)
+        stage.advance(4)
+        clock = 47_000L
+        val reading = operations.readProgress()
+        assertEquals(listOf(47_000L, 40_000L), listOf(reading.now, reading.startedAt))
+        assertEquals(40, reading.percent())
+        stage.idle()
+        clock = 51_999L
+        assertEquals(40, operations.readProgress().percent())
+        clock = 52_000L
+        assertNull(operations.readProgress().percent())
+    }
+
+    @Test
     fun aClearForgetsTheWorkspaceAtOnceAndKeepsOnlyWhatIsComingIn() = test {
         fill()
         val incoming = folder.newIncoming().apply { writeText("incoming") }

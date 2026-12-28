@@ -25,7 +25,6 @@ internal class MainListLoader(
         val run = Run(++generation, reload.thumbnailsFrom, heading, onStarted)
         latest = run
         screen.operations.reloadStarted(reload.thumbnailsFrom)
-        run.holdsUnlock = work.holdUnlock()
         clear()
         val list = screen.list
         list.reloadStarted()
@@ -62,7 +61,6 @@ internal class MainListLoader(
         private val heading: MainListSpot,
         private val onStarted: (() -> Unit)?
     ) {
-        var holdsUnlock = false
         private val owner = backup.owner
         private var released = false
         private var range: IntRange? = null
@@ -217,10 +215,7 @@ internal class MainListLoader(
 
             val operations = screen.operations
             operations.reloadReleased(from)
-            if (holdsUnlock) work.endUnlockHold()
-
             if (backup.release(owner)) operations.disableCancel()
-            if (holdsUnlock) work.unlockIfAsked()
 
             onStarted?.invoke()
 

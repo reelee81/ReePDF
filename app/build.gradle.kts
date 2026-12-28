@@ -31,8 +31,8 @@ android {
         applicationId = "hu.reelee81.reepdf"
         minSdk = 26
         targetSdk = 37
-        versionCode = 367
-        versionName = "3.67"
+        versionCode = 368
+        versionName = "3.68"
     }
 
     buildTypes {
@@ -96,6 +96,5 @@ dependencies {
     implementation(libs.androidx.activity)
     testImplementation(libs.junit)
     implementation(libs.androidx.fragment)
-    implementation(libs.androidx.window)
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
 }

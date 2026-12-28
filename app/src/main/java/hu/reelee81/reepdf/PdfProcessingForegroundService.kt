@@ -30,7 +30,6 @@ class PdfProcessingForegroundService : Service() {
         const val PROGRESS_NONE = MainOperations.PROGRESS_NONE
         const val PROGRESS_INDETERMINATE = MainOperations.PROGRESS_INDETERMINATE
 
-        private val screens = ShownScreens()
         @Volatile private var running = false
 
         fun start(context: Context, message: String, progress: Int = PROGRESS_NONE) {
@@ -67,10 +66,9 @@ class PdfProcessingForegroundService : Service() {
             if (!running && PdfOperations.of(context).runner.state.value.isBusy) startForOperation(context)
         }
 
-        fun screen(): ShownScreens.Screen = screens.screen()
-
         private fun send(appCtx: Context, intent: Intent) {
-            if (!ProcessingServiceGate.maySend(running, screens.any) { PdfProcessingNotifications.areOn(appCtx) }) return
+            val screenShown = PdfOperations.of(appCtx).runner.screenShown
+            if (!ProcessingServiceGate.maySend(running, screenShown) { PdfProcessingNotifications.areOn(appCtx) }) return
             try {
                 appCtx.startService(intent)
             } catch (_: IllegalStateException) {

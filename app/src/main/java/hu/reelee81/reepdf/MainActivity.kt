@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.UiModeManager
 import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -33,15 +32,11 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntRect
-import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.window.layout.WindowMetricsCalculator
 import hu.reelee81.reepdf.core.AppSettings
 import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainDialog
@@ -72,7 +67,6 @@ import hu.reelee81.reepdf.viewer.MainSignatureCommon
 import hu.reelee81.reepdf.viewer.MainSignatureShell
 import hu.reelee81.reepdf.viewer.MainStartupCommon
 import hu.reelee81.reepdf.viewer.MainStartupShell
-import hu.reelee81.reepdf.viewer.MainTick
 import hu.reelee81.reepdf.viewer.MainPanelPlaces
 import hu.reelee81.reepdf.viewer.SettingsProfiles
 import hu.reelee81.reepdf.viewer.mainScreenView
@@ -88,9 +82,6 @@ import kotlinx.coroutines.withContext
 class MainActivity : AppCompatActivity() {
 
     private companion object {
-        private const val STATE_ORIENTATION_PREVIOUS = "state_orientation_previous"
-        private const val STATE_ORIENTATION_FIXED = "state_orientation_fixed"
-
         private val sessions = AtomicInteger()
     }
 
@@ -115,17 +106,6 @@ class MainActivity : AppCompatActivity() {
     internal val hasFinger: Boolean
         get() = touches.isDown
     private var passwordOverlayOwnsSecureFlag = false
-    private var orientationLockPrevRequested: Int? = null
-    private var orientationLockFixed = ActivityInfo.SCREEN_ORIENTATION_LOCKED
-
-    @Volatile private var deferOrientationUnlockUntilThumbnailsReady: Boolean = false
-    @Volatile private var deferredOrientationUnlockRequested: Boolean = false
-
-    private val progressTicker = object : Runnable {
-        override fun run() {
-            if (renderProgress()) frame.postDelayed(this, OperationHost.PROGRESS_TICK_MS)
-        }
-    }
 
     private val workspaceFilesCheck = Runnable { screen.startup.checkWorkspace() }
 
@@ -247,14 +227,6 @@ class MainActivity : AppCompatActivity() {
 
         override fun text(text: MainProgressText): String = getString(progressText(text))
 
-        override fun showOperationWindow() {
-            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-
-        override fun hideWindows() = hideProgressPanels()
-
-        override fun hideUpdateWindow() = hideUpdatePanel()
-
         override fun showNotification(message: String, percent: Int) {
             val decor = window.decorView
             if (decor.isAttachedToWindow) {
@@ -264,34 +236,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        override fun resetProgress() {
-            operations.progressTracker.reset()
-            frame.removeCallbacks(progressTicker)
-            frame.postDelayed(progressTicker, OperationHost.PROGRESS_TICK_MS)
-        }
-
-        override fun lockOrientation() = lockScreenOrientation()
-
-        override fun unlockOrientation() = unlockScreenOrientation()
-
-        override fun holdUnlock(): Boolean {
-            val holds = orientationLockPrevRequested != null
-            if (holds) {
-                deferOrientationUnlockUntilThumbnailsReady = true
-                deferredOrientationUnlockRequested = false
-            }
-            return holds
-        }
-
-        override fun endUnlockHold() {
-            deferOrientationUnlockUntilThumbnailsReady = false
-        }
-
-        override fun unlockIfAsked() {
-            if (!deferredOrientationUnlockRequested) return
-            deferredOrientationUnlockRequested = false
-            unlockScreenOrientation()
-        }
+        override fun hideNotification() = PdfProcessingForegroundService.stop(this@MainActivity)
     }
 
     private val screenStartup: MainStartupShell by lazy { StartupShell() }
@@ -302,8 +247,6 @@ class MainActivity : AppCompatActivity() {
 
         override val covered: Boolean
             get() = task.isCovered
-
-        override fun observe() = observeOperations()
 
         override fun scrollRoot(y: Int) = mainRoot.scrollTo(y)
     }
@@ -410,9 +353,6 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    internal val orientationLocked: Boolean
-        get() = orientationLockPrevRequested != null
-
     private inner class AwayLauncher(onAnswer: (ActivityResult) -> Unit) {
         private val launcher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             screen.away.answered()
@@ -438,11 +378,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun ActivityResult.address(): String? = data?.data?.takeIf { resultCode == RESULT_OK }?.toString()
 
-    private val serviceScreen = PdfProcessingForegroundService.screen()
-
     override fun onCreate(savedInstanceState: Bundle?) {
 
-        serviceScreen.show()
         session = if (savedInstanceState == null) sessions.incrementAndGet() else sessions.get()
         if (savedInstanceState == null) {
             screen.operations.freshStart()
@@ -510,7 +447,6 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null) receiveShared(intent)
         intent = Intent()
 
-        savedInstanceState?.let(::adoptOrientationLock)
         screen.restore(savedInstanceState?.mainWindow())
 
         if (savedInstanceState == null) {
@@ -558,48 +494,6 @@ class MainActivity : AppCompatActivity() {
             null
         }
         outState.putMainWindow(screen.saved(spot))
-        orientationLockPrevRequested?.let {
-            outState.putInt(STATE_ORIENTATION_PREVIOUS, it)
-            outState.putInt(STATE_ORIENTATION_FIXED, orientationLockFixed)
-        }
-    }
-
-    private fun adoptOrientationLock(saved: Bundle) {
-        if (!saved.containsKey(STATE_ORIENTATION_PREVIOUS)) return
-        val fixed = saved.getInt(STATE_ORIENTATION_FIXED, ActivityInfo.SCREEN_ORIENTATION_LOCKED)
-        val requested = requestedOrientation
-        if (requested != ActivityInfo.SCREEN_ORIENTATION_LOCKED && requested != fixed) return
-        orientationLockPrevRequested = saved.getInt(STATE_ORIENTATION_PREVIOUS)
-        orientationLockFixed = fixed
-    }
-
-    private fun currentFixedOrientation(): Int? {
-        if (window.peekDecorView()?.isAttachedToWindow != true) return null
-        val bounds = WindowMetricsCalculator.getOrCreate().computeMaximumWindowMetrics(this).bounds
-        return OrientationLock.fixed(ContextCompat.getDisplayOrDefault(this).rotation, bounds.width(), bounds.height())
-    }
-
-    private fun lockScreenOrientation() {
-        if (screen.dialogs.isOpen(MainDialog.PASSWORD)) return
-        if (orientationLockPrevRequested != null) return
-
-        val requested = requestedOrientation
-        orientationLockPrevRequested =
-            if (requested == ActivityInfo.SCREEN_ORIENTATION_LOCKED) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else requested
-        orientationLockFixed = currentFixedOrientation() ?: ActivityInfo.SCREEN_ORIENTATION_LOCKED
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
-    }
-
-    private fun unlockScreenOrientation() {
-
-        if (deferOrientationUnlockUntilThumbnailsReady) {
-            deferredOrientationUnlockRequested = true
-            return
-        }
-
-        val prev = orientationLockPrevRequested ?: return
-        orientationLockPrevRequested = null
-        requestedOrientation = prev
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -707,10 +601,6 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
 
-        if (orientationLockPrevRequested != null && requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_LOCKED) {
-            currentFixedOrientation()?.let { orientationLockFixed = it }
-        }
-
         val keyboard = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
         restoreKeyboardField = panelPlaces.focused?.takeIf { !isChangingConfigurations && currentFocus?.let(keyboard::isActive) == true }
 
@@ -730,12 +620,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
 
-        serviceScreen.hide()
         ownScreens.destroyed()
 
         runCatching {
             if (::frame.isInitialized) {
-                frame.removeCallbacks(progressTicker)
                 frame.removeCallbacks(workspaceFilesCheck)
             }
         }.onFailure {
@@ -750,34 +638,6 @@ class MainActivity : AppCompatActivity() {
             val localized = createConfigurationContext(Configuration(resources.configuration).apply { setLocale(locale) })
             FileNameTemplates(localized.getString(R.string.default_tmpl_reeprofile1), localized.getString(R.string.default_tmpl_reeprofile2))
         }
-
-    private fun hideUpdatePanel() {
-        PdfProcessingForegroundService.stop(this)
-        frame.removeCallbacks(progressTicker)
-    }
-
-    private fun renderProgress(): Boolean {
-        if (!::frame.isInitialized || isFinishing || isDestroyed) return false
-
-        val now = SystemClock.uptimeMillis()
-        val tracker = operations.progressTracker
-        val tick = screen.operations.tick(now, tracker.startedAt) { tracker.percent(now, OperationHost.PROGRESS_IDLE_MS) }
-        val draw = when (tick) {
-            MainTick.Stop -> return false
-            MainTick.Wait -> return true
-            is MainTick.Draw -> tick
-        }
-
-        if (draw.notify) PdfProcessingForegroundService.start(this, screen.operations.message, draw.percent)
-        return true
-    }
-
-    private fun hideProgressPanels() {
-        PdfProcessingForegroundService.stop(this)
-        frame.removeCallbacks(progressTicker)
-
-        window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    }
 
     private fun launchSelectPdf() {
         val i = Intent(Intent.ACTION_GET_CONTENT).apply {
@@ -812,16 +672,6 @@ class MainActivity : AppCompatActivity() {
             passwordOverlayOwnsSecureFlag = false
         }
     }
-
-    private fun observeOperations() {
-        val runner = host.runner
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                runner.state.collect(screen.operations::onState)
-            }
-        }
-    }
-
 
     private fun failureText(failure: MainFailure): Int = when (failure) {
         MainFailure.ROTATION -> R.string.failed_to_rotate_selected_groups_with_msg
@@ -871,19 +721,11 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
 
-        serviceScreen.show()
-        host.runner.screenStarted()
-
         screen.started()
     }
 
     override fun onStop() {
-        host.runner.screenStopped()
-        serviceScreen.hide()
-
         screen.stopped()
-
-        if (orientationLockPrevRequested != null && !isChangingConfigurations) requestedOrientation = orientationLockFixed
 
         super.onStop()
     }

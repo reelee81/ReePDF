@@ -256,6 +256,18 @@ class PdfOperationRunnerTest {
     }
 
     @Test
+    fun theAppIsShownAsLongAsAnyOfItsScreensIs() = runTest {
+        val runner = runner(FakeKeepAlive())
+        val shown = mutableListOf(runner.screenShown)
+        val steps = listOf(runner::screenStarted, runner::screenStarted, runner::screenStopped, runner::screenStopped, runner::screenStopped, runner::screenStarted)
+        for (step in steps) {
+            step()
+            shown += runner.screenShown
+        }
+        assertEquals(listOf(false, true, true, true, false, false, true), shown)
+    }
+
+    @Test
     fun aScreenLeavingBeforeTakingOverReleasesButKeepsTheEnding() = runTest {
         val keepAlive = FakeKeepAlive()
         val runner = runner(keepAlive)

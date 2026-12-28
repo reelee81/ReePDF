@@ -6,7 +6,6 @@ appcompat = "1.8.0"
 activity = "1.13.1"
 itextpdf = "9.8.2"
 desugar = "2.1.5"
-window = "1.5.1"
 fragment = "1.9.2"
 autofill = "1.3.0"
 mupdf = "1.28.7-reepdf"
@@ -24,7 +23,6 @@ itextpdf-kernel = { group = "com.itextpdf.android", name = "kernel-android", ver
 itextpdf-bc-adapter  = { group = "com.itextpdf.android", name = "bouncy-castle-adapter-android", version.ref = "itextpdf" }
 itextpdf-bc-connector = { group = "com.itextpdf.android", name = "bouncy-castle-connector-android", version.ref = "itextpdf" }
 desugar-jdk-libs-nio = { module = "com.android.tools:desugar_jdk_libs_nio", version.ref = "desugar" }
-androidx-window = { module = "androidx.window:window", version.ref = "window" }
 androidx-fragment = { group = "androidx.fragment", name = "fragment", version.ref = "fragment" }
 androidx-autofill = { group = "androidx.autofill", name = "autofill", version.ref = "autofill" }
 mupdf-fitz = { group = "hu.reelee81.reepdf", name = "mupdf-fitz", version.ref = "mupdf" }

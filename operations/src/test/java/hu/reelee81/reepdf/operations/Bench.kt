@@ -11,9 +11,7 @@ import hu.reelee81.reepdf.core.FileNameTemplates
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainProgressText
 import hu.reelee81.reepdf.core.MainTheme
-import hu.reelee81.reepdf.core.PdfOperationKeepAlive
 import hu.reelee81.reepdf.core.PdfOperationKind
-import hu.reelee81.reepdf.core.PdfOperationRequest
 import hu.reelee81.reepdf.core.SettingsFile
 import hu.reelee81.reepdf.core.SettingsStore
 import hu.reelee81.reepdf.core.StoredSettings
@@ -63,6 +61,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.awaitCancellation
@@ -160,23 +159,90 @@ internal fun png(width: Int, height: Int): ByteArray {
 internal fun widths(file: File, password: ByteArray? = null): List<Int> =
     PdfIo.document(file.absolutePath, password).use { pdf -> (1..pdf.numberOfPages).map { pdf.getPage(it).pageSize.width.toInt() } }
 
-internal class Bench(val root: File, files: Map<String, ExternalFile> = emptyMap(), native: NativePdf = withoutMuPdf()) : AutoCloseable {
-    val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+internal object QuietDialogs : MainDialogShell {
+    override fun passwordWindow(shown: Boolean) = Unit
+
+    override fun exitApp() = Unit
+
+    override fun openBatterySettings() = Unit
+
+    override fun openNotificationSettings() = Unit
+
+    override fun openLink(url: String) = Unit
+
+    override fun writeEmail(address: String) = Unit
+
+    override fun applyTheme(theme: MainTheme) = Unit
+
+    override fun chooseSettingsTarget() = Unit
+
+    override fun chooseSettingsFile() = Unit
+}
+
+internal class QuietOwnShell(private val stored: () -> AppSettings) : MainOwnShell {
+    override val settings: AppSettings
+        get() = stored()
+
+    override val journal = object : MainEditJournal {
+        override suspend fun begin(path: String, fresh: Boolean) = Unit
+
+        override suspend fun read(path: String): ViewerEditJournalRead = ViewerEditJournalRead.None
+
+        override fun append(record: ViewerEditRecord) = Unit
+
+        override fun rewrite(records: List<ViewerEditRecord>) = Unit
+
+        override fun discard() = Unit
+    }
+
+    override suspend fun textFonts(): ViewerTextFonts = awaitCancellation()
+
+    override suspend fun openPdf(path: String): MainOpenedPdf = awaitCancellation()
+
+    override suspend fun openSourcePage(page: Int, quarterTurns: Int): ViewerPageSource = awaitCancellation()
+
+    override suspend fun openSheet(group: Int): ViewerPageSource = awaitCancellation()
+
+    override suspend fun signatureImage(request: MainPlacerRequest): MainSignatureImage? = null
+
+    override fun leaveFields() = Unit
+
+    override fun switched(shown: MainOwnScreen?) = Unit
+
+    override fun tell(text: String) = Unit
+
+    override fun copy(text: String) = Unit
+
+    override fun clipboardHasText(): Boolean = false
+
+    override fun clipboardText(): String? = null
+
+    override suspend fun textApps(): List<ViewerTextApp> = emptyList()
+
+    override fun openTextApp(app: ViewerTextApp, text: String): Boolean = false
+}
+
+internal class Bench(
+    val root: File,
+    files: Map<String, ExternalFile> = emptyMap(),
+    native: NativePdf = withoutMuPdf(),
+    private val earlier: Bench? = null
+) : AutoCloseable {
+    val main: ExecutorCoroutineDispatcher = earlier?.main ?: Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     val scope = CoroutineScope(SupervisorJob() + main)
-    val kinds: MutableList<PdfOperationKind> = Collections.synchronizedList(mutableListOf())
+    val service: FakeService = earlier?.service ?: FakeService()
+    val kinds: List<PdfOperationKind>
+        get() = service.kinds
+    val renderer = Renderer()
     val told: MutableList<MainScreenMessage> = Collections.synchronizedList(mutableListOf())
     val platform = FakePlatform(files)
     val folder = WorkFolder(File(root, "cache"))
     val signaturesDir = File(root, "files/Signatures")
 
-    private val keepAlive = object : PdfOperationKeepAlive {
-        override fun begin(request: PdfOperationRequest) {
-            kinds += request.kind
-        }
+    private var isStarted = false
+    private var isEnding = false
 
-        override fun end() = Unit
-    }
-    val host = OperationHost(folder, main, keepAlive, { System.nanoTime() / 1_000_000 }) { _, _, _ -> }
+    val host: OperationHost = earlier?.host ?: OperationHost(folder, main, service, { System.nanoTime() / 1_000_000 }) { _, _, _ -> }
     val operations: ScreenOperations = ScreenOperations(host, platform, signaturesDir, { told += it }, native) { screen }
 
     private val settings: AppSettings = StoredSettings(CoroutineScope(SupervisorJob() + Dispatchers.IO), SettingsFile(File(root, "settings.reepdf")))
@@ -200,23 +266,57 @@ internal class Bench(val root: File, files: Map<String, ExternalFile> = emptyMap
             object : MainScreenSettings {
                 override fun <T> locked(block: (SettingsStore) -> T): T = settings.locked(block)
             },
-            SettingsProfiles({ settings }, shell), shell, HostRunner(host.runner), Work(), Startup(), host.stateBackup, Dialogs,
+            SettingsProfiles({ settings }, shell), shell, HostRunner(host.runner), Work(), Startup(), host.stateBackup, QuietDialogs,
             object : MainSignatureShell, MainSignatureCommon by operations {
                 override fun pickNew() = Unit
             },
-            OwnShell(), ListShell(), Renderer, "3.65"
+            QuietOwnShell { settings }, ListShell(), renderer, "3.65"
         )
     }
 
     init {
+        service.runner = host.runner
         onMain {
+            if (earlier != null) screen.operations.freshStart()
             screen.fields.loadCurrent()
-            host.runner.screenStarted()
             screen.restore(null)
-            screen.started()
+            start()
             screen.resumed()
         }
-        free()
+        if (earlier == null) free()
+    }
+
+    fun show() = onMain {
+        start()
+        service.returned(screen.operations)
+        screen.resumed()
+    }
+
+    fun hide() = onMain {
+        screen.paused()
+        stop()
+    }
+
+    fun exit() = onMain {
+        isEnding = true
+        screen.paused()
+    }
+
+    fun leave(newest: Boolean) = onMain {
+        isEnding = true
+        if (isStarted) stop()
+        scope.cancel()
+        screen.destroyed(finishing = true, newest)
+    }
+
+    private fun start() {
+        isStarted = true
+        screen.started()
+    }
+
+    private fun stop() {
+        screen.stopped()
+        isStarted = false
     }
 
     fun <T> onMain(block: suspend () -> T): T = runBlocking { withContext(main) { block() } }
@@ -259,7 +359,7 @@ internal class Bench(val root: File, files: Map<String, ExternalFile> = emptyMap
 
     override fun close() {
         scope.cancel()
-        main.close()
+        if (earlier == null) main.close()
     }
 
     private fun asked(): MainScreenDialog.Password? = screen.dialogs.shown.filterIsInstance<MainScreenDialog.Password>().singleOrNull()
@@ -270,56 +370,17 @@ internal class Bench(val root: File, files: Map<String, ExternalFile> = emptyMap
 
         override fun text(text: MainProgressText): String = text.name
 
-        override fun showOperationWindow() = Unit
+        override fun showNotification(message: String, percent: Int) = service.show(message)
 
-        override fun hideWindows() = Unit
-
-        override fun hideUpdateWindow() = Unit
-
-        override fun showNotification(message: String, percent: Int) = Unit
-
-        override fun resetProgress() = operations.progressTracker.reset()
-
-        override fun lockOrientation() = Unit
-
-        override fun unlockOrientation() = Unit
-
-        override fun holdUnlock(): Boolean = false
-
-        override fun endUnlockHold() = Unit
-
-        override fun unlockIfAsked() = Unit
+        override fun hideNotification() = service.hide()
     }
 
     private inner class Startup : MainStartupShell, MainStartupCommon by operations {
-        override val ending = false
+        override val ending: Boolean
+            get() = isEnding
         override val covered = false
 
-        override fun observe() {
-            scope.launch { host.runner.state.collect(screen.operations::onState) }
-        }
-
         override fun scrollRoot(y: Int) = Unit
-    }
-
-    private object Dialogs : MainDialogShell {
-        override fun passwordWindow(shown: Boolean) = Unit
-
-        override fun exitApp() = Unit
-
-        override fun openBatterySettings() = Unit
-
-        override fun openNotificationSettings() = Unit
-
-        override fun openLink(url: String) = Unit
-
-        override fun writeEmail(address: String) = Unit
-
-        override fun applyTheme(theme: MainTheme) = Unit
-
-        override fun chooseSettingsTarget() = Unit
-
-        override fun chooseSettingsFile() = Unit
     }
 
     private inner class ListShell : MainListShell {
@@ -364,12 +425,15 @@ internal class Bench(val root: File, files: Map<String, ExternalFile> = emptyMap
         override fun thumbnailsReset() = Unit
     }
 
-    private object Renderer : MainThumbnailRenderer {
+    class Renderer : MainThumbnailRenderer {
+        @Volatile
+        var isDrawing = false
+
         override fun request(key: String, page: Int) = Unit
 
-        override fun isPending(key: String): Boolean = false
+        override fun isPending(key: String): Boolean = isDrawing
 
-        override fun hasFailed(key: String): Boolean = true
+        override fun hasFailed(key: String): Boolean = !isDrawing
 
         override fun image(key: String): ImageBitmap? = null
 
@@ -386,62 +450,22 @@ internal class Bench(val root: File, files: Map<String, ExternalFile> = emptyMap
         override fun shutdown() = Unit
     }
 
-    private inner class OwnShell : MainOwnShell {
-        override val settings: AppSettings
-            get() = this@Bench.settings
-
-        override val journal = object : MainEditJournal {
-            override suspend fun begin(path: String, fresh: Boolean) = Unit
-
-            override suspend fun read(path: String): ViewerEditJournalRead = ViewerEditJournalRead.None
-
-            override fun append(record: ViewerEditRecord) = Unit
-
-            override fun rewrite(records: List<ViewerEditRecord>) = Unit
-
-            override fun discard() = Unit
-        }
-
-        override suspend fun textFonts(): ViewerTextFonts = awaitCancellation()
-
-        override suspend fun openPdf(path: String): MainOpenedPdf = awaitCancellation()
-
-        override suspend fun openSourcePage(page: Int, quarterTurns: Int): ViewerPageSource = awaitCancellation()
-
-        override suspend fun openSheet(group: Int): ViewerPageSource = awaitCancellation()
-
-        override suspend fun signatureImage(request: MainPlacerRequest): MainSignatureImage? = null
-
-        override fun leaveFields() = Unit
-
-        override fun switched(shown: MainOwnScreen?) = Unit
-
-        override fun tell(text: String) = Unit
-
-        override fun copy(text: String) = Unit
-
-        override fun clipboardHasText(): Boolean = false
-
-        override fun clipboardText(): String? = null
-
-        override suspend fun textApps(): List<ViewerTextApp> = emptyList()
-
-        override fun openTextApp(app: ViewerTextApp, text: String): Boolean = false
-    }
-
     companion object {
         fun withoutMuPdf(
             rejectsPassword: (File, ByteArray?) -> Boolean = { _, _ -> false },
             imageSize: (File) -> MainImageSize = { MainImageSize(40, 30) },
+            signing: () -> Unit = {},
             repair: PdfImportOperation.Repair = PdfImportOperation.Repair { _, _, _, _, _, _ -> null }
-        ) = NativePdf(rejectsPassword, repair, imageSize) { SignedPageRenderer(::WhitePages) }
+        ) = NativePdf(rejectsPassword, repair, imageSize) { SignedPageRenderer { layout -> WhitePages(layout, signing) } }
     }
 
-    private class WhitePages(layout: File) : SignedPageRenderer.Pages {
+    private class WhitePages(layout: File, private val signing: () -> Unit) : SignedPageRenderer.Pages {
         override val pageCount = widths(layout).size
 
-        override fun render(pageIndex: Int, signature: SignedPageRenderer.Signature) =
-            SignedPageRenderer.RgbImage(30, 40, ByteArray(30 * 40 * 3) { 0x7F })
+        override fun render(pageIndex: Int, signature: SignedPageRenderer.Signature): SignedPageRenderer.RgbImage {
+            signing()
+            return SignedPageRenderer.RgbImage(30, 40, ByteArray(30 * 40 * 3) { 0x7F })
+        }
 
         override fun close() = Unit
     }

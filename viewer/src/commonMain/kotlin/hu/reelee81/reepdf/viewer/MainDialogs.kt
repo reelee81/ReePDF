@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalAutofillManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -196,7 +197,7 @@ fun MainDialogLayer(
 
 @Composable
 private fun OperationWindow(window: MainProgressWindow, operations: MainScreenOperations, style: MainDialogStyle) {
-    ProgressFrame(style, PROGRESS_BUTTON_PADDING) {
+    ProgressFrame(style, PROGRESS_BUTTON_PADDING, Modifier.keepScreenOn()) {
         ViewerProgressContent(
             caption = window.text,
             button = ViewerDialogButton(ViewerIcons.popupCancel, stringResource(Res.string.cancel_text), operations::cancelPressed, window.cancelEnabled),
@@ -259,12 +260,18 @@ private fun UpdateWindow(window: MainProgressWindow, style: MainDialogStyle) {
 }
 
 @Composable
-private fun ProgressFrame(style: MainDialogStyle, padding: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
+private fun ProgressFrame(
+    style: MainDialogStyle,
+    padding: PaddingValues,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
     ViewerDialog(
         colors = style.colors,
         overlayColor = style.palette.dialogOverlayBackgroundColor,
         mainPanelWidth = style.mainPanelWidth,
         onOutside = null,
+        modifier = modifier,
         padding = padding,
         horizontalAlignment = Alignment.CenterHorizontally,
         content = content

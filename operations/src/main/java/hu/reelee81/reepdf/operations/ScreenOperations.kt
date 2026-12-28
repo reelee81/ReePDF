@@ -34,6 +34,7 @@ import hu.reelee81.reepdf.viewer.MainListActions
 import hu.reelee81.reepdf.viewer.MainListCells
 import hu.reelee81.reepdf.viewer.MainOperationCommon
 import hu.reelee81.reepdf.viewer.MainPanelActions
+import hu.reelee81.reepdf.viewer.MainProgressReading
 import hu.reelee81.reepdf.viewer.MainReload
 import hu.reelee81.reepdf.viewer.MainScreenCommon
 import hu.reelee81.reepdf.viewer.MainScreenMessage
@@ -64,7 +65,7 @@ class ScreenOperations(
     private val native: NativePdf = NativePdf(),
     private val brain: () -> MainScreenState
 ) : MainOperationCommon, MainStartupCommon, MainSignatureCommon, MainScreenCommon, MainPanelActions, MainListActions {
-    val progressTracker = ProgressTracker(host.clock)
+    internal val progressTracker = ProgressTracker(host.clock)
 
     private val folder = host.folder
     private val signatureFiles = SignatureFiles(signaturesDir, folder, native.imageSize)
@@ -86,6 +87,13 @@ class ScreenOperations(
         (result as? PdfLayoutChangeOperation.Result)?.let {
             MainApplied(PageArrays(it.rotation, it.position, it.crops), it.defaultPosition, it.config, it.selected, it.cleared, it.pageSizes)
         }
+
+    override fun resetProgress() = progressTracker.reset()
+
+    override fun readProgress(): MainProgressReading {
+        val now = host.clock()
+        return MainProgressReading(now, progressTracker.startedAt) { progressTracker.percent(now, OperationHost.PROGRESS_IDLE_MS) }
+    }
 
     override fun acceptProgress() {
         progressTracker.accepting = true
@@ -136,6 +144,8 @@ class ScreenOperations(
             else -> Unit
         }
     }
+
+    override fun observe() = screen.whileShown { host.runner.state.collect(screen.operations::onState) }
 
     override suspend fun readFiles(work: MainWork, files: IncomingFiles) = when (files) {
         is SharedFiles -> readSharedFiles(work, files)

@@ -16,6 +16,9 @@ class MainScreenMenu internal constructor(
     var notificationsOff by mutableStateOf(false)
         private set
 
+    var theme by mutableStateOf(MainTheme.SYSTEM)
+        private set
+
     val isOpen: Boolean
         get() = screen.dialogs.isOpen(MainDialog.MENU)
 
@@ -27,7 +30,9 @@ class MainScreenMenu internal constructor(
     }
 
     fun open() {
-        if (!isRefused) screen.openAfterField(MainScreenDialog.Menu)
+        if (isRefused) return
+        theme = settings.locked(MainSettings::theme)
+        screen.openAfterField(MainScreenDialog.Menu)
     }
 
     fun close() = screen.dialogs.close(MainDialog.MENU)
@@ -41,9 +46,7 @@ class MainScreenMenu internal constructor(
         if (!isOpen || screen.refusesInput) return
         close()
         when (item) {
-            MainMenuItem.THEME_LIGHT -> chooseTheme(MainTheme.LIGHT)
-            MainMenuItem.THEME_DARK -> chooseTheme(MainTheme.DARK)
-            MainMenuItem.THEME_SYSTEM -> chooseTheme(MainTheme.SYSTEM)
+            MainMenuItem.THEME_LIGHT, MainMenuItem.THEME_DARK, MainMenuItem.THEME_SYSTEM -> item.theme?.let(::chooseTheme)
             MainMenuItem.BATTERY_OPTIMIZATION -> screen.dialogs.open(MainScreenDialog.BatteryOptimization)
             MainMenuItem.NOTIFICATIONS -> screen.dialogs.open(MainScreenDialog.Notifications)
             MainMenuItem.SAVE_SETTINGS -> shell.chooseSettingsTarget()

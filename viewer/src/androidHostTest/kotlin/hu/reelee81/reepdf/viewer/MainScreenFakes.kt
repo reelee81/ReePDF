@@ -71,6 +71,16 @@ internal class FakeRunner(private val calls: MutableList<String>) : MainScreenRu
 
     override var isHolding = false
 
+    var recordsScreens = false
+
+    override fun screenStarted() {
+        if (recordsScreens) calls += "screen shown"
+    }
+
+    override fun screenStopped() {
+        if (recordsScreens) calls += "screen hidden"
+    }
+
     fun start(kind: PdfOperationKind, message: String): Long? {
         val request = PdfOperationRequest(++nextId, kind, message)
         mutableState.value = mutableState.value.start(request) ?: return null
@@ -122,9 +132,9 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
     val reads = mutableListOf<Pair<Int, NupConfig>>()
     var arraysRead = MainArraysRead(null, workspaceLeft = true)
     var refusesLaunch = false
-    var holdsUnlock = false
     var windows: MainScreenOperations? = null
     var delivers: (PdfOperationKind?) -> Unit = {}
+    var progress: () -> MainProgressReading = { MainProgressReading(0, 0) { null } }
 
     override var hasSourceParts = true
     override val workingText = "Working"
@@ -148,16 +158,8 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
 
     override fun changeOf(result: PdfOperationResult?): MainApplied? = (result as? FakeResult)?.applied
 
-    override fun showOperationWindow() {
-        calls += "showOperation" + shown()
-    }
-
-    override fun hideWindows() {
-        calls += "hideWindows" + shown()
-    }
-
-    override fun hideUpdateWindow() {
-        calls += "hideUpdate" + shown()
+    override fun hideNotification() {
+        calls += "hideNotification" + shown()
     }
 
     override fun showNotification(message: String, percent: Int) {
@@ -167,6 +169,8 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
     override fun resetProgress() {
         calls += "resetProgress"
     }
+
+    override fun readProgress(): MainProgressReading = progress()
 
     override fun acceptProgress() {
         calls += "acceptProgress"
@@ -178,24 +182,6 @@ internal class FakeWork(private val runner: FakeRunner, private val calls: Mutab
 
     override fun continueProgress(result: PdfOperationResult?) {
         calls += "continueProgress"
-    }
-
-    override fun lockOrientation() {
-        calls += "lock"
-    }
-
-    override fun unlockOrientation() {
-        calls += "unlock"
-    }
-
-    override fun holdUnlock(): Boolean = holdsUnlock
-
-    override fun endUnlockHold() {
-        calls += "endUnlockHold"
-    }
-
-    override fun unlockIfAsked() {
-        calls += "unlockIfAsked"
     }
 
     override suspend fun readCells(reload: MainReload, per: Int, layout: NupConfig): MainListCells {

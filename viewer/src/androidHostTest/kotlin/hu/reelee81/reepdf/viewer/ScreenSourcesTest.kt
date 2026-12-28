@@ -46,6 +46,12 @@ class ScreenSourcesTest {
         assertEquals(uses("""\.shadow\("""), uses("""\.shadow\(.*, clip = true\)"""))
     }
 
+    @Test
+    fun onlyTheWindowOfAnOperationKeepsTheScreenOn() {
+        assertEquals(mapOf("MainDialogs.kt" to 1), uses("""\.keepScreenOn\(\)"""))
+        assertEquals(mapOf("MainDialogs.kt" to 1), uses("""fun OperationWindow\([^)]*\) \{\s+ProgressFrame\([^{]*Modifier\.keepScreenOn\(\)\) \{"""))
+    }
+
     private fun uses(pattern: String): Map<String, Int> =
         sources.associate { it.name to Regex(pattern).findAll(it.readText()).count() }.filterValues { it > 0 }
 }

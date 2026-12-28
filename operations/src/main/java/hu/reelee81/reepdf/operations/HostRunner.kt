@@ -12,6 +12,10 @@ class HostRunner(private val runner: PdfOperationRunner) : MainScreenRunner {
     override val isHolding: Boolean
         get() = runner.isHolding
 
+    override fun screenStarted() = runner.screenStarted()
+
+    override fun screenStopped() = runner.screenStopped()
+
     override fun cancel(id: Long) = runner.cancel(id)
 
     override fun acknowledge(id: Long) = runner.acknowledge(id)

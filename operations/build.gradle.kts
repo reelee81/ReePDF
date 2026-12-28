@@ -31,4 +31,5 @@ dependencies {
     implementation(project(":viewer"))
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

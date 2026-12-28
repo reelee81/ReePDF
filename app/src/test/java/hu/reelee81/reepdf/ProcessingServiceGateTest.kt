@@ -39,39 +39,4 @@ class ProcessingServiceGateTest {
         ProcessingServiceGate.maySend(running = false, screenShown = false) { asked = true; true }
         assertFalse(asked)
     }
-
-    @Test
-    fun aScreenCountsOnceHoweverOftenItIsShown() {
-        val screens = ShownScreens()
-        val main = screens.screen()
-        main.show()
-        main.show()
-        assertTrue(screens.any)
-        main.hide()
-        assertFalse(screens.any)
-    }
-
-    @Test
-    fun hidingAScreenNeverShownChangesNothing() {
-        val screens = ShownScreens()
-        val main = screens.screen()
-        val viewer = screens.screen()
-        viewer.hide()
-        main.show()
-        viewer.hide()
-        assertTrue(screens.any)
-    }
-
-    @Test
-    fun anotherShownScreenKeepsTheAppShown() {
-        val screens = ShownScreens()
-        val main = screens.screen()
-        val viewer = screens.screen()
-        main.show()
-        viewer.show()
-        main.hide()
-        assertTrue(screens.any)
-        viewer.hide()
-        assertFalse(screens.any)
-    }
 }

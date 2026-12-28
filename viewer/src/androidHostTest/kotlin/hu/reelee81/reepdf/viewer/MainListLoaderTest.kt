@@ -69,15 +69,14 @@ class MainListLoaderTest {
 
     @Test
     fun anEmptyListIsReleasedAtOnceInItsOrder() {
-        work.holdsUnlock = true
         backup.saveSelection(listOf(1), 2, -5)
         reload()
         calls.clear()
         work.releaseReload()
-        assertCalls("endUnlockHold", "unlockIfAsked", "started")
+        assertCalls("started")
         assertEquals(emptySet<Int>(), backup.read(defaultPosition = 0).selected)
         listShell.runLater()
-        assertCalls("endUnlockHold", "unlockIfAsked", "started", "dropCancelCopies")
+        assertCalls("started", "dropCancelCopies")
     }
 
     @Test
@@ -97,8 +96,7 @@ class MainListLoaderTest {
     }
 
     @Test
-    fun anOperationStartedByTheReleaseKeepsItsCancelItsSelectionAndItsLock() {
-        work.holdsUnlock = true
+    fun anOperationStartedByTheReleaseKeepsItsCancelAndItsSelection() {
         listShell.spot = MainListSpot(1, -9)
         operations.reload(MainReload(null, 0, restorePrevious = false, selected = setOf(2), thumbnailsFrom = 0)) { operations.rotate(0) }
         work.releaseReload(cells(4))
@@ -112,9 +110,6 @@ class MainListLoaderTest {
         val saved = backup.read(defaultPosition = 0)
         assertEquals(setOf(2), saved.selected)
         assertEquals(listOf(1, -9), listOf(saved.first, saved.offset))
-        val launched = calls.indexOf("launch ROTATION")
-        assertTrue(calls.indexOf("unlockIfAsked") in 0 until launched)
-        assertFalse(calls.drop(launched).any { it == "unlock" || it == "unlockIfAsked" })
         listShell.runLater()
         assertFalse("dropCancelCopies" in calls)
     }

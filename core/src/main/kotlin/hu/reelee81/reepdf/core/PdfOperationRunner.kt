@@ -33,6 +33,9 @@ class PdfOperationRunner(
     val isHolding: Boolean
         get() = synchronized(holdLock) { held }
 
+    val screenShown: Boolean
+        get() = synchronized(holdLock) { startedScreens > 0 }
+
     fun start(
         kind: PdfOperationKind,
         message: String,

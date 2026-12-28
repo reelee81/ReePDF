@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,9 +28,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
@@ -84,31 +87,35 @@ internal fun MainMenu(menu: MainScreenMenu, colors: ViewerColors, fontFamily: Fo
 private fun MenuRow(item: MainMenuItem, menu: MainScreenMenu, colors: ViewerColors, text: TextStyle) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectPressedLookAsState()
+    val choose = { menu.choose(item) }
+    val chosen = item.theme == menu.theme
     val marked = item == MainMenuItem.NOTIFICATIONS && menu.notificationsOff
     val turnedOff = stringResource(Res.string.allow_notifications_turned_off)
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = ROW_HEIGHT)
             .background(if (pressed) colors.pressedBackground else Color.Transparent)
-            .clickable(interactionSource = interaction, indication = null) { menu.choose(item) }
+            .then(
+                if (item.theme == null) Modifier.clickable(interactionSource = interaction, indication = null, onClick = choose)
+                else Modifier.selectable(chosen, interactionSource = interaction, indication = null, role = Role.RadioButton, onClick = choose)
+            )
             .padding(horizontal = SIDE, vertical = ROW_PADDING),
         verticalAlignment = Alignment.CenterVertically
     ) {
         BasicText(
             text = stringResource(label(item)),
-            modifier = Modifier.weight(1f, fill = false)
+            modifier = Modifier.weight(1f, fill = chosen)
                 .then(if (marked) Modifier.clearAndSetSemantics { contentDescription = turnedOff } else Modifier),
             style = text
         )
-        if (marked) {
-            Image(
-                rememberVectorPainter(ViewerIcons.exclamation),
-                null,
-                Modifier.padding(start = MARK_GAP).size(MARK_SIZE),
-                colorFilter = ColorFilter.tint(colors.menuMark)
-            )
-        }
+        if (chosen) MenuMark(ViewerIcons.check, colors.signatureCheck)
+        if (marked) MenuMark(ViewerIcons.exclamation, colors.menuMark)
     }
+}
+
+@Composable
+private fun MenuMark(icon: ImageVector, color: Color) {
+    Image(rememberVectorPainter(icon), null, Modifier.padding(start = MARK_GAP).size(MARK_SIZE), colorFilter = ColorFilter.tint(color))
 }
 
 private fun label(item: MainMenuItem): StringResource = when (item) {

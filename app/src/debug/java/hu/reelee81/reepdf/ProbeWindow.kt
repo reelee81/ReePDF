@@ -46,7 +46,6 @@ object ProbeWindow {
 
     fun orient(screen: Activity, name: String?): String {
         val value = ORIENTATIONS[name] ?: return "error=orientation"
-        if ((screen as? MainActivity)?.orientationLocked == true) return "error=locked"
         screen.requestedOrientation = value
         return "ok=1"
     }

@@ -32,6 +32,8 @@ import kotlinx.coroutines.yield
 interface MainScreenRunner {
     val state: StateFlow<PdfOperationState>
     val isHolding: Boolean
+    fun screenStarted()
+    fun screenStopped()
     fun cancel(id: Long)
     fun acknowledge(id: Long)
     fun handOver(id: Long)
@@ -91,11 +93,13 @@ class MainStart internal constructor(
     val groups: List<Int>
 )
 
-sealed interface MainTick {
+internal sealed interface MainTick {
     data object Stop : MainTick
     data object Wait : MainTick
     data class Draw(val percent: Int, val notify: Boolean) : MainTick
 }
+
+class MainProgressReading(val now: Long, val startedAt: Long, val percent: () -> Int?)
 
 class MainProgressWindow internal constructor(val text: String) {
     var percent by mutableIntStateOf(MainOperations.PROGRESS_INDETERMINATE)
@@ -109,22 +113,16 @@ interface MainOperationPlatform {
     val workingText: String
     val updatingText: String
     fun text(text: MainProgressText): String
-    fun showOperationWindow()
-    fun hideWindows()
-    fun hideUpdateWindow()
     fun showNotification(message: String, percent: Int)
-    fun resetProgress()
-    fun lockOrientation()
-    fun unlockOrientation()
-    fun holdUnlock(): Boolean
-    fun endUnlockHold()
-    fun unlockIfAsked()
+    fun hideNotification()
 }
 
 interface MainOperationCommon {
     val hasSourceParts: Boolean
     fun launchChange(start: MainStart): Long?
     fun changeOf(result: PdfOperationResult?): MainApplied?
+    fun resetProgress()
+    fun readProgress(): MainProgressReading
     fun acceptProgress()
     fun cancelProgress()
     fun continueProgress(result: PdfOperationResult?)
@@ -148,8 +146,10 @@ class MainScreenOperations internal constructor(
     private val shell: MainScreenShell,
     private val listShell: MainListShell,
     private val backup: MainOperationBackup,
-    private val screen: MainScreenState
+    private val screen: MainScreenState,
+    private val ending: () -> Boolean
 ) {
+    private var stopTick: (() -> Unit)? = null
     private var shownId: Long? = null
     private var overlayOwned = false
     private var discarding = false
@@ -252,7 +252,7 @@ class MainScreenOperations internal constructor(
         screen.list.headTo(spot)
     }
 
-    fun abandonHandover() {
+    private fun abandonHandover() {
         handoverId?.let(runner::abandon)
     }
 
@@ -354,6 +354,7 @@ class MainScreenOperations internal constructor(
         start(kind, starter, null, screen.list.defaultPosition, saved = null, launch)
 
     fun onState(state: PdfOperationState) {
+        if (ending()) return
         when (val step = PdfOperationScreen.step(state, shownId, overlayOwned, discarding, handoverId)) {
             PdfOperationScreen.Step.Ignore -> Unit
             is PdfOperationScreen.Step.Adopt -> shownId = step.id
@@ -387,10 +388,15 @@ class MainScreenOperations internal constructor(
     fun hideUpdate() {
         updateWindow = null
         blocked = false
-        work.hideUpdateWindow()
+        stopProgress()
     }
 
-    fun tick(now: Long, startedAt: Long, trackerPercent: () -> Int?): MainTick {
+    internal fun destroyed() {
+        abandonHandover()
+        if (progressShown) stopProgress()
+    }
+
+    internal fun tick(now: Long, startedAt: Long, trackerPercent: () -> Int?): MainTick {
         val window = operationWindow ?: updateWindow ?: return MainTick.Stop
         if (now - startedAt < ProgressNotifyPacing.REVEAL_MS) return MainTick.Wait
         val percent = MainOperations.progressPercent(
@@ -475,7 +481,6 @@ class MainScreenOperations internal constructor(
         val layout = list.mapping
         val position = list.defaultPosition
         showOperation(start.message)
-        work.lockOrientation()
         screen.thumbnails.pause()
         val id = launch(start)
         if (id == null) {
@@ -483,7 +488,6 @@ class MainScreenOperations internal constructor(
             overlayOwned = false
             screen.thumbnails.resume()
             hideWindows()
-            work.unlockOrientation()
             return false
         }
         backup.take(selection.selected.orEmpty(), selection.first, selection.offset, layout, position)
@@ -495,7 +499,6 @@ class MainScreenOperations internal constructor(
         overlayOwned = true
         if (!updateUi && !operationShown) runCatching { backup.saveLayout(screen.list.mapping, screen.list.defaultPosition) }
         if (updateUi) showUpdate(null) else showOperation(message)
-        work.lockOrientation()
         screen.thumbnails.pause()
     }
 
@@ -529,7 +532,6 @@ class MainScreenOperations internal constructor(
                 discarding = false
                 work.clearAll()
                 hideUpdate()
-                work.unlockOrientation()
             }
         }
     }
@@ -550,7 +552,6 @@ class MainScreenOperations internal constructor(
         if (change == null) {
             if (MainOperations.asksForPageWhenEmpty(kind)) shell.tell(MainScreenMessage.SelectAPage)
             hideWindows()
-            work.unlockOrientation()
             restore?.let(::reloadAfter)
             return
         }
@@ -561,7 +562,6 @@ class MainScreenOperations internal constructor(
             list.arraysCleared()
             screen.loader.clear()
             hideWindows()
-            work.unlockOrientation()
             return
         }
 
@@ -582,11 +582,9 @@ class MainScreenOperations internal constructor(
             )
         ) {
             hideWindows()
-            work.unlockOrientation()
             finishHandover()
             if (warns) work.showImportWarnings(result)
         }
-        work.unlockOrientation()
     }
 
     private fun fail(error: Throwable, restore: MainListSpot?, kind: PdfOperationKind?, restores: Boolean) {
@@ -596,13 +594,11 @@ class MainScreenOperations internal constructor(
             return
         }
         hideWindows()
-        work.unlockOrientation()
         restore?.let(::reloadAfter)
     }
 
     private fun finishOutput(result: PdfOperationResult?, restore: MainListSpot?, kind: PdfOperationKind?) {
         hideWindows()
-        work.unlockOrientation()
         restore?.let(::reloadAfter)
         if (kind == PdfOperationKind.SAVE_WRITE) shell.tell(MainScreenMessage.PdfSaved) else work.deliver(kind, result)
     }
@@ -662,7 +658,6 @@ class MainScreenOperations internal constructor(
 
         work.acceptProgress()
         reload(MainReload(saved.first, saved.offset, restorePrevious = true, selected = saved.selected, thumbnailsFrom = 0)) {
-            work.unlockOrientation()
             hideUpdate()
             finishHandover()
         }
@@ -680,18 +675,42 @@ class MainScreenOperations internal constructor(
         notified = MainOperations.PROGRESS_NONE
         operationWindow = MainProgressWindow(resolved)
         blocked = true
-        work.showOperationWindow()
     }
 
     private fun hideWindows() {
         operationWindow = null
         updateWindow = null
         blocked = false
-        work.hideWindows()
+        stopProgress()
+    }
+
+    private fun stopProgress() {
+        stopTick?.invoke()
+        stopTick = null
+        work.hideNotification()
+    }
+
+    private fun tickLater() {
+        stopTick = listShell.after(ProgressNotifyPacing.TICK_MS) {
+            stopTick = null
+            if (!ending()) ticked()
+        }
+    }
+
+    private fun ticked() {
+        val progress = work.readProgress()
+        when (val tick = tick(progress.now, progress.startedAt, progress.percent)) {
+            MainTick.Stop -> return
+            MainTick.Wait -> Unit
+            is MainTick.Draw -> if (tick.notify) work.showNotification(message, tick.percent)
+        }
+        tickLater()
     }
 
     private fun resetProgress(message: String) {
         work.resetProgress()
+        stopTick?.invoke()
+        tickLater()
         this.message = message
         notified = MainOperations.PROGRESS_NONE
         notifiedAt = 0L

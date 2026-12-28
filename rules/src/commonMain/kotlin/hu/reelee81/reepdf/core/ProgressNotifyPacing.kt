@@ -1,6 +1,7 @@
 package hu.reelee81.reepdf.core
 
 object ProgressNotifyPacing {
+    const val TICK_MS = 500L
     const val REVEAL_MS = 5_000L
     const val NOTIFY_MS = 1_000L
 

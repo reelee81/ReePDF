@@ -83,6 +83,21 @@ class MainScreenMenuTest {
     }
 
     @Test
+    fun theOpenMenuMarksTheThemeStoredAtThatMoment() {
+        menu.open()
+        assertEquals(listOf(MainMenuItem.THEME_SYSTEM), marked())
+        for (item in listOf(MainMenuItem.THEME_DARK, MainMenuItem.THEME_LIGHT, MainMenuItem.THEME_SYSTEM)) {
+            menu.choose(item)
+            menu.open()
+            assertEquals(listOf(item), marked())
+        }
+        menu.close()
+        store.write(MainSettings.themeValue(MainTheme.DARK))
+        menu.open()
+        assertEquals(listOf(MainMenuItem.THEME_DARK), marked())
+    }
+
+    @Test
     fun theWindowItemsReplaceTheMenuWithTheirWindow() {
         for ((item, dialog) in listOf(
             MainMenuItem.BATTERY_OPTIMIZATION to MainDialog.BATTERY_OPTIMIZATION,
@@ -318,6 +333,8 @@ class MainScreenMenuTest {
         assertShown()
         assertFalse("exitApp" in calls)
     }
+
+    private fun marked(): List<MainMenuItem> = MainMenuItem.entries.filter { it.theme == menu.theme }
 
     private fun withPages() {
         state.list.loaded(MainListCells(2, null, null, 595f, 842f))

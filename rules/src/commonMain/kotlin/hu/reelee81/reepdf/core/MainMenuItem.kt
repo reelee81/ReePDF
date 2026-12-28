@@ -1,9 +1,9 @@
 package hu.reelee81.reepdf.core
 
-enum class MainMenuItem {
-    THEME_LIGHT,
-    THEME_DARK,
-    THEME_SYSTEM,
+enum class MainMenuItem(val theme: MainTheme? = null) {
+    THEME_LIGHT(MainTheme.LIGHT),
+    THEME_DARK(MainTheme.DARK),
+    THEME_SYSTEM(MainTheme.SYSTEM),
     BATTERY_OPTIMIZATION,
     NOTIFICATIONS,
     SAVE_SETTINGS,

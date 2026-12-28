@@ -21,4 +21,9 @@ class MainMenuItemTest {
     fun everyItemIsInExactlyOneGroup() {
         assertEquals(MainMenuItem.entries, MainMenuItem.GROUPS.flatten())
     }
+
+    @Test
+    fun everyThemeHasItsOwnItem() {
+        assertEquals(MainTheme.entries, MainMenuItem.entries.mapNotNull { it.theme })
+    }
 }

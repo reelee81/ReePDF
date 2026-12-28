@@ -5,6 +5,7 @@ import hu.reelee81.reepdf.core.PdfOperationKeepAlive
 import hu.reelee81.reepdf.core.PdfOperationKind
 import hu.reelee81.reepdf.core.PdfOperationResult
 import hu.reelee81.reepdf.core.PdfOperationRunner
+import hu.reelee81.reepdf.core.ProgressNotifyPacing
 import hu.reelee81.reepdf.core.WorkFileCleaner
 import hu.reelee81.reepdf.core.WorkspacePresence
 import hu.reelee81.reepdf.pdf.PdfLayoutChangeOperation
@@ -63,7 +64,7 @@ class OperationHost(
         withContext(Dispatchers.IO) { WorkspacePresence.Files(folder.nup.exists(), PdfSourceParts.exists(folder.source)) }
 
     fun progress(share: Int = 100): PdfLayoutChangeOperation.Progress =
-        PdfLayoutChangeOperation.Progress(clock, PROGRESS_TICK_MS, PROGRESS_IDLE_MS, share)
+        PdfLayoutChangeOperation.Progress(clock, ProgressNotifyPacing.TICK_MS, PROGRESS_IDLE_MS, share)
 
     fun warning(source: String): (message: String, error: Throwable) -> Unit = { message, error -> warn(source, message, error) }
 
@@ -110,7 +111,6 @@ class OperationHost(
     }
 
     companion object {
-        const val PROGRESS_TICK_MS = 500L
-        const val PROGRESS_IDLE_MS = 5_000L
+        internal const val PROGRESS_IDLE_MS = 5_000L
     }
 }
