@@ -67,6 +67,8 @@ class MainSavedFields(
     val rebuilds: Boolean
 )
 
+class MainSavedOperation(val id: Long, val rebuilds: Boolean, val cancelled: Boolean, val position: Int? = null, val edited: String? = null)
+
 class MainScreenSaved(
     val spot: Spot?,
     val selection: LongArray?,
@@ -78,7 +80,9 @@ class MainScreenSaved(
     val viewerResult: String?,
     val fields: MainSavedFields?,
     val away: Boolean,
-    val awaySeen: Boolean
+    val awaySeen: Boolean,
+    val defaultPosition: Int? = null,
+    val operation: MainSavedOperation? = null
 ) {
     class Spot(val first: Int, val offset: Int, val rootScroll: Int)
 
@@ -128,6 +132,14 @@ class MainScreenSaved(
         }
         if (away) add(MainSavedEntry(AWAY, MainSavedValue.Flag(true)))
         if (awaySeen) add(MainSavedEntry(AWAY_SEEN, MainSavedValue.Flag(true)))
+        defaultPosition?.let { add(MainSavedEntry(DEFAULT_POSITION, MainSavedValue.Whole(it))) }
+        operation?.let {
+            add(MainSavedEntry(OPERATION, MainSavedValue.Text(it.id.toString())))
+            if (it.rebuilds) add(MainSavedEntry(OPERATION_REBUILDS, MainSavedValue.Flag(true)))
+            if (it.cancelled) add(MainSavedEntry(OPERATION_CANCELLED, MainSavedValue.Flag(true)))
+            it.position?.let { position -> add(MainSavedEntry(OPERATION_POSITION, MainSavedValue.Whole(position))) }
+            it.edited?.let { edited -> add(MainSavedEntry(OPERATION_EDITED, MainSavedValue.Text(edited))) }
+        }
     }
 
     companion object {
@@ -166,7 +178,13 @@ class MainScreenSaved(
         const val FIELD_REBUILDS = "state_field_rebuilds"
         const val AWAY = "state_away"
         const val AWAY_SEEN = "state_away_seen"
-        private const val LAYOUT_VALUES = 7
+        const val DEFAULT_POSITION = "state_default_position"
+        const val OPERATION = "state_operation"
+        const val OPERATION_REBUILDS = "state_operation_rebuilds"
+        const val OPERATION_CANCELLED = "state_operation_cancelled"
+        const val OPERATION_POSITION = "state_operation_position"
+        const val OPERATION_EDITED = "state_operation_edited"
+        const val LAYOUT_VALUES = 7
         private const val FRAME_VALUES = 4
 
         fun read(reader: MainSavedReader): MainScreenSaved = MainScreenSaved(
@@ -219,8 +237,16 @@ class MainScreenSaved(
                 )
             },
             away = reader.flag(AWAY),
-            awaySeen = reader.flag(AWAY_SEEN)
+            awaySeen = reader.flag(AWAY_SEEN),
+            defaultPosition = reader.optional(DEFAULT_POSITION),
+            operation = reader.text(OPERATION)?.toLongOrNull()?.let { id ->
+                MainSavedOperation(
+                    id, reader.flag(OPERATION_REBUILDS), reader.flag(OPERATION_CANCELLED), reader.optional(OPERATION_POSITION), reader.text(OPERATION_EDITED)
+                )
+            }
         )
+
+        private fun MainSavedReader.optional(key: String): Int? = if (has(key)) whole(key, 0) else null
 
         fun selectionBytes(words: LongArray): ByteArray? {
             var last = words.size - 1
@@ -253,7 +279,7 @@ class MainScreenSaved(
             }
         }
 
-        private fun layoutValues(config: NupConfig): IntArray = intArrayOf(
+        fun layoutValues(config: NupConfig): IntArray = intArrayOf(
             config.rows,
             config.cols,
             config.marginMm,
@@ -263,7 +289,7 @@ class MainScreenSaved(
             if (config.fitIndividually) 1 else 0
         )
 
-        private fun layoutOf(values: IntArray) = NupConfig(
+        fun layoutOf(values: IntArray): NupConfig = NupConfig(
             rows = values[0],
             cols = values[1],
             marginMm = values[2],

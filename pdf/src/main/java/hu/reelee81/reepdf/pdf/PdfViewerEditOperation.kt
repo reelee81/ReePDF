@@ -18,7 +18,7 @@ class PdfViewerEditOperation(
     private val files: PdfLayoutChangeOperation.Files,
     private val input: Input,
     private val progress: PdfLayoutChangeOperation.Progress,
-    private val copyEdited: (File) -> Unit,
+    private val edited: File,
     private val warn: (message: String, error: Throwable) -> Unit = { _, _ -> }
 ) {
     class Input(
@@ -39,7 +39,6 @@ class PdfViewerEditOperation(
         tracker.reset()
         val job = coroutineContext[Job]
 
-        val work = File(files.workDir, "${files.nup.name}.edited")
         try {
             ProgressTicker.run(
                 tick = progress.tickMs.milliseconds,
@@ -47,15 +46,11 @@ class PdfViewerEditOperation(
                 report = report,
                 onCancel = tracker::cancel
             ) {
-                files.backup.backup { job?.ensureActive() }
+                files.begin { job?.ensureActive() }
                 backedUp = true
 
                 try {
-                    if (work.exists()) work.delete()
-
-                    copyEdited(work)
-
-                    val editedPages = PdfIo.document(work.absolutePath).use { it.numberOfPages }
+                    val editedPages = PdfIo.document(edited.absolutePath).use { it.numberOfPages }
                     val source = readableSource()
                     val sourcePages = source.total
                     val per = (input.config.rows * input.config.cols).coerceAtLeast(1)
@@ -65,7 +60,7 @@ class PdfViewerEditOperation(
                     val projected = try {
                         PdfEditProjection.project(
                             source = source,
-                            editedNup = work,
+                            editedNup = edited,
                             batchSize = input.batchSize,
                             onProgress = stage::advance,
                             writeStage = { pages -> tracker.stage(pages + layoutUnits) }
@@ -80,9 +75,8 @@ class PdfViewerEditOperation(
                     if (projected != null && projected.changed > 0) {
                         rebuilt(tracker, projected.source)
                     } else {
-                        if (projected == null) {
-                            files.pages.replace(work, files.nup, PageArrays(input.rotation, input.position, input.crops))
-                        }
+                        val layout = if (projected == null) edited else files.nup
+                        files.complete(layout, PageArrays(input.rotation, input.position, input.crops), input.selected, input.builtConfig, input.defaultPosition)
                         val sizesConfig = input.builtConfig ?: input.config
                         val pageSizes = PdfPageSizes.forThumbnails(source, sourcePages, sizesConfig, input.batchSize, tracker::stage)
                         PdfLayoutChangeOperation.Result(
@@ -99,7 +93,6 @@ class PdfViewerEditOperation(
                 }
             }
         } finally {
-            runCatching { work.delete() }
             runCatching {
                 files.workDir.listFiles()?.forEach { f ->
                     if (f.name.startsWith("edited_") || f.name.startsWith("flattened_")) f.delete()
@@ -128,7 +121,7 @@ class PdfViewerEditOperation(
             progressStage = tracker::stage,
             warn = warn
         )
-        files.pages.replace(work, files.nup, PageArrays(rotation, position, input.crops))
+        files.complete(work, PageArrays(rotation, position, input.crops), input.selected, input.config, input.defaultPosition)
 
         return PdfLayoutChangeOperation.Result(
             input.crops, rotation, position, input.defaultPosition, input.config,

@@ -300,7 +300,7 @@ class PdfMarkSaveTest {
                     batchSize = 2, selected = emptyList()
                 ),
                 progress = PdfLayoutChangeOperation.Progress({ 0L }, tickMs = 500L, idleMs = 1_000L),
-                copyEdited = { target -> edited.copyTo(target, overwrite = true) }
+                edited = edited.copyTo(File(dir, "edited_layout.pdf"), overwrite = true)
             ).execute {}
         }
     }

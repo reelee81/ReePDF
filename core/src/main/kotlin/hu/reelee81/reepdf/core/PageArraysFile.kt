@@ -12,6 +12,7 @@ import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.BitSet
 import java.util.concurrent.locks.ReentrantLock
 import java.util.zip.CRC32
 import kotlin.concurrent.withLock
@@ -45,15 +46,15 @@ class WorkFileIdentity internal constructor(val length: Long, internal val diges
 
 object PageArraysFormat {
     private const val MAGIC = 0x52454550
-    private const val VERSION = 1
+    private const val VERSION = 2
     private const val NARROW = 1
     private const val WIDE = 4
     private const val CROP_BYTES = Int.SIZE_BYTES + 4 * Float.SIZE_BYTES
     const val MAX_BYTES = 64L * 1024 * 1024
 
-    class Decoded(val identity: WorkFileIdentity, val arrays: PageArrays)
+    class Decoded(val identity: WorkFileIdentity, val arrays: PageArrays, val shown: PagesShown?)
 
-    fun encode(identity: WorkFileIdentity, arrays: PageArrays): ByteArray {
+    fun encode(identity: WorkFileIdentity, arrays: PageArrays, shown: PagesShown? = null): ByteArray {
         val output = ByteArrayOutputStream()
         val data = DataOutputStream(output)
         data.writeInt(MAGIC)
@@ -70,6 +71,8 @@ object PageArraysFormat {
             data.writeFloat(crop.right)
             data.writeFloat(crop.top)
         }
+        data.writeBoolean(shown != null)
+        shown?.let { data.shown(it) }
         data.flush()
         val crc = CRC32().apply { update(output.toByteArray()) }.value.toInt()
         data.writeInt(crc)
@@ -98,8 +101,9 @@ object PageArraysFormat {
                 val crop = PdfCropRect(input.readFloat(), input.readFloat(), input.readFloat(), input.readFloat())
                 if (index < 0 || crops.put(index, crop) != null) return null
             }
+            val shown = if (input.readBoolean()) input.shown() ?: return null else null
             if (input.available() != 0) return null
-            Decoded(WorkFileIdentity(length, digest), PageArrays(rotation, position, crops))
+            Decoded(WorkFileIdentity(length, digest), PageArrays(rotation, position, crops), shown)
         } catch (_: EOFException) {
             null
         }
@@ -110,6 +114,31 @@ object PageArraysFormat {
         writeInt(values.size)
         writeByte(width)
         for (value in values) if (width == NARROW) writeByte(value) else writeInt(value)
+    }
+
+    private fun DataOutputStream.shown(shown: PagesShown) {
+        writeLong(shown.operation)
+        writeInt(shown.defaultPosition)
+        val built = shown.built?.let(MainScreenSaved::layoutValues) ?: IntArray(0)
+        writeByte(built.size)
+        for (value in built) writeInt(value)
+        val selected = BitSet().also { bits -> shown.selected.forEach(bits::set) }.toByteArray()
+        writeInt(selected.size)
+        write(selected)
+    }
+
+    private fun DataInputStream.shown(): PagesShown? {
+        val operation = readLong()
+        val defaultPosition = readInt()
+        val built = when (readUnsignedByte()) {
+            0 -> null
+            MainScreenSaved.LAYOUT_VALUES -> MainScreenSaved.layoutOf(IntArray(MainScreenSaved.LAYOUT_VALUES) { readInt() })
+            else -> return null
+        }
+        val size = readInt()
+        if (size < 0 || size > available()) return null
+        val bits = BitSet.valueOf(ByteArray(size).also { readFully(it) })
+        return PagesShown(operation, generateSequence(bits.nextSetBit(0)) { bits.nextSetBit(it + 1) }.takeWhile { it >= 0 }.toSet(), built, defaultPosition)
     }
 
     private fun DataInputStream.values(): IntArray? {
@@ -125,11 +154,11 @@ class PageArraysFile(dir: File) {
     val prepared = File(dir, PREPARED_NAME)
     val copy = File(dir, COPY_NAME)
 
-    fun replace(work: File, target: File, arrays: PageArrays) {
+    fun replace(work: File, target: File, arrays: PageArrays, shown: PagesShown? = null) {
         LOCK.withLock {
-            prepare(work, arrays)
+            prepare(work, arrays, shown)
             try {
-                WorkFiles.replace(work, target)
+                if (work != target) WorkFiles.replace(work, target)
             } catch (e: IOException) {
                 prepared.delete()
                 throw e
@@ -138,7 +167,9 @@ class PageArraysFile(dir: File) {
         }
     }
 
-    fun read(target: File): PageArrays? =
+    fun read(target: File): PageArrays? = readSaved(target)?.arrays
+
+    fun readSaved(target: File): SavedPages? =
         LOCK.withLock {
             val identity = WorkFileIdentity.of(target) ?: return null
             decoded(file, identity) ?: decoded(prepared, identity)
@@ -159,12 +190,12 @@ class PageArraysFile(dir: File) {
         }
     }
 
-    internal fun prepare(work: File, arrays: PageArrays) {
+    internal fun prepare(work: File, arrays: PageArrays, shown: PagesShown? = null) {
         LOCK.withLock {
             val identity = WorkFileIdentity.of(work) ?: throw IOException("Cannot read ${work.name}")
             val temporary = File(prepared.path + TEMPORARY_SUFFIX)
             try {
-                temporary.writeBytes(PageArraysFormat.encode(identity, arrays))
+                temporary.writeBytes(PageArraysFormat.encode(identity, arrays, shown))
                 Files.move(temporary.toPath(), prepared.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
             } catch (e: IOException) {
                 temporary.delete()
@@ -173,14 +204,14 @@ class PageArraysFile(dir: File) {
         }
     }
 
-    private fun decoded(from: File, identity: WorkFileIdentity): PageArrays? {
+    private fun decoded(from: File, identity: WorkFileIdentity): SavedPages? {
         if (!from.isFile || from.length() > PageArraysFormat.MAX_BYTES) return null
         val bytes = try {
             from.readBytes()
         } catch (_: IOException) {
             return null
         }
-        return PageArraysFormat.decode(bytes)?.takeIf { it.identity == identity }?.arrays
+        return PageArraysFormat.decode(bytes)?.takeIf { it.identity == identity }?.let { SavedPages(it.arrays, it.shown) }
     }
 
     companion object {

@@ -526,11 +526,27 @@ class MainScreenOperationsTest {
         calls.clear()
         operations.freshStart()
         operations.onState(runner.state.value)
-        assertCalls("cancel 1", "notify Updating ${MainOperations.PROGRESS_NONE}", "resetProgress", "render cancelAll")
+        assertCalls("discard 1", "abandonWorkspace", "notify Updating ${MainOperations.PROGRESS_NONE}", "resetProgress", "render cancelAll")
         calls.clear()
         runner.cancelled()
         operations.onState(runner.state.value)
-        assertCalls("acknowledge 1", "clearAll", "hideNotification")
+        assertCalls("acknowledge 1", "hideNotification")
+        assertFalse(operations.blocked)
+    }
+
+    @Test
+    fun aScreenThatOnlyTakesOverADiscardedOperationThrowsItAwayToo() {
+        runner.start(PdfOperationKind.LAYOUT, "Layout")
+        runner.discard(1)
+        fields.enter(MainField.ROWS, "2")
+        operations.awaitOperation(MainListSpot(7, -3, setOf(2)))
+        operations.onState(runner.state.value)
+        assertTrue(operations.updateShown)
+        calls.clear()
+        runner.cancelled()
+        operations.onState(runner.state.value)
+        assertCalls("acknowledge 1", "hideNotification")
+        assertEquals("2", fields.rows)
         assertFalse(operations.blocked)
     }
 

@@ -159,14 +159,6 @@ class MainScreenListTest {
         assertSavedBits()
         for (slot in listOf(0, 3, 63, 64, 130, 199)) list.select(slot, checked = true)
         assertSavedBits()
-        list.dragStarted()
-        list.dragMoved(3, 150)
-        list.dragEnded()
-        list.dragFinished()
-        assertSavedBits()
-        list.removeSelected()
-        list.select(1, checked = true)
-        assertSavedBits()
         list.selectAll(checked = true)
         assertSavedBits()
     }
@@ -187,6 +179,10 @@ class MainScreenListTest {
         list.dragMoved(0, 2)
         assertTrue(list.dragEnded())
         list.dragFinished()
+        assertSelected(listOf(2))
+        assertSavedSlots(listOf(0))
+        load(4)
+        list.select(2, checked = true)
         assertSavedSlots(listOf(2))
     }
 

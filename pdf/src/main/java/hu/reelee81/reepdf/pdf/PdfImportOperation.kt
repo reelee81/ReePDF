@@ -94,7 +94,7 @@ class PdfImportOperation(
                     PageGroups.sourcePagesOfGroups(input.selected, input.oldPerGroup, oldTotal)
                 } else emptySet()
 
-                files.backup.backup(ensureActive)
+                files.begin(ensureActive)
                 backedUp = true
 
                 try {
@@ -145,12 +145,12 @@ class PdfImportOperation(
                         progressStage = tracker::stage,
                         warn = warn
                     )
-                    files.pages.replace(work, files.nup, PageArrays(rotation, position, input.crops))
 
                     val per = max(1, min(100, input.config.rows)) * max(1, min(100, input.config.cols))
                     val selected = if (selectedPages.isNotEmpty()) {
                         PageGroups.groupsOfSourcePages(selectedPages, per).toList()
                     } else emptyList()
+                    files.complete(work, PageArrays(rotation, position, input.crops), selected, input.config, input.defaultPosition)
 
                     PdfLayoutChangeOperation.Result(
                         input.crops, rotation, position, input.defaultPosition, input.config,

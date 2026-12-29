@@ -9,9 +9,11 @@ import hu.reelee81.reepdf.pdf.PdfLayoutChangeOperation
 import hu.reelee81.reepdf.pdf.ProgressTracker
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -81,6 +83,85 @@ class OperationHostTest {
         gate.complete(true)
         host.cleaner.awaitIdle()
         assertEquals(setOf(incoming.name), names())
+    }
+
+    @Test
+    fun anOperationOfALaterProcessIsNeverTakenForAnEarlierOne() = test {
+        val ids = List(2) {
+            delay(2.milliseconds)
+            val started = OperationHost(folder, main, keepAlive, System::currentTimeMillis) { _, _, _ -> }
+            checkNotNull(started.run(PdfOperationKind.LAYOUT, "Building", onCancelled = {}) { null }).also { id ->
+                started.runner.state.first { it is PdfOperationState.Done }
+                assertEquals(id, folder.files.operation)
+            }
+        }
+        assertEquals(2, ids.toSet().size)
+    }
+
+    @Test
+    fun whatAnInterruptedOperationLeftIsPutRightBeforeAnythingElse() = test {
+        fun interrupted() {
+            root.deleteRecursively()
+            folder.create()
+            folder.source.mkdirs()
+            File(folder.source, "0001.pdf").writeText("old part")
+            folder.nup.writeText("old layout")
+            folder.backup.backup()
+            File(folder.source, "0001.pdf").writeText("new part")
+        }
+        fun started() = OperationHost(WorkFolder(root), main, keepAlive, System::currentTimeMillis) { _, _, _ -> }
+
+        interrupted()
+        started().awaitRecovery()
+        assertEquals(listOf("old part", "old layout"), listOf(File(folder.source, "0001.pdf"), folder.nup).map { it.readText() })
+        assertEquals(setOf("source_temp", "nup_temp.pdf"), names())
+
+        interrupted()
+        val cleared = started()
+        cleared.clearAll()
+        cleared.cleaner.awaitIdle()
+        assertEquals(emptySet<String>(), names())
+    }
+
+    @Test
+    fun anAbandonedWorkspaceIsForgottenUntilItsLastFileHasGone() = test {
+        val seen = mutableListOf<Set<String>>()
+        val watched = WorkFolder(root) {
+            seen += names()
+            root.apply { mkdirs() }
+        }
+        fill()
+        val host = OperationHost(watched, main, keepAlive, System::currentTimeMillis) { _, _, _ -> }
+        host.clearAll {
+            seen += names()
+            true
+        }
+        host.cleaner.awaitIdle()
+
+        assertTrue(seen.toString(), "unfinished.txt" in seen.first() && "nup_temp.pdf" in seen.first())
+        assertEquals(emptySet<String>(), seen.last().intersect(setOf("unfinished.txt", "nup_temp.pdf", "source_temp", "page_arrays.bin")))
+        assertEquals(2, seen.size)
+        assertEquals(emptySet<String>(), names())
+    }
+
+    @Test
+    fun anExitEmptiesTheWholeCacheNotOnlyTheWorkFolder() = test {
+        val cache = temp.newFolder()
+        val inside = WorkFolder(File(cache, "work"), cache = { cache })
+        val incoming = inside.newIncoming().apply { writeText("incoming") }
+        for (path in listOf("work/nup_temp.pdf", "oat_primary/arm64/base.art", "source_temp/0001.pdf", "nup_temp.pdf")) {
+            File(cache, path).apply { parentFile?.mkdirs() }.writeText("left")
+        }
+        val host = OperationHost(inside, main, keepAlive, System::currentTimeMillis) { _, _, _ -> }
+
+        host.clearAll()
+        host.cleaner.awaitIdle()
+        assertEquals(listOf("work/${incoming.name}"), cache.walk().filter { it.isFile }.map { it.relativeTo(cache).path }.toList())
+
+        inside.releaseIncoming(incoming)
+        host.clearAll()
+        host.cleaner.awaitIdle()
+        assertEquals(listOf("work"), cache.walk().drop(1).map { it.name }.toList())
     }
 
     @Test

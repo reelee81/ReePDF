@@ -3,11 +3,15 @@ package hu.reelee81.reepdf.viewer
 import hu.reelee81.reepdf.core.IncomingFiles
 import hu.reelee81.reepdf.core.MainCropResult
 import hu.reelee81.reepdf.core.MainPlacerResult
+import hu.reelee81.reepdf.core.MainSavedOperation
 import hu.reelee81.reepdf.core.MainScreenRestore
 import hu.reelee81.reepdf.core.MainScreenSaved
-import hu.reelee81.reepdf.core.PageArrays
+import hu.reelee81.reepdf.core.NupConfig
+import hu.reelee81.reepdf.core.PagesShown
 import hu.reelee81.reepdf.core.PdfCrops
 import hu.reelee81.reepdf.core.PdfOperationScreen
+import hu.reelee81.reepdf.core.SavedPages
+import hu.reelee81.reepdf.core.ScaleMode
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -26,7 +30,7 @@ interface MainStartupPlatform {
 interface MainStartupCommon {
     fun observe()
     suspend fun readFiles(work: MainWork, files: IncomingFiles)
-    suspend fun readSavedArrays(): PageArrays?
+    suspend fun readSavedPages(): SavedPages?
     suspend fun readWorkspace(): MainWorkspaceRead
     fun editedInViewer(path: String)
     fun abandonWorkspace(ready: suspend () -> Boolean)
@@ -47,6 +51,8 @@ class MainScreenStartup internal constructor(
     private var viewer: String? = null
     private var resultsWaiting: Job? = null
     private var workspaceCheck: Job? = null
+    private var shown: PagesShown? = null
+    private var unsettled: MainSavedOperation? = null
 
     var done = false
         private set
@@ -60,6 +66,7 @@ class MainScreenStartup internal constructor(
         val operations = screen.operations
         screen.away.restore(saved?.away == true, saved?.awaySeen == true)
         saved?.built?.let { list.built = it }
+        saved?.defaultPosition?.let { list.defaultPosition = it }
         operations.saveTargetAsked(saved?.savePath, saved?.saveName)
         placer = saved?.placer
         takeCrop(saved?.crop)
@@ -73,7 +80,7 @@ class MainScreenStartup internal constructor(
         when (plan) {
             is MainScreenRestore.Plan.AwaitOperation -> {
                 dropResults()
-                operations.awaitOperation(MainListSpot(plan.firstVisible, plan.firstOffset, plan.selected))
+                operations.awaitOperation(MainListSpot(plan.firstVisible, plan.firstOffset, plan.selected), saved?.operation)
             }
             is MainScreenRestore.Plan.Reload -> {
                 if (plan.recreated) {
@@ -81,13 +88,14 @@ class MainScreenStartup internal constructor(
                 } else {
                     finish()
                 }
-                operations.reload(
-                    MainReload(plan.firstVisible, plan.firstOffset, restorePrevious = !plan.recreated, selected = plan.selected, thumbnailsFrom = 0)
-                ) {
-                    if (plan.recreated) afterArrays {
-                        operations.hideUpdate()
-                        finish()
-                    }
+                val spot = MainListSpot(plan.firstVisible, plan.firstOffset, plan.selected)
+                val operation = saved?.operation
+                if (operation == null) {
+                    load(spot, plan.recreated)
+                } else {
+                    unsettled = operation
+                    list.headTo(spot)
+                    afterArrays { settle(operation, spot) }
                 }
             }
         }
@@ -123,7 +131,9 @@ class MainScreenStartup internal constructor(
         viewerResult = viewer,
         fields = screen.fields.saved(),
         away = screen.away.isOpen,
-        awaySeen = screen.away.isSeen
+        awaySeen = screen.away.isSeen,
+        defaultPosition = screen.list.defaultPosition,
+        operation = screen.operations.savedOperation() ?: unsettled
     )
 
     fun checkWorkspace() {
@@ -157,10 +167,10 @@ class MainScreenStartup internal constructor(
 
     internal fun abandon() {
         val state = runner.state
-        val cancelled = PdfOperationScreen.onFinishing(state.value)
-        cancelled?.let(runner::cancel)
+        val discarded = PdfOperationScreen.onFinishing(state.value)
+        discarded?.let(runner::discard)
         shell.abandonWorkspace {
-            if (cancelled != null) state.first { !it.isBusy || it.request?.id != cancelled }
+            if (discarded != null) state.first { !it.isBusy || it.request?.id != discarded }
             true
         }
     }
@@ -169,9 +179,60 @@ class MainScreenStartup internal constructor(
         val list = screen.list
         val version = list.arraysReading()
         scope.launch {
-            list.arraysRead(version, shell.readSavedArrays())
+            val pages = shell.readSavedPages()
+            shown = pages?.shown
+            list.arraysRead(version, pages?.arrays)
         }
     }
+
+    private fun load(spot: MainListSpot, recreated: Boolean, loaded: () -> Unit = {}) {
+        val operations = screen.operations
+        operations.reload(MainReload(spot.first, spot.offset, restorePrevious = !recreated, selected = spot.selected, thumbnailsFrom = 0)) {
+            if (recreated) afterArrays {
+                operations.hideUpdate()
+                if (spot.first != null && !(screenShell.hasWorkFile && work.hasSourceParts)) workspaceGone()
+                finish()
+                loaded()
+            }
+        }
+    }
+
+    private fun settle(operation: MainSavedOperation, spot: MainListSpot) {
+        val list = screen.list
+        val completed = shown?.takeIf { it.operation == operation.id }
+        if (completed != null) {
+            list.built = completed.built
+            list.defaultPosition = completed.defaultPosition
+            unsettled = null
+            load(MainListSpot(spot.first, spot.offset, completed.selected), recreated = true)
+            return
+        }
+        if (operation.rebuilds && !operation.cancelled) {
+            load(spot, recreated = true) { rebuild(operation.position) }
+            return
+        }
+        if (operation.rebuilds) list.built?.let(::fieldsBack)
+        if (!operation.cancelled) operation.edited?.let { viewer = it }
+        unsettled = null
+        load(spot, recreated = true)
+    }
+
+    private fun rebuild(position: Int?) {
+        val operations = screen.operations
+        operations.startWhenFree(MainStarter.FIELDS) {
+            unsettled = null
+            if (screenShell.hasWorkFile && (position != null || screen.list.built != screen.fields.layout())) operations.rebuild(position, MainStarter.FIELDS)
+        }
+    }
+
+    private fun fieldsBack(built: NupConfig) = screen.fields.restore(
+        built.rows.toString(),
+        built.cols.toString(),
+        built.marginMm.toString(),
+        landscape = built.isLandscape,
+        frame = built.drawFrame,
+        scale = ScaleMode.of(built.scaleIndividually, built.fitIndividually)
+    )
 
     private fun afterArrays(block: () -> Unit) {
         val list = screen.list
@@ -258,6 +319,7 @@ class MainScreenStartup internal constructor(
 
     private fun workspaceGone() {
         val list = screen.list
+        dropResults()
         work.clearWorkspace()
         list.workspaceCleared()
         screen.thumbnails.reset("workspaceFilesCleared")

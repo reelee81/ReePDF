@@ -13,6 +13,7 @@ import hu.reelee81.reepdf.core.PdfOperationState
 import hu.reelee81.reepdf.core.SettingsProfile
 import hu.reelee81.reepdf.core.SettingsStore
 import hu.reelee81.reepdf.core.SettingsValue
+import hu.reelee81.reepdf.core.SavedPages
 import hu.reelee81.reepdf.viewer.MainApplied
 import hu.reelee81.reepdf.viewer.MainArraysRead
 import hu.reelee81.reepdf.viewer.MainListCells
@@ -42,6 +43,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.junit.Assert.assertEquals
@@ -93,6 +96,27 @@ class BackgroundWalkTest {
 
     private class Timer(val at: Long, val block: () -> Unit)
 
+    private class Disk(private val scope: CoroutineScope) {
+        private val tasks = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+        var pages = 0
+
+        init {
+            scope.launch { for (task in tasks) task() }
+        }
+
+        fun clear(ready: suspend () -> Boolean) {
+            tasks.trySend { if (ready()) pages = 0 }
+        }
+
+        suspend fun awaitIdle() {
+            val done = CompletableDeferred<Unit>()
+            tasks.trySend { done.complete(Unit) }
+            done.await()
+        }
+
+        fun close() = scope.cancel()
+    }
+
     private class Walk(private val random: Random, private val name: String, private val reached: MutableMap<String, Int>) {
         private val scheduler = TestCoroutineScheduler()
         private val main = StandardTestDispatcher(scheduler)
@@ -103,6 +127,8 @@ class BackgroundWalkTest {
         private val outcomes = mutableListOf<String>()
         private val expectedOutcomes = mutableListOf<String>()
         private val strays = mutableListOf<String>()
+        private val disk = Disk(CoroutineScope(SupervisorJob() + main))
+        private var pages = 0
         private var operation: Operation? = null
         private var reading: Reading? = null
         private var isDrawing = false
@@ -128,6 +154,7 @@ class BackgroundWalkTest {
         fun close() {
             gone?.close()
             front.close()
+            disk.close()
         }
 
         private fun step() {
@@ -215,7 +242,7 @@ class BackgroundWalkTest {
             val cells = front.reads.removeFirstOrNull() ?: return
             story += "read"
             current.isDue = true
-            cells.complete(MainListCells(4, null, null, 595f, 842f))
+            cells.complete(MainListCells(disk.pages, null, null, 595f, 842f))
         }
 
         private fun drawSlowly() {
@@ -328,7 +355,7 @@ class BackgroundWalkTest {
             reading = null
             val current = operation ?: return reach(event)
             reach("$event during ${current.phase}")
-            current.isDiscarded = false
+            if (current.isDiscarded) reach("$event before a discarded operation has ended")
             if (current.phase == Phase.FOLLOWED) {
                 current.phase = Phase.ENDED
                 current.isHeld = false
@@ -355,6 +382,7 @@ class BackgroundWalkTest {
 
         private fun begin(phone: Phone, saved: MainWindowSaved?) {
             phone.awaits = operation != null
+            if (saved == null) pages = 0
             phone.create(saved)
             if (operation == null) reading = Reading(if (saved == null) Refill.QUIET else Refill.UPDATES)
         }
@@ -397,6 +425,7 @@ class BackgroundWalkTest {
                 current.isDue = false
                 current.phase = Phase.ENDED
                 current.isHeld = front.isStarted
+                if (current.ending == Ending.CHANGED && current.kind != PdfOperationKind.PRINT) pages = PAGES
                 if (!front.isStarted) reach("an end in the background: ${current.ending}") else if (front.isEnding) reach("an end while its screen is leaving")
             }
             if (current?.phase == Phase.ENDED && front.isStarted && !front.isEnding) taken(current, meetsTheScreen)
@@ -404,7 +433,7 @@ class BackgroundWalkTest {
             if (!refill.isDue) return
             refill.isDue = false
             refill.isRead = true
-            if (!front.isStarted || !isDrawing) finished(refill)
+            if (pages == 0 || !front.isStarted || !isDrawing) finished(refill)
         }
 
         private fun taken(current: Operation, meetsTheScreen: Boolean) {
@@ -447,6 +476,8 @@ class BackgroundWalkTest {
             expect("the operation is busy", operation?.isBusy == true, host.runner.state.value.isBusy)
             expect("the list is read", if (reading?.isRead == false) 1 else 0, front.reads.size)
             expect("the outcomes", expectedOutcomes, outcomes)
+            if (operation == null) expect("the files are there", pages, disk.pages)
+            if (operation == null && reading == null) expect("the pages are listed", pages, front.brain.list.count)
             if (front.isStarted) {
                 val current = operation
                 val covered = if (current == null) reading?.refill == Refill.UPDATES else if (current.isBusy) true else current.isCovered
@@ -570,8 +601,9 @@ class BackgroundWalkTest {
             fun launch(start: MainStart): Long? {
                 val launched = checkNotNull(operation)
                 return host.runner.start(start.kind, start.message, onCancelled = { launched.cleanup.await() }) {
+                    disk.awaitIdle()
                     when (launched.work.await()) {
-                        Ending.CHANGED -> Changed
+                        Ending.CHANGED -> Changed.also { if (start.kind != PdfOperationKind.PRINT) disk.pages = PAGES }
                         Ending.FAILED -> throw IllegalStateException("broken")
                         else -> null
                     }
@@ -616,6 +648,7 @@ class BackgroundWalkTest {
                     if (result === Changed) MainApplied(ARRAYS, 5, null, emptyList(), cleared = false, pageSizes = null) else null
 
                 override suspend fun readCells(reload: MainReload, per: Int, layout: NupConfig): MainListCells {
+                    disk.awaitIdle()
                     val cells = CompletableDeferred<MainListCells>()
                     reads += cells
                     return cells.await()
@@ -625,13 +658,13 @@ class BackgroundWalkTest {
 
                 override fun clearWorkspace() = Unit
 
-                override fun clearAll() = Unit
+                override fun clearAll() = disk.clear { true }
 
                 override fun cleanupOutput() = Unit
 
                 override fun cleanupLeftovers() = Unit
 
-                override suspend fun readArrays() = MainArraysRead(null, workspaceLeft = true)
+                override suspend fun readArrays() = MainArraysRead(null, workspaceLeft = disk.pages > 0)
 
                 override fun deliver(kind: PdfOperationKind?, result: PdfOperationResult?) {
                     outcomes += "print"
@@ -645,9 +678,9 @@ class BackgroundWalkTest {
 
                 override fun scrollRoot(y: Int) = Unit
 
-                override suspend fun readSavedArrays(): PageArrays? = null
+                override suspend fun readSavedPages(): SavedPages? = null
 
-                override fun abandonWorkspace(ready: suspend () -> Boolean) = Unit
+                override fun abandonWorkspace(ready: suspend () -> Boolean) = disk.clear(ready)
             }
 
             private inner class Shell : MainScreenShell {
@@ -758,6 +791,7 @@ class BackgroundWalkTest {
         const val SEEDS = 1_000
         const val STEPS = 120
         const val LEAST = 20
+        const val PAGES = 4
         const val WATCH_MS = 500L
         const val SLOW_MS = 8_000L
         const val START = 0
@@ -775,13 +809,15 @@ class BackgroundWalkTest {
         val COMMON = listOf(START, START, END, CANCEL, CLEANED, READ, DRAW, HOME, HOME, HOME, RECREATE, EXIT, SWEEP, ELAPSE, ELAPSE, LONG)
         val KINDS = listOf(PdfOperationKind.ROTATION, PdfOperationKind.EMPTY_PAGE, PdfOperationKind.PRINT)
         val ENDINGS = listOf(Ending.CHANGED, Ending.CHANGED, Ending.UNCHANGED, Ending.FAILED)
-        val ARRAYS = PageArrays(IntArray(4), IntArray(4) { 5 }, emptyMap())
+        val ARRAYS = PageArrays(IntArray(PAGES), IntArray(PAGES) { 5 }, emptyMap())
         val REACHED = listOf(
             "a cancelled operation", "a cancel after the end", "an end on its way at a hide", "a hide while the list is read again",
             "an end in the background: CHANGED", "an end in the background: UNCHANGED", "an end in the background: FAILED",
             "an end in the background: CANCELLED", "an end taken over on the return", "a list read again in the background",
             "a recreation", "a recreation during RUNNING", "a recreation during CANCELLING", "a recreation during ENDED", "a recreation during FOLLOWED",
-            "a recreation in the background during RUNNING", "a recreation in the background during ENDED", "an exit during RUNNING",
+            "a recreation in the background during RUNNING", "a recreation in the background during ENDED",
+            "a recreation before a discarded operation has ended", "a recreation in the background before a discarded operation has ended",
+            "an exit during RUNNING",
             "an exit during CANCELLING", "an exit during ENDED", "an exit during FOLLOWED", "an end while its screen is leaving",
             "an exit before the operation of an earlier screen has ended", "a swept away screen during RUNNING", "a swept away screen during FOLLOWED",
             "a start after a sweep during CANCELLING", "a start after a sweep during ENDED",

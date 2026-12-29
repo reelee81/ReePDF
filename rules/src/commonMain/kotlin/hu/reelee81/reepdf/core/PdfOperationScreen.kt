@@ -3,7 +3,7 @@ package hu.reelee81.reepdf.core
 object PdfOperationScreen {
     sealed interface FreshStart {
         data class ClearCache(val acknowledge: Long?) : FreshStart
-        data class Discard(val cancel: Long) : FreshStart
+        data object Discard : FreshStart
     }
 
     sealed interface Step {
@@ -21,11 +21,8 @@ object PdfOperationScreen {
         data class Discarded(override val id: Long) : Ended
     }
 
-    fun onFreshStart(state: PdfOperationState): FreshStart {
-        val request = state.request
-        return if (state.isBusy && request != null) FreshStart.Discard(request.id)
-        else FreshStart.ClearCache(request?.id)
-    }
+    fun onFreshStart(state: PdfOperationState): FreshStart =
+        if (state.isBusy) FreshStart.Discard else FreshStart.ClearCache(state.request?.id)
 
     fun isPending(state: PdfOperationState): Boolean = state !is PdfOperationState.Idle
 
@@ -35,7 +32,6 @@ object PdfOperationScreen {
         state: PdfOperationState,
         shownId: Long?,
         overlayOwned: Boolean,
-        discarding: Boolean,
         handedOverId: Long? = null
     ): Step {
         val request = state.request ?: return Step.Ignore
@@ -43,11 +39,11 @@ object PdfOperationScreen {
             return when {
                 shownId == request.id -> Step.Ignore
                 overlayOwned -> Step.Adopt(request.id)
-                else -> Step.Attach(request.id, request.message, discarding || state is PdfOperationState.Cancelling)
+                else -> Step.Attach(request.id, request.message, updateUi = state is PdfOperationState.Cancelling)
             }
         }
         if (handedOverId == request.id) return Step.Ignore
-        if (discarding) return Step.Discarded(request.id)
+        if (request.discarded) return Step.Discarded(request.id)
         return when (state) {
             is PdfOperationState.Done -> Step.Finish(request.id, state.result)
             is PdfOperationState.Failed -> Step.Fail(request.id, state.error)

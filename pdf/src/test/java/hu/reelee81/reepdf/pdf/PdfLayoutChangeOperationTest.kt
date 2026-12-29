@@ -9,6 +9,7 @@ import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PageArraysFile
 import hu.reelee81.reepdf.core.PageArraysFormat
+import hu.reelee81.reepdf.core.PagesShown
 import hu.reelee81.reepdf.core.PdfCropRect
 import hu.reelee81.reepdf.core.WorkFileBackup
 import java.io.File
@@ -195,6 +196,7 @@ class PdfLayoutChangeOperationTest {
         assertArrayEquals(intArrayOf(1, 2, 3), rotation)
         assertArrayEquals(intArrayOf(4, 5, 6), position)
         assertEquals("old layout", nup().readText())
+        assertFalse(File(dir, WorkFileBackup.UNFINISHED_NAME).exists())
 
         runBlocking { operation.restoreIfBackedUp() }
         assertEquals(3, pageCount(source()))
@@ -494,6 +496,24 @@ class PdfLayoutChangeOperationTest {
     }
 
     @Test
+    fun aStopRightAfterTheNewLayoutIsInPlaceKeepsItButOneBeforeItDoesNot() {
+        for (isInPlace in listOf(true, false)) {
+            writeSource(3)
+            nup().writeText("old layout")
+            val files = files().apply { operation = 12 }
+            files.begin {}
+            val work = File(dir, "nup_temp.pdf.part").apply { writeText("new layout") }
+            val arrays = PageArrays(intArrayOf(0, 1, 0), intArrayOf(5, 5, 9), emptyMap())
+            if (isInPlace) files.pages.replace(work, nup(), arrays, PagesShown(files.operation, emptySet(), null, 5))
+
+            files().backup.recover()
+
+            assertEquals(if (isInPlace) "new layout" else "old layout", nup().readText())
+            assertFalse(File(dir, WorkFileBackup.UNFINISHED_NAME).exists())
+        }
+    }
+
+    @Test
     fun aFailedSourceChangeLeavesTheOldPageArrays() {
         writeMarkedSource(5)
         val pages = PageArraysFile(dir)
@@ -558,6 +578,13 @@ class PdfLayoutChangeOperationTest {
     private fun pageWidths(file: File): List<Float> =
         PdfDocument(PdfReader(file)).use { pdf -> (1..pdf.numberOfPages).map { pdf.getPage(it).pageSize.width } }
 
+    private fun files() = PdfLayoutChangeOperation.Files(
+        dir,
+        sourceDir(),
+        nup(),
+        WorkFileBackup(dir, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf", PageArraysFile(dir))
+    )
+
     private fun operation(
         nupIndex: Int = 0,
         crop: PdfCropRect? = this.crop,
@@ -572,12 +599,7 @@ class PdfLayoutChangeOperationTest {
         progress: PdfLayoutChangeOperation.Progress = PdfLayoutChangeOperation.Progress({ 0L }, tickMs = 500L, idleMs = 1_000L),
         change: PdfLayoutChangeOperation.Change = PdfLayoutChangeOperation.Change.Crop(nupIndex, crop, applyToAll)
     ) = PdfLayoutChangeOperation(
-        files = PdfLayoutChangeOperation.Files(
-            dir,
-            sourceDir(),
-            nup(),
-            WorkFileBackup(dir, "source_temp", "nup_temp.pdf", "source_temp_copy", "nup_temp_copy.pdf", PageArraysFile(dir))
-        ),
+        files = files(),
         input = PdfLayoutChangeOperation.Input(
             change = change,
             perGroup = 2,

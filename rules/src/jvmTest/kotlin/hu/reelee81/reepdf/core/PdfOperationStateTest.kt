@@ -57,6 +57,25 @@ class PdfOperationStateTest {
     }
 
     @Test
+    fun aDiscardedOperationIsCancelledAndCarriesItsMarkToItsEnd() {
+        val error = IllegalStateException("restore failed")
+        val marked = first.copy(discarded = true)
+        val running = PdfOperationState.Idle.start(first)!!
+
+        for (busy in listOf(running, running.cancel(1L), running.discard(1L))) {
+            val stopped = busy.discard(1L)
+            assertEquals(PdfOperationState.Cancelling(marked), stopped)
+            assertEquals(PdfOperationState.Cancelled(marked), stopped.cancelled(1L))
+            assertEquals(PdfOperationState.Failed(marked, error), stopped.cancelFailed(1L, error))
+            assertSame(busy, busy.discard(2L))
+        }
+        val done = running.finish(1L)
+        assertSame(done, done.discard(1L))
+        assertSame(PdfOperationState.Idle, PdfOperationState.Idle.discard(1L))
+        assertEquals(PdfOperationState.Running(second), running.discard(1L).cancelled(1L).start(second))
+    }
+
+    @Test
     fun aFailedCancelCleanupEndsFailedOnlyForTheBusyOperation() {
         val error = IllegalStateException("restore failed")
         val cancelling = PdfOperationState.Idle.start(first)!!.cancel(1L)

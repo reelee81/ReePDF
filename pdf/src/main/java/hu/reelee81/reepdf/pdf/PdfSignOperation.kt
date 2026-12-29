@@ -64,7 +64,7 @@ class PdfSignOperation(
                 report = report,
                 onCancel = tracker::cancel
             ) {
-                files.backup.backup { job?.ensureActive() }
+                files.begin { job?.ensureActive() }
                 backedUp = true
 
                 try {
@@ -124,7 +124,7 @@ class PdfSignOperation(
                         progressStage = tracker::stage,
                         warn = warn
                     )
-                    files.pages.replace(work, files.nup, PageArrays(rotation, position, crops))
+                    files.complete(work, PageArrays(rotation, position, crops), emptyList(), input.config, input.defaultPosition)
 
                     PdfLayoutChangeOperation.Result(
                         crops, rotation, position, input.defaultPosition, input.config,

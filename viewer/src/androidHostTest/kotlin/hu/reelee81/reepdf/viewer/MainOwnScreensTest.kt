@@ -562,7 +562,7 @@ class MainOwnScreensTest {
 
         assertFalse(state.isRestored)
         assertEquals(listOf("journal read $EDITED", "journal begin $EDITED false"), calls.filter { it.startsWith("journal ") }.sortedDescending())
-        assertTrue(calls.none { it == "reload" || it == "readSavedArrays" || it == "observe" || it.startsWith("notify") })
+        assertTrue(calls.none { it == "reload" || it == "readSavedPages" || it == "observe" || it.startsWith("notify") })
         calls.clear()
 
         viewer().onCancelWait()

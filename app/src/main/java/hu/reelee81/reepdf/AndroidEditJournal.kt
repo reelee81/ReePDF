@@ -43,7 +43,7 @@ class AndroidEditJournal private constructor(private val file: EditJournalFile) 
         fun of(context: Context): AndroidEditJournal {
             val app = context.applicationContext
             return instance ?: synchronized(this) {
-                instance ?: AndroidEditJournal(EditJournalFile(CoroutineScope(SupervisorJob() + Dispatchers.IO)) { File(app.cacheDir, NAME) })
+                instance ?: AndroidEditJournal(EditJournalFile(CoroutineScope(SupervisorJob() + Dispatchers.IO)) { File(PdfOperations.of(app).folder.create(), NAME) })
                     .also { instance = it }
             }
         }

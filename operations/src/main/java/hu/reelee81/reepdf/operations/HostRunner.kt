@@ -18,6 +18,8 @@ class HostRunner(private val runner: PdfOperationRunner) : MainScreenRunner {
 
     override fun cancel(id: Long) = runner.cancel(id)
 
+    override fun discard(id: Long) = runner.discard(id)
+
     override fun acknowledge(id: Long) = runner.acknowledge(id)
 
     override fun handOver(id: Long) = runner.handOver(id)

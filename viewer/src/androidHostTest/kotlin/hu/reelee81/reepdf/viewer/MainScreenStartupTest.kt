@@ -7,12 +7,14 @@ import hu.reelee81.reepdf.core.MainDialog
 import hu.reelee81.reepdf.core.MainField
 import hu.reelee81.reepdf.core.MainPlacerResult
 import hu.reelee81.reepdf.core.MainSavedFields
+import hu.reelee81.reepdf.core.MainSavedOperation
 import hu.reelee81.reepdf.core.MainScreenSaved
 import hu.reelee81.reepdf.core.MainSettings
 import hu.reelee81.reepdf.core.MainValues
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PageSelection
+import hu.reelee81.reepdf.core.PagesShown
 import hu.reelee81.reepdf.core.PdfCrops
 import hu.reelee81.reepdf.core.PdfOperationKind
 import hu.reelee81.reepdf.core.ScaleMode
@@ -99,10 +101,183 @@ class MainScreenStartupTest {
     }
 
     @Test
+    fun theSavedStateNamesTheOperationThatHasNotBeenTakenOver() {
+        assertSavedOperation(null)
+        list.defaultPosition = 4
+        assertEquals(4, startup.saved(null).defaultPosition)
+        runner.start(PdfOperationKind.LAYOUT, "Layout")
+        assertSavedOperation(listOf(1L, true, false, null))
+        runner.cancel(1)
+        assertSavedOperation(listOf(1L, true, true, null))
+        runner.cancelled()
+        assertSavedOperation(listOf(1L, true, true, null))
+        runner.acknowledge(1)
+        assertSavedOperation(null)
+
+        assertTrue(operations.rebuild(6, MainStarter.FIELDS))
+        assertSavedOperation(listOf(2L, true, false, 6))
+        runner.finish(null)
+        runner.acknowledge(2)
+        runner.start(PdfOperationKind.SIGN, "Signing")
+        assertSavedOperation(listOf(3L, false, false, null))
+    }
+
+    @Test
+    fun theDefaultPositionComesBackAsItWasLeftNotAsItWasLastStored() {
+        list.defaultPosition = 4
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = null))
+        assertEquals(4, list.defaultPosition)
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = null, defaultPosition = 2))
+        assertEquals(2, list.defaultPosition)
+    }
+
+    @Test
+    fun aRecreatedScreenKeepsThePositionOfTheProfileItsRunningOperationBuilds() {
+        runner.start(PdfOperationKind.LAYOUT, "Layout")
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = null, operation = MainSavedOperation(1, rebuilds = true, cancelled = false, position = 8)))
+        assertSavedOperation(listOf(1L, true, false, 8))
+    }
+
+    @Test
+    fun aDeathAfterAnOperationIsSettledByThePagesOnTheDisk() {
+        val operation = MainSavedOperation(77, rebuilds = true, cancelled = false, position = 3)
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = null, operation = operation))
+        settle()
+        assertTrue(operations.blocked)
+        assertEquals(emptyList<MainReload>(), work.reloads)
+        val again = startup.saved(null)
+        assertSame(operation, again.operation)
+        assertRecord(MainScreenSaved.Spot(0, 0, 0), first = 12, offset = -240, selected = setOf(1, 3))
+
+        val built = BUILT.copy(rows = 7)
+        startupShell.arraysArrive(ARRAYS, PagesShown(77, setOf(5), built, 9))
+        settle()
+        assertReload(work.reloads.single(), first = 12, offset = -240, restorePrevious = false, selected = setOf(5), thumbnailsFrom = 0)
+        assertEquals(listOf(built, 9), listOf(list.built, list.defaultPosition))
+        work.releaseReload()
+        settle()
+        assertTrue(startup.done)
+        assertFalse(operations.rebuilding)
+        assertSavedOperation(null)
+    }
+
+    @Test
+    fun anInterruptedLayoutStartsAgainWithItsPositionAndUntilThenItIsSavedAgain() {
+        val operation = MainSavedOperation(77, rebuilds = true, cancelled = false, position = 3)
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = null, operation = operation))
+        startupShell.arraysArrive(ARRAYS, PagesShown(76, setOf(5), BUILT.copy(rows = 7), 9))
+        settle()
+        assertReload(work.reloads.single(), first = 12, offset = -240, restorePrevious = false, selected = setOf(1, 3), thumbnailsFrom = 0)
+        assertEquals(BUILT, list.built)
+        assertSame(operation, startup.saved(null).operation)
+        assertFalse(operations.rebuilding)
+        work.releaseReload()
+        settle()
+        assertTrue(operations.rebuilding)
+        assertSavedOperation(listOf(1L, true, false, 3))
+    }
+
+    @Test
+    fun anInterruptedEditIsAppliedAgainAndIsSavedUntilThen() {
+        val operation = MainSavedOperation(77, rebuilds = false, cancelled = false, edited = EDITED)
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = null, operation = operation))
+        settle()
+        assertEquals(listOf(operation, null), startup.saved(null).let { listOf(it.operation, it.viewerResult) })
+        startupShell.arraysArrive(ARRAYS, PagesShown(76, setOf(5), BUILT, 9))
+        settle()
+        assertReload(work.reloads.single(), first = 12, offset = -240, restorePrevious = false, selected = setOf(1, 3), thumbnailsFrom = 0)
+        assertEquals(listOf(null, EDITED), startup.saved(null).let { listOf(it.operation, it.viewerResult) })
+        assertFalse("viewer $EDITED" in calls)
+        work.releaseReload()
+        settle()
+        assertEquals(1, calls.count { it == "viewer $EDITED" })
+        assertNull(startup.saved(null).viewerResult)
+    }
+
+    @Test
+    fun aRecreatedScreenTellsWhenThePagesItShowedAreGone() {
+        for ((nup, parts) in listOf(true to true, true to false, false to true, false to false)) for (hadPages in listOf(true, false)) {
+            calls.clear()
+            shell.hasWorkFile = nup
+            work.hasSourceParts = parts
+            startup.restore(record(placer = null, crop = null, viewer = null, fields = null, first = if (hadPages) 12 else MainScreenSaved.NO_POSITION))
+            startupShell.arraysArrive(null)
+            settle()
+            work.releaseReload()
+            settle()
+            assertEquals("$nup $parts $hadPages", hadPages && !(nup && parts), "tell WorkspaceCleared" in calls)
+            assertEquals("$nup $parts $hadPages", hadPages && !(nup && parts), "clearWorkspace" in calls)
+            assertFalse(operations.blocked)
+        }
+    }
+
+    @Test
+    fun whatWaitedForThePagesThatAreGoneIsDroppedWithThem() {
+        val interrupted = MainSavedOperation(77, rebuilds = false, cancelled = false, edited = EDITED)
+        val waiting = mapOf(
+            "placed signature" to record(placer = SIGNED, crop = null, viewer = null, fields = null),
+            "open chooser" to record(placer = MainPlacerResult.cancelled(SIGNATURE), crop = null, viewer = null, fields = null),
+            "saved edit" to record(placer = null, crop = null, viewer = EDITED, fields = null),
+            "interrupted edit" to record(placer = null, crop = null, viewer = null, fields = null, operation = interrupted)
+        )
+        shell.hasWorkFile = false
+        work.hasSourceParts = false
+        for ((name, saved) in waiting) {
+            calls.clear()
+            startup.restore(saved)
+            startupShell.arraysArrive(null)
+            settle()
+            work.releaseReload()
+            settle()
+            assertEquals(name, listOf("tell WorkspaceCleared"), calls.filter { it.startsWith("tell ") })
+            assertResults()
+            assertFalse(name, startup.hasResults)
+        }
+    }
+
+    @Test
+    fun aFinishedEditIsNotAppliedAgain() = assertNotAppliedAgain(MainSavedOperation(77, rebuilds = false, cancelled = false, edited = EDITED), writer = 77)
+
+    @Test
+    fun aCancelledEditIsNotAppliedAgain() = assertNotAppliedAgain(MainSavedOperation(77, rebuilds = false, cancelled = true, edited = EDITED), writer = 76)
+
+    private fun assertNotAppliedAgain(operation: MainSavedOperation, writer: Long) {
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = null, operation = operation))
+        startupShell.arraysArrive(ARRAYS, PagesShown(writer, emptySet(), BUILT, 9))
+        settle()
+        work.releaseReload()
+        settle()
+        assertTrue(startup.done)
+        assertFalse(calls.any { it.startsWith("viewer ") })
+        assertNull(startup.saved(null).viewerResult)
+    }
+
+    @Test
+    fun theSavedStateHoldsTheEditOfARunningEditOnly() {
+        assertTrue(operations.applyEdits(EDITED) { runner.start(it.kind, it.message) })
+        assertEquals(EDITED, startup.saved(null).operation?.edited)
+        runner.finish(null)
+        runner.acknowledge(1)
+        runner.start(PdfOperationKind.SIGN, "Signing")
+        assertNull(startup.saved(null).operation?.edited)
+    }
+
+    @Test
+    fun aRecreatedScreenKeepsTheEditItsRunningOperationApplies() {
+        runner.start(PdfOperationKind.VIEWER_EDIT, "Layout")
+        val operation = MainSavedOperation(1, rebuilds = false, cancelled = false, edited = EDITED)
+        startup.restore(record(placer = null, crop = null, viewer = null, fields = null, operation = operation))
+        assertEquals(EDITED, startup.saved(null).operation?.edited)
+    }
+
+    private fun assertSavedOperation(expected: List<Any?>?) =
+        assertEquals(expected, startup.saved(null).operation?.let { listOf(it.id, it.rebuilds, it.cancelled, it.position) })
+
+    @Test
     fun aRecreatedScreenRestoresBehindTheUpdateWindowAndObservesOnlyAfterTheArrays() {
         startup.restore(record(placer = null, crop = null, viewer = null, fields = null))
         settle()
-        assertCalls("notify Updating -2", "resetProgress", "reload", "scrollRoot 291", "readSavedArrays")
+        assertCalls("notify Updating -2", "resetProgress", "reload", "scrollRoot 291", "readSavedPages")
         assertReload(work.reloads.single(), first = 12, offset = -240, restorePrevious = false, selected = setOf(1, 3), thumbnailsFrom = 0)
         assertEquals(BUILT, list.built)
         assertTrue(operations.blocked)
@@ -589,7 +764,7 @@ class MainScreenStartupTest {
         runner.start(PdfOperationKind.SIGN, "Signing")
         calls.clear()
         state.destroyed(finishing = true, newest = true)
-        assertCalls("render shutdown", "cancel 1", "abandonWorkspace")
+        assertCalls("render shutdown", "discard 1", "abandonWorkspace")
         var ready: Boolean? = null
         scope.launch { ready = startupShell.ready?.invoke() }
         settle()
@@ -919,9 +1094,12 @@ class MainScreenStartupTest {
         viewer: String?,
         fields: MainSavedFields?,
         away: Boolean = false,
-        awaySeen: Boolean = false
+        awaySeen: Boolean = false,
+        defaultPosition: Int? = null,
+        operation: MainSavedOperation? = null,
+        first: Int = 12
     ) = MainScreenSaved(
-        spot = MainScreenSaved.Spot(12, -240, 291),
+        spot = MainScreenSaved.Spot(first, -240, 291),
         selection = PageSelection.of(8, listOf(1, 3)).toLongArray(),
         built = BUILT,
         savePath = null,
@@ -931,7 +1109,9 @@ class MainScreenStartupTest {
         viewerResult = viewer,
         fields = fields,
         away = away,
-        awaySeen = awaySeen
+        awaySeen = awaySeen,
+        defaultPosition = defaultPosition,
+        operation = operation
     )
 
     private fun savedFields(
@@ -960,7 +1140,7 @@ class MainScreenStartupTest {
     private class FakeShell(private val calls: MutableList<String>) : MainScreenShell {
         override val templates = TEMPLATES
         override val languages = listOf(FileNameTemplates("Label_1_", "Label_2_"), TEMPLATES)
-        override val hasWorkFile = true
+        override var hasWorkFile = true
 
         override fun clearFocus(fields: List<MainField>) = Unit
 

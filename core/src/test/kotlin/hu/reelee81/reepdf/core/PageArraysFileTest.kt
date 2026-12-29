@@ -31,6 +31,13 @@ class PageArraysFileTest {
         crops = mapOf(3 to PdfCropRect(0f, 0f, 1f, 0.54426754f))
     )
 
+    private val shown = PagesShown(
+        operation = 1_798_502_400_123,
+        selected = setOf(0, 3, 9),
+        built = NupConfig(2, 3, 5, isLandscape = true, drawFrame = false, scaleIndividually = true, fitIndividually = false),
+        defaultPosition = 7
+    )
+
     @Test
     fun theArraysComeBackForTheWorkFileTheyWereWrittenWith() {
         val dir = temp.newFolder()
@@ -219,8 +226,9 @@ class PageArraysFileTest {
     fun everyCutAndEveryChangedByteIsRejected() {
         val dir = temp.newFolder()
         val target = File(dir, "nup.pdf").apply { writeText("layout one") }
-        val bytes = PageArraysFormat.encode(WorkFileIdentity.of(target)!!, arrays)
+        val bytes = PageArraysFormat.encode(WorkFileIdentity.of(target)!!, arrays, shown)
         assertEquals(arrays, PageArraysFormat.decode(bytes)!!.arrays)
+        assertEquals(shown, PageArraysFormat.decode(bytes)!!.shown)
 
         for (size in bytes.indices) assertNull("cut at $size", PageArraysFormat.decode(bytes.copyOf(size)))
         for (index in bytes.indices) {
@@ -238,10 +246,44 @@ class PageArraysFileTest {
 
         assertNotNull(PageArraysFormat.decode(withChecksum(body)))
         assertNull(PageArraysFormat.decode(withChecksum(body.copyOf().also { it[0] = 'X'.code.toByte() })))
-        assertNull(PageArraysFormat.decode(withChecksum(body.copyOf().also { it[4] = 2 })))
+        for (version in listOf(1, 3)) assertNull(PageArraysFormat.decode(withChecksum(body.copyOf().also { it[4] = version.toByte() })))
         val countAt = 4 + 1 + 8 + 32
         assertNull(PageArraysFormat.decode(withChecksum(body.copyOf().also { it[countAt] = 0x7f })))
         assertNull(PageArraysFormat.decode(withChecksum(body.copyOf().also { it[countAt + 4] = 2 })))
+    }
+
+    @Test
+    fun whatTheScreenShowsWithThePagesComesBackWithThem() {
+        val dir = temp.newFolder()
+        val target = File(dir, "nup.pdf")
+        val pages = PageArraysFile(dir)
+        val everything = PagesShown(Long.MAX_VALUE, (0 until 30_000).toSet(), shown.built, 9)
+
+        for (expected in listOf(shown, PagesShown(1, emptySet(), null, 5), everything)) {
+            pages.replace(work(dir, "layout ${expected.operation}"), target, arrays, expected)
+            assertEquals(expected, pages.readSaved(target)!!.shown)
+            assertEquals(arrays, pages.read(target))
+        }
+        assertTrue(pages.file.length() < 30_000 / 8 + 200)
+        pages.replace(work(dir, "layout without it"), target, arrays)
+        assertNull(pages.readSaved(target)!!.shown)
+    }
+
+    @Test
+    fun aBrokenLayoutOrSelectionSizeIsRejectedEvenWithAValidChecksum() {
+        val dir = temp.newFolder()
+        val target = File(dir, "nup.pdf").apply { writeText("layout one") }
+        val identity = WorkFileIdentity.of(target)!!
+        val start = PageArraysFormat.encode(identity, arrays).size - Int.SIZE_BYTES
+        val body = PageArraysFormat.encode(identity, arrays, shown).let { it.copyOf(it.size - Int.SIZE_BYTES) }
+        val builtAt = start + Long.SIZE_BYTES + Int.SIZE_BYTES
+        val selectedAt = builtAt + 1 + 7 * Int.SIZE_BYTES
+        assertEquals(listOf(7, 2), listOf(body[builtAt].toInt(), body[selectedAt + 3].toInt()))
+
+        assertNull(PageArraysFormat.decode(withChecksum(body.copyOf().also { it[builtAt] = 6 })))
+        assertNull(PageArraysFormat.decode(withChecksum(body.copyOf().also { it[selectedAt] = 0x7f })))
+        assertNull(PageArraysFormat.decode(withChecksum(body.copyOf().also { it[selectedAt] = -1 })))
+        assertNull(PageArraysFormat.decode(withChecksum(body.copyOf().also { it[selectedAt + 3] = 1 })))
     }
 
     @Test
@@ -251,7 +293,7 @@ class PageArraysFileTest {
         val identity = WorkFileIdentity.of(target)!!
         val twoCrops = PageArrays(intArrayOf(), intArrayOf(), mapOf(1 to PdfCropRect(0f, 0f, 1f, 0.5f), 2 to PdfCropRect(0f, 0f, 1f, 0.5f)))
         val body = PageArraysFormat.encode(identity, twoCrops).let { it.copyOf(it.size - Int.SIZE_BYTES) }
-        val secondIndexAt = body.size - 20
+        val secondIndexAt = body.size - 21
         assertEquals(2, body[secondIndexAt + 3].toInt())
 
         assertNull(PageArraysFormat.decode(withChecksum(body.copyOf().also { it[secondIndexAt + 3] = 1 })))

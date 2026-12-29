@@ -16,10 +16,12 @@ import hu.reelee81.reepdf.core.MainSavedValue
 import hu.reelee81.reepdf.core.MainTheme
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.PageArrays
+import hu.reelee81.reepdf.core.PagesShown
 import hu.reelee81.reepdf.core.PdfOperationKind
 import hu.reelee81.reepdf.core.PdfOperationRequest
 import hu.reelee81.reepdf.core.PdfOperationResult
 import hu.reelee81.reepdf.core.PdfOperationState
+import hu.reelee81.reepdf.core.SavedPages
 import hu.reelee81.reepdf.core.SharedFiles
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -99,6 +101,11 @@ internal class FakeRunner(private val calls: MutableList<String>) : MainScreenRu
     override fun cancel(id: Long) {
         calls += "cancel $id"
         update { it.cancel(id) }
+    }
+
+    override fun discard(id: Long) {
+        calls += "discard $id"
+        update { it.discard(id) }
     }
 
     override fun acknowledge(id: Long) {
@@ -439,7 +446,7 @@ internal class FakeDialogShell(private val calls: MutableList<String>) : MainDia
 }
 
 internal class FakeStartup(private val calls: MutableList<String>) : MainStartupShell {
-    private val savedArrays = CompletableDeferred<PageArrays?>()
+    private val savedPages = CompletableDeferred<SavedPages?>()
 
     var workspace = MainWorkspaceRead(nup = true, parts = true, current = true)
     var workspaceRead: CompletableDeferred<Unit>? = null
@@ -458,13 +465,13 @@ internal class FakeStartup(private val calls: MutableList<String>) : MainStartup
         reads(work, files)
     }
 
-    fun arraysArrive(arrays: PageArrays?) {
-        savedArrays.complete(arrays)
+    fun arraysArrive(arrays: PageArrays?, shown: PagesShown? = null) {
+        savedPages.complete(arrays?.let { SavedPages(it, shown) })
     }
 
-    override suspend fun readSavedArrays(): PageArrays? {
-        calls += "readSavedArrays"
-        return savedArrays.await()
+    override suspend fun readSavedPages(): SavedPages? {
+        calls += "readSavedPages"
+        return savedPages.await()
     }
 
     override suspend fun readWorkspace(): MainWorkspaceRead {

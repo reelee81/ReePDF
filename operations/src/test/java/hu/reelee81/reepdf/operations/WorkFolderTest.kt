@@ -62,7 +62,7 @@ class WorkFolderTest {
     }
 
     @Test
-    fun aRestoredBackupKeepsTheIncomingAndTheSharedFileAndDropsTheRest() {
+    fun aRestoredBackupKeepsTheIncomingTheSharedAndTheEditedFileAndDropsTheRest() {
         folder.create()
         folder.source.mkdirs()
         File(folder.source, "0001.pdf").writeText("part")
@@ -70,6 +70,7 @@ class WorkFolderTest {
         folder.backup.backup()
         val incoming = folder.newIncoming().apply { writeText("incoming") }
         folder.output.mkdirs()
+        val edited = folder.newEdited().apply { writeText("edited") }
         File(folder.source, "0001.pdf").writeText("changed part")
         folder.nup.writeText("changed nup")
         File(root, "nup_temp.pdf.part").writeText("half")
@@ -77,6 +78,6 @@ class WorkFolderTest {
         assertTrue(folder.backup.restore())
 
         assertEquals(listOf("nup", "part"), listOf(folder.nup, File(folder.source, "0001.pdf")).map { it.readText() })
-        assertEquals(setOf(incoming.name, "nup_temp.pdf", "source_temp", "output"), root.list().orEmpty().toSet() - PageArraysFile.NAME)
+        assertEquals(setOf(incoming.name, edited.name, "nup_temp.pdf", "source_temp", "output"), root.list().orEmpty().toSet() - PageArraysFile.NAME)
     }
 }

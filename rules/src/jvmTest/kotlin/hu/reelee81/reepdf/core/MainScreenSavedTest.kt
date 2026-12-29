@@ -154,6 +154,28 @@ class MainScreenSavedTest {
     }
 
     @Test
+    fun theDefaultPositionAndTheRunningOperationComeBack() {
+        for (operation in listOf(
+            MainSavedOperation(1_798_502_400_123, rebuilds = true, cancelled = false, position = 0),
+            MainSavedOperation(2, rebuilds = false, cancelled = true, position = null),
+            MainSavedOperation(3, rebuilds = false, cancelled = false, edited = "/cache/work/edited_1.pdf")
+        )) {
+            val saved = MainScreenSaved(
+                spot = null, selection = null, built = null, savePath = null, saveName = null, placer = null, crop = null, viewerResult = null, fields = null,
+                away = false, awaySeen = false, defaultPosition = 3, operation = operation
+            )
+            val read = MainScreenSaved.read(MapReader(written(saved)))
+            assertEquals(3, read.defaultPosition)
+            assertEquals(
+                listOf(operation.id, operation.rebuilds, operation.cancelled, operation.position, operation.edited),
+                read.operation?.let { listOf(it.id, it.rebuilds, it.cancelled, it.position, it.edited) }
+            )
+        }
+        val empty = MainScreenSaved.read(MapReader(emptyMap()))
+        assertEquals(listOf(null, null), listOf(empty.defaultPosition, empty.operation))
+    }
+
+    @Test
     fun theSelectionBytesAreTheBitSetBytes() {
         val random = Random(20261201)
         val patterns = listOf(

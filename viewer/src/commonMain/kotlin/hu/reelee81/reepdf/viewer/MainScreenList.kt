@@ -168,14 +168,9 @@ class MainScreenList internal constructor(
     }
 
     fun savedSelection(): LongArray {
-        heading?.let { spot ->
-            val chosen = spot.selected.orEmpty()
-            return PageSelection.of((chosen.maxOrNull() ?: -1) + 1, chosen).toLongArray()
-        }
-        val order = if (dragging) Order(NO_DRAG, NO_DRAG, slotsBeforeDrag) else order()
-        val chosen = selection
-        if (order.isIdentity) return chosen.toLongArray()
-        return PageSelection.of(count, (0 until count).filter { order.group(it) in chosen }).toLongArray()
+        val spot = heading ?: return selection.toLongArray()
+        val chosen = spot.selected.orEmpty()
+        return PageSelection.of((chosen.maxOrNull() ?: -1) + 1, chosen).toLongArray()
     }
 
     fun savedSpot(live: MainScreenSaved.Spot?): MainScreenSaved.Spot? {

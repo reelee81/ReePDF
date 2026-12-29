@@ -11,6 +11,7 @@ import org.junit.Test
 class PdfOperationScreenTest {
     private val idle: PdfOperationState = PdfOperationState.Idle
     private val request = PdfOperationRequest(4L, PdfOperationKind.CROP, "crop")
+    private val discarded = request.copy(discarded = true)
     private val running = PdfOperationState.Running(request, 30)
     private val cancelling = PdfOperationState.Cancelling(request)
     private val done = PdfOperationState.Done(request)
@@ -28,8 +29,8 @@ class PdfOperationScreenTest {
 
     @Test
     fun aFreshStartDuringAnOperationDiscardsItInsteadOfDeletingItsFiles() {
-        assertEquals(FreshStart.Discard(4L), PdfOperationScreen.onFreshStart(running))
-        assertEquals(FreshStart.Discard(4L), PdfOperationScreen.onFreshStart(cancelling))
+        assertEquals(FreshStart.Discard, PdfOperationScreen.onFreshStart(running))
+        assertEquals(FreshStart.Discard, PdfOperationScreen.onFreshStart(cancelling))
     }
 
     @Test
@@ -47,46 +48,48 @@ class PdfOperationScreenTest {
 
     @Test
     fun theScreenThatStartedTheOperationAdoptsItAndThenIgnoresRepeats() {
-        assertEquals(Step.Adopt(4L), PdfOperationScreen.step(running, shownId = null, overlayOwned = true, discarding = false))
-        assertEquals(Step.Ignore, PdfOperationScreen.step(running, shownId = 4L, overlayOwned = true, discarding = false))
-        assertEquals(Step.Ignore, PdfOperationScreen.step(cancelling, shownId = 4L, overlayOwned = true, discarding = false))
+        assertEquals(Step.Adopt(4L), PdfOperationScreen.step(running, shownId = null, overlayOwned = true))
+        assertEquals(Step.Ignore, PdfOperationScreen.step(running, shownId = 4L, overlayOwned = true))
+        assertEquals(Step.Ignore, PdfOperationScreen.step(cancelling, shownId = 4L, overlayOwned = true))
     }
 
     @Test
     fun aRecreatedScreenShowsTheMatchingDialog() {
-        assertEquals(Step.Attach(4L, "crop", updateUi = false), PdfOperationScreen.step(running, null, overlayOwned = false, discarding = false))
-        assertEquals(Step.Attach(4L, "crop", updateUi = true), PdfOperationScreen.step(cancelling, null, overlayOwned = false, discarding = false))
-        assertEquals(Step.Attach(4L, "crop", updateUi = true), PdfOperationScreen.step(running, null, overlayOwned = false, discarding = true))
+        assertEquals(Step.Attach(4L, "crop", updateUi = false), PdfOperationScreen.step(running, null, overlayOwned = false))
+        assertEquals(Step.Attach(4L, "crop", updateUi = true), PdfOperationScreen.step(cancelling, null, overlayOwned = false))
+        assertEquals(Step.Attach(4L, "crop", updateUi = true), PdfOperationScreen.step(PdfOperationState.Cancelling(discarded), null, overlayOwned = false))
     }
 
     @Test
     fun eachEndingLeadsToItsOwnHandling() {
         val result = object : PdfOperationResult {}
 
-        assertEquals(Step.Finish(4L, result), PdfOperationScreen.step(PdfOperationState.Done(request, result), 4L, overlayOwned = true, discarding = false))
-        assertEquals(Step.Fail(4L, error), PdfOperationScreen.step(failed, 4L, overlayOwned = true, discarding = false))
-        assertEquals(Step.Restore(4L), PdfOperationScreen.step(cancelled, 4L, overlayOwned = true, discarding = false))
-        assertEquals(Step.Restore(4L), PdfOperationScreen.step(cancelled, null, overlayOwned = false, discarding = false))
+        assertEquals(Step.Finish(4L, result), PdfOperationScreen.step(PdfOperationState.Done(request, result), 4L, overlayOwned = true))
+        assertEquals(Step.Fail(4L, error), PdfOperationScreen.step(failed, 4L, overlayOwned = true))
+        assertEquals(Step.Restore(4L), PdfOperationScreen.step(cancelled, 4L, overlayOwned = true))
+        assertEquals(Step.Restore(4L), PdfOperationScreen.step(cancelled, null, overlayOwned = false))
     }
 
     @Test
     fun aDiscardedOperationEndsAsDiscardedWhateverItsEnding() {
-        listOf(done, failed, cancelled).forEach {
-            assertEquals(Step.Discarded(4L), PdfOperationScreen.step(it, 4L, overlayOwned = true, discarding = true))
+        val endings = listOf(PdfOperationState.Done(discarded), PdfOperationState.Failed(discarded, error), PdfOperationState.Cancelled(discarded))
+        for (ending in endings) {
+            assertEquals(Step.Discarded(4L), PdfOperationScreen.step(ending, 4L, overlayOwned = true))
+            assertEquals(Step.Discarded(4L), PdfOperationScreen.step(ending, null, overlayOwned = false))
         }
     }
 
     @Test
     fun anEndingAlreadyHandedOverIsNotHandledAgain() {
         listOf(done, failed, cancelled).forEach {
-            assertEquals(Step.Ignore, PdfOperationScreen.step(it, null, overlayOwned = false, discarding = false, handedOverId = 4L))
+            assertEquals(Step.Ignore, PdfOperationScreen.step(it, null, overlayOwned = false, handedOverId = 4L))
         }
-        assertEquals(Step.Restore(4L), PdfOperationScreen.step(cancelled, null, overlayOwned = false, discarding = false, handedOverId = 3L))
-        assertEquals(Step.Adopt(4L), PdfOperationScreen.step(running, null, overlayOwned = true, discarding = false, handedOverId = 4L))
+        assertEquals(Step.Restore(4L), PdfOperationScreen.step(cancelled, null, overlayOwned = false, handedOverId = 3L))
+        assertEquals(Step.Adopt(4L), PdfOperationScreen.step(running, null, overlayOwned = true, handedOverId = 4L))
     }
 
     @Test
     fun anIdleStateNeedsNothing() {
-        assertEquals(Step.Ignore, PdfOperationScreen.step(idle, 4L, overlayOwned = true, discarding = true))
+        assertEquals(Step.Ignore, PdfOperationScreen.step(idle, 4L, overlayOwned = true))
     }
 }

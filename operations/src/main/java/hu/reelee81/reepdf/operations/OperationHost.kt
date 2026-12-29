@@ -12,6 +12,7 @@ import hu.reelee81.reepdf.pdf.PdfLayoutChangeOperation
 import hu.reelee81.reepdf.pdf.PdfSourceParts
 import hu.reelee81.reepdf.viewer.MainOperationBackup
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +26,7 @@ class OperationHost(
     val clock: () -> Long,
     private val warn: (source: String, message: String, error: Throwable) -> Unit
 ) {
-    val runner = PdfOperationRunner(CoroutineScope(SupervisorJob() + main), keepAlive)
+    val runner = PdfOperationRunner(CoroutineScope(SupervisorJob() + main), keepAlive, firstId = System.currentTimeMillis())
 
     val cleaner = WorkFileCleaner(CoroutineScope(SupervisorJob() + Dispatchers.IO))
 
@@ -33,11 +34,29 @@ class OperationHost(
 
     val workspace = WorkspacePresence()
 
+    private val recovered = CompletableDeferred<Unit>()
+
     private var outputs = 0
+
+    init {
+        cleaner.afterEarlier {
+            try {
+                folder.backup.recover()
+            } finally {
+                recovered.complete(Unit)
+            }
+        }
+    }
+
+    suspend fun awaitRecovery() = recovered.await()
 
     fun clearAll(ready: suspend () -> Boolean = { true }) {
         workspace.cleared()
-        cleaner.clear(folder::create, folder::isIncoming, ready)
+        cleaner.clear(folder::create, folder::isIncoming, {
+            runCatching { folder.backup.forget() }
+            ready().also { if (it) runCatching { folder.backup.recover() } }
+        })
+        folder.cache?.let { cleaner.clear(it, folder::isRoot) }
     }
 
     fun clearWorkspace() {
@@ -91,6 +110,7 @@ class OperationHost(
             OpenViewerDocuments.awaitClosing()
             cleaner.awaitIdle()
             withContext(Dispatchers.IO) { folder.create() }
+            runner.state.value.request?.let { folder.files.operation = it.id }
             val result = try {
                 work(report)
             } catch (e: CancellationException) {

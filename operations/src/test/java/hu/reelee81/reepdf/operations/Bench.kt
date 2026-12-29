@@ -15,6 +15,7 @@ import hu.reelee81.reepdf.core.PdfOperationKind
 import hu.reelee81.reepdf.core.SettingsFile
 import hu.reelee81.reepdf.core.SettingsStore
 import hu.reelee81.reepdf.core.StoredSettings
+import hu.reelee81.reepdf.core.WorkFileBackup
 import hu.reelee81.reepdf.pdf.PdfImportOperation
 import hu.reelee81.reepdf.pdf.PdfIo
 import hu.reelee81.reepdf.pdf.PdfSourceParts
@@ -41,6 +42,7 @@ import hu.reelee81.reepdf.viewer.MainSignatureShell
 import hu.reelee81.reepdf.viewer.MainStartupCommon
 import hu.reelee81.reepdf.viewer.MainStartupShell
 import hu.reelee81.reepdf.viewer.MainThumbnailRenderer
+import hu.reelee81.reepdf.viewer.MainWindowSaved
 import hu.reelee81.reepdf.viewer.SettingsProfiles
 import hu.reelee81.reepdf.viewer.ViewerEditJournalRead
 import hu.reelee81.reepdf.viewer.ViewerEditRecord
@@ -71,6 +73,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertFalse
 
 internal class FakeFile(private val fileName: String, private val fileType: String? = null, var content: ByteArray? = null) : ExternalFile {
     val written = ByteArrayOutputStream()
@@ -226,12 +229,13 @@ internal class Bench(
     val root: File,
     files: Map<String, ExternalFile> = emptyMap(),
     native: NativePdf = withoutMuPdf(),
-    private val earlier: Bench? = null
+    private val earlier: Bench? = null,
+    saved: MainWindowSaved? = null
 ) : AutoCloseable {
     val main: ExecutorCoroutineDispatcher = earlier?.main ?: Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     val scope = CoroutineScope(SupervisorJob() + main)
     val service: FakeService = earlier?.service ?: FakeService()
-    val kinds: List<PdfOperationKind>
+    val kinds: MutableList<PdfOperationKind>
         get() = service.kinds
     val renderer = Renderer()
     val told: MutableList<MainScreenMessage> = Collections.synchronizedList(mutableListOf())
@@ -241,8 +245,13 @@ internal class Bench(
 
     private var isStarted = false
     private var isEnding = false
+    var kept: MainWindowSaved? = null
+        private set
 
-    val host: OperationHost = earlier?.host ?: OperationHost(folder, main, service, { System.nanoTime() / 1_000_000 }) { _, _, _ -> }
+    @Volatile
+    var warned: () -> Unit = {}
+
+    val host: OperationHost = earlier?.host ?: OperationHost(folder, main, service, { System.nanoTime() / 1_000_000 }) { _, _, _ -> warned() }
     val operations: ScreenOperations = ScreenOperations(host, platform, signaturesDir, { told += it }, native) { screen }
 
     private val settings: AppSettings = StoredSettings(CoroutineScope(SupervisorJob() + Dispatchers.IO), SettingsFile(File(root, "settings.reepdf")))
@@ -277,9 +286,9 @@ internal class Bench(
     init {
         service.runner = host.runner
         onMain {
-            if (earlier != null) screen.operations.freshStart()
+            if (earlier != null && saved == null) screen.operations.freshStart()
             screen.fields.loadCurrent()
-            screen.restore(null)
+            screen.restore(saved)
             start()
             screen.resumed()
         }
@@ -302,6 +311,11 @@ internal class Bench(
         screen.paused()
     }
 
+    fun destroy() = onMain {
+        scope.cancel()
+        screen.destroyed(finishing = false, newest = true)
+    }
+
     fun leave(newest: Boolean) = onMain {
         isEnding = true
         if (isStarted) stop()
@@ -317,6 +331,7 @@ internal class Bench(
     private fun stop() {
         screen.stopped()
         isStarted = false
+        kept = screen.saved(null)
     }
 
     fun <T> onMain(block: suspend () -> T): T = runBlocking { withContext(main) { block() } }
@@ -331,7 +346,9 @@ internal class Bench(
 
     fun free() {
         await("the screen is not free") { screen.operations.busy().takesIncoming && screen.works.waiting.value == 0 }
+        onMain {}
         runBlocking { host.cleaner.awaitIdle() }
+        assertFalse("an operation is left unfinished", File(root, "cache/${WorkFileBackup.UNFINISHED_NAME}").exists())
     }
 
     fun password(isWrong: Boolean = false): MainScreenDialog.Password {

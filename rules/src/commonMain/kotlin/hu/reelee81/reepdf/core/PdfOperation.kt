@@ -22,7 +22,8 @@ enum class PdfOperationKind {
 data class PdfOperationRequest(
     val id: Long,
     val kind: PdfOperationKind,
-    val message: String
+    val message: String,
+    val discarded: Boolean = false
 )
 
 interface PdfOperationResult {
@@ -67,6 +68,11 @@ sealed interface PdfOperationState {
 
     fun cancel(id: Long): PdfOperationState =
         if (this is Running && request.id == id) Cancelling(request) else this
+
+    fun discard(id: Long): PdfOperationState {
+        val current = request
+        return if (isBusy && current != null && current.id == id) Cancelling(current.copy(discarded = true)) else this
+    }
 
     fun finish(id: Long, result: PdfOperationResult? = null): PdfOperationState =
         if (this is Running && request.id == id) Done(request, result) else this

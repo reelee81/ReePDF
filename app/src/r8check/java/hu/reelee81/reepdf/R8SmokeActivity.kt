@@ -1070,7 +1070,7 @@ class R8SmokeActivity : Activity() {
                 selected = emptyList()
             ),
             progress = progress,
-            copyEdited = { work -> edited.copyTo(work, overwrite = true) }
+            edited = edited.copyTo(File(dir, "edited_smoke.pdf"), overwrite = true)
         )
         take(operation.execute {})
     }

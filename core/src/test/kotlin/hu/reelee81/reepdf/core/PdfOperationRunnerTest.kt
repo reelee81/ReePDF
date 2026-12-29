@@ -95,6 +95,30 @@ class PdfOperationRunnerTest {
     }
 
     @Test
+    fun discardingStopsTheWorkLikeACancelAndItsEndTellsIt() = runTest {
+        val keepAlive = FakeKeepAlive()
+        val runner = runner(keepAlive)
+        val started = CompletableDeferred<Unit>()
+        var cleanups = 0
+
+        val id = runner.start(PdfOperationKind.CROP, "crop", onCancelled = { cleanups++ }) {
+            started.complete(Unit)
+            awaitCancellation()
+        }!!
+        started.await()
+
+        runner.discard(id)
+        assertTrue(runner.state.value is PdfOperationState.Cancelling)
+
+        val ending = runner.ending()
+
+        assertEquals(1, cleanups)
+        assertTrue(ending is PdfOperationState.Cancelled)
+        assertEquals(true, ending.request?.discarded)
+        assertEquals(listOf("begin $id", "end"), keepAlive.events)
+    }
+
+    @Test
     fun aCancelBeforeTheWorkGetsToRunStillCleansUpAndReleases() = runTest {
         val keepAlive = FakeKeepAlive()
         val runner = runner(keepAlive)

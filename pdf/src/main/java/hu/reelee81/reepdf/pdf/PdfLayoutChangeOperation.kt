@@ -6,6 +6,7 @@ import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PageArraysFile
 import hu.reelee81.reepdf.core.PageGroups
 import hu.reelee81.reepdf.core.PageSizes
+import hu.reelee81.reepdf.core.PagesShown
 import hu.reelee81.reepdf.core.PdfCropRect
 import hu.reelee81.reepdf.core.PdfCrops
 import hu.reelee81.reepdf.core.PdfOperationResult
@@ -38,7 +39,16 @@ class PdfLayoutChangeOperation(
         val nup: File,
         val backup: WorkFileBackup,
         val pages: PageArraysFile = PageArraysFile(workDir)
-    )
+    ) {
+        @Volatile var operation = 0L
+
+        fun begin(ensureActive: () -> Unit) = backup.backup(operation, ensureActive)
+
+        fun complete(work: File, arrays: PageArrays, selected: List<Int>, built: NupConfig?, defaultPosition: Int) {
+            pages.replace(work, nup, arrays, PagesShown(operation, selected.toSet(), built, defaultPosition))
+            backup.finish()
+        }
+    }
 
     sealed interface Change {
         class Crop(val nupIndex: Int, val crop: PdfCropRect?, val applyToAll: Boolean) : Change
@@ -109,7 +119,7 @@ class PdfLayoutChangeOperation(
                 return@run Built(emptyMap(), IntArray(0), IntArray(0), null, emptyList(), cleared = true)
             }
 
-            files.backup.backup { job?.ensureActive() }
+            files.begin { job?.ensureActive() }
             backedUp = true
 
             try {
@@ -132,15 +142,18 @@ class PdfLayoutChangeOperation(
                     progressStage = tracker::stage,
                     warn = warn
                 )
-                files.pages.replace(work, files.nup, PageArrays(rotation, position, crops))
+                val selected = selectedAfter(total)
+                files.complete(work, PageArrays(rotation, position, crops), selected, input.config, input.defaultPosition)
 
-                Built(crops, rotation, position, pageSizes, selectedAfter(total))
+                Built(crops, rotation, position, pageSizes, selected)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 if (rewritesSource) {
                     runCatching { files.backup.restore() }.exceptionOrNull()?.let(e::addSuppressed)
                     backedUp = false
+                } else {
+                    files.backup.finish()
                 }
                 throw e
             }

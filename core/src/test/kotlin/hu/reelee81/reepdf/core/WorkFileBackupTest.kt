@@ -286,6 +286,223 @@ class WorkFileBackupTest {
         assertEquals(emptySet<String>(), dir.list()!!.toSet())
     }
 
+    @Test
+    fun aBackupIsUnfinishedUntilTheNewFilesAreCompleteOrTheOldOnesAreBack() {
+        val dir = temp.newFolder()
+        File(dir, "source.pdf").writeText("source")
+        val mark = File(dir, WorkFileBackup.UNFINISHED_NAME)
+        val backup = backupIn(dir)
+
+        backup.backup(OPERATION)
+        assertEquals(listOf("$OPERATION", "source_copy.pdf"), mark.readLines())
+        backup.finish()
+        assertFalse(mark.exists())
+
+        backup.backup()
+        assertTrue(mark.exists())
+        backup.restore()
+        assertFalse(mark.exists())
+    }
+
+    @Test
+    fun aStopAnywhereIsFollowedByTheOldFilesUntilTheNewLayoutIsInPlaceAndThenByTheNewOnes() {
+        val after = started().let { dir ->
+            CHANGING.forEach { it(dir) }
+            content(dir) - WorkFileBackup.UNFINISHED_NAME - COPIES
+        }
+        for (stop in 0..CHANGING.size) {
+            val dir = started()
+            val before = content(dir) - WorkFileBackup.UNFINISHED_NAME - COPIES
+            CHANGING.take(stop).forEach { it(dir) }
+
+            backupOfParts(dir).recover()
+
+            if (stop < IN_PLACE) assertEquals("stopped after $stop steps of the change", before, content(dir))
+            else assertEquals("stopped after $stop steps of the change", after, content(dir) - COPIES)
+        }
+        for (stop in 1..RESTORING.size) {
+            val dir = started()
+            val before = content(dir) - WorkFileBackup.UNFINISHED_NAME - COPIES
+            CHANGING.forEach { it(dir) }
+            RESTORING.take(stop).forEach { it(dir) }
+
+            backupOfParts(dir).recover()
+
+            assertEquals("stopped after $stop steps of the restore", before, content(dir))
+        }
+    }
+
+    @Test
+    fun aStopInTheFirstImportLeavesNothing() {
+        for (stop in 0 until IN_PLACE) {
+            val dir = temp.newFolder()
+            backupOfParts(dir).backup(OPERATION)
+            File(dir, "source").mkdirs()
+            CHANGING.take(stop).forEach { it(dir) }
+
+            backupOfParts(dir).recover()
+
+            assertEquals("$stop", emptyMap<String, String>(), content(dir))
+        }
+    }
+
+    @Test
+    fun aRestoreWithoutEveryCopyLeavesNothingInsteadOfAMixture() {
+        for (stop in 0..CHANGING.size) for (lost in COPIES) for (restores in listOf(true, false)) {
+            val dir = started()
+            CHANGING.take(stop).forEach { it(dir) }
+            assertTrue(File(dir, lost).delete())
+            val backup = backupOfParts(dir)
+
+            if (restores) assertFalse(backup.restore()) else if (stop < IN_PLACE) backup.recover() else continue
+
+            assertEquals("$lost is lost after $stop steps", emptyMap<String, String>(), content(dir))
+        }
+    }
+
+    @Test
+    fun aRestoreNotesThatItHasBegunBeforeItTouchesAnything() {
+        for (isFinished in listOf(false, true)) {
+            val dir = started()
+            CHANGING.forEach { it(dir) }
+            if (isFinished) backupOfParts(dir).finish()
+            val before = content(dir) - WorkFileBackup.UNFINISHED_NAME
+            val stopping = WorkFileBackup(dir, "source", "nup.pdf", "source_copy", "nup_copy.pdf", PageArraysFile(dir)) { throw StackOverflowError("stopped") }
+            File(dir, "other.tmp").writeText("other")
+
+            assertThrows(StackOverflowError::class.java) { stopping.restore() }
+
+            assertEquals(before, content(dir) - WorkFileBackup.UNFINISHED_NAME - "other.tmp")
+            assertEquals("returning", File(dir, WorkFileBackup.UNFINISHED_NAME).readLines().first())
+            backupOfParts(dir).recover()
+            assertEquals("first layout", File(dir, "nup.pdf").readText())
+        }
+    }
+
+    @Test
+    fun aFinishedChangeStaysUntilItIsForgotten() {
+        val dir = started()
+        CHANGING.forEach { it(dir) }
+        backupOfParts(dir).finish()
+        val after = content(dir)
+        backupOfParts(dir).recover()
+        assertEquals(after, content(dir))
+
+        backupOfParts(dir).forget()
+        backupOfParts(dir).finish()
+        backupOfParts(dir).recover()
+        assertEquals(emptyMap<String, String>(), content(dir))
+    }
+
+    @Test
+    fun aForgottenChangeLeavesNothingWhereverItStops() {
+        for (stop in 0..CHANGING.size) for (goesOn in listOf(true, false)) {
+            val dir = started()
+            CHANGING.take(stop).forEach { it(dir) }
+            backupOfParts(dir).forget()
+            if (goesOn) {
+                CHANGING.drop(stop).forEach { it(dir) }
+                backupOfParts(dir).finish()
+            }
+            backupOfParts(dir).recover()
+            assertEquals("$stop", emptyMap<String, String>(), content(dir))
+        }
+    }
+
+    @Test
+    fun aChangeForgottenWhileItsFilesAreCopiedLeavesNothing() {
+        var checks = 0
+        backupOfParts(copyOfPages()).backup(OPERATION) { checks++ }
+        assertTrue(checks > COPIES.size)
+        for (at in 1..checks) {
+            val dir = copyOfPages()
+            var check = 0
+            assertThrows(CancellationException::class.java) {
+                backupOfParts(dir).backup(OPERATION) {
+                    if (++check == at) backupOfParts(dir).forget()
+                    if (check >= at) throw CancellationException("discarded")
+                }
+            }
+            backupOfParts(dir).recover()
+            assertEquals("forgotten at check $at", emptyMap<String, String>(), content(dir))
+        }
+    }
+
+    @Test
+    fun anEditStillToBeAppliedStaysOnlyWithThePagesItBelongsTo() {
+        for (isForgotten in listOf(false, true)) {
+            val dir = started()
+            File(dir, "edited_1.pdf").writeText("edited")
+            val backup = WorkFileBackup(dir, "source", "nup.pdf", "source_copy", "nup_copy.pdf", PageArraysFile(dir), isPending = { it.name.startsWith("edited_") })
+            if (isForgotten) backup.forget()
+            backup.recover()
+            assertEquals(!isForgotten, File(dir, "edited_1.pdf").exists())
+            assertEquals(!isForgotten, File(dir, "nup.pdf").exists())
+        }
+    }
+
+    @Test
+    fun pagesWithoutALayoutAreLeftoversButALayoutAloneStays() {
+        val dir = temp.newFolder()
+        File(dir, "source").mkdirs()
+        File(dir, "source/0002.pdf").writeText("left part")
+        File(dir, "source_copy").mkdirs()
+        File(dir, "source_copy/0001.pdf").writeText("left copy")
+        File(dir, "kept").writeText("kept")
+        WorkFileBackup(dir, "source", "nup.pdf", "source_copy", "nup_copy.pdf", PageArraysFile(dir)) { it.name == "kept" }.recover()
+        assertEquals(setOf("kept"), content(dir).keys)
+
+        val layout = temp.newFolder()
+        File(layout, "nup.pdf").writeText("layout")
+        backupOfParts(layout).recover()
+        assertEquals(setOf("nup.pdf"), content(layout).keys)
+    }
+
+    @Test
+    fun aNewBackupNoLongerCountsOnTheCopiesOfTheOneBefore() {
+        val dir = started()
+        CHANGING.forEach { it(dir) }
+        val changed = content(dir) - WorkFileBackup.UNFINISHED_NAME - COPIES
+        val dead = temp.newFolder()
+        var checks = 0
+
+        backupOfParts(dir).backup { if (++checks == 2) dir.copyRecursively(dead, overwrite = true) }
+        val half = (content(dead).keys - changed.keys).single()
+        assertTrue(half, half.startsWith("source_copy/"))
+        backupOfParts(dead).recover()
+
+        assertEquals(changed, content(dead) - half)
+    }
+
+    @Test
+    fun aChangeCancelledAfterItsEndIsStillTakenBack() {
+        val dir = started()
+        val before = content(dir) - WorkFileBackup.UNFINISHED_NAME - COPIES
+        CHANGING.forEach { it(dir) }
+        val backup = backupOfParts(dir)
+        backup.finish()
+
+        assertTrue(backup.restore())
+
+        assertEquals(before, content(dir))
+    }
+
+    private fun backupOfParts(dir: File) = WorkFileBackup(dir, "source", "nup.pdf", "source_copy", "nup_copy.pdf", PageArraysFile(dir))
+
+    private fun started(): File = copyOfPages().also { backupOfParts(it).backup(OPERATION) }
+
+    private fun copyOfPages(): File {
+        val dir = temp.newFolder()
+        val source = File(dir, "source").apply { mkdirs() }
+        File(source, "0001.pdf").writeText("first part")
+        File(source, "0002.pdf").writeText("second part")
+        PageArraysFile(dir).replace(layout(dir, "first layout"), File(dir, "nup.pdf"), first, PagesShown(OPERATION - 1, setOf(1), null, 5))
+        return dir
+    }
+
+    private fun content(dir: File): Map<String, String> =
+        dir.walk().filter { it.isFile }.associate { it.relativeTo(dir).path to it.readBytes().contentToString() }
+
     private val first = PageArrays(intArrayOf(0, 1), intArrayOf(5, 9), mapOf(1 to PdfCropRect(0f, 0f, 1f, 0.5f)))
     private val second = PageArrays(intArrayOf(1, 1), intArrayOf(5, 9), emptyMap())
 
@@ -384,5 +601,32 @@ class WorkFileBackupTest {
         pages.settle(nup)
         assertFalse(pages.prepared.exists())
         assertEquals(first, PageArraysFormat.decode(pages.file.readBytes())!!.arrays)
+    }
+
+    private companion object {
+        const val OPERATION = 1_798_502_400_123
+        const val IN_PLACE = 6
+        val COPIES = setOf("source_copy/0001.pdf", "source_copy/0002.pdf", "nup_copy.pdf", PageArraysFile.COPY_NAME)
+
+        val CHANGING: List<(File) -> Unit> = listOf(
+            { File(it, "source/0001.pdf").writeText("changed part") },
+            { File(it, "source/0002.pdf").delete() },
+            { File(it, "source/0003.pdf").writeText("new part") },
+            { File(it, "nup.pdf.part").writeText("second layout") },
+            { PageArraysFile(it).prepare(File(it, "nup.pdf.part"), PageArrays(intArrayOf(1, 1), intArrayOf(5, 9), emptyMap()), PagesShown(OPERATION, emptySet(), null, 5)) },
+            { File(it, "nup.pdf.part").renameTo(File(it, "nup.pdf")) },
+            { PageArraysFile(it).run { prepared.renameTo(file) } }
+        )
+
+        val RESTORING: List<(File) -> Unit> = listOf(
+            { dir -> File(dir, WorkFileBackup.UNFINISHED_NAME).run { writeText((listOf("returning") + readLines().drop(1)).joinToString("\n")) } },
+            { PageArraysFile(it).run { copy.renameTo(prepared) } },
+            { File(it, "source/0001.pdf").delete() },
+            { File(it, "source").deleteRecursively() },
+            { File(it, "source_copy").renameTo(File(it, "source")) },
+            { File(it, "nup.pdf").delete() },
+            { File(it, "nup_copy.pdf").renameTo(File(it, "nup.pdf")) },
+            { PageArraysFile(it).run { prepared.renameTo(file) } }
+        )
     }
 }

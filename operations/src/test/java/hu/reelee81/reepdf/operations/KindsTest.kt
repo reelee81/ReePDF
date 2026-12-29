@@ -106,11 +106,11 @@ class KindsTest {
         bench.onMain { bench.screen.operations.rotate(1) }
         bench.free()
 
-        val read = bench.onMain { bench.operations.readSavedArrays() }
-        assertEquals(listOf(0, 1, 0), checkNotNull(read).rotation.toList())
+        val read = bench.onMain { bench.operations.readSavedPages() }
+        assertEquals(listOf(0, 1, 0), checkNotNull(read).arrays.rotation.toList())
         Bench(temp.root).use { restarted ->
             assertEquals(listOf(false, false), listOf(restarted.operations.hasWorkFile, restarted.operations.hasSourceParts))
-            assertEquals(listOf(0, 1, 0), checkNotNull(restarted.onMain { restarted.operations.readSavedArrays() }).rotation.toList())
+            assertEquals(listOf(0, 1, 0), checkNotNull(restarted.onMain { restarted.operations.readSavedPages() }).arrays.rotation.toList())
             assertEquals(listOf(true, true), listOf(restarted.operations.hasWorkFile, restarted.operations.hasSourceParts))
         }
         val workspace = bench.onMain { bench.operations.readWorkspace() }

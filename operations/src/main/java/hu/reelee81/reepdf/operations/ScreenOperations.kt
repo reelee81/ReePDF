@@ -15,6 +15,7 @@ import hu.reelee81.reepdf.core.PageBatch
 import hu.reelee81.reepdf.core.PdfOperationKind
 import hu.reelee81.reepdf.core.PdfOperationResult
 import hu.reelee81.reepdf.core.ProgressMath
+import hu.reelee81.reepdf.core.SavedPages
 import hu.reelee81.reepdf.core.SharedFiles
 import hu.reelee81.reepdf.core.SignatureGeometry.refPxForSignatureDpi
 import hu.reelee81.reepdf.pdf.PdfImportOperation
@@ -154,12 +155,13 @@ class ScreenOperations(
         is ChosenSettings -> useSettings(work, files)
     }
 
-    override suspend fun readSavedArrays(): PageArrays? {
+    override suspend fun readSavedPages(): SavedPages? {
+        host.awaitRecovery()
         val workspace = host.workspace
         val workspaceRead = workspace.mark()
-        val (arrays, found) = withContext(Dispatchers.IO) { folder.pages.read(folder.nup) to host.workspaceFiles() }
+        val (pages, found) = withContext(Dispatchers.IO) { folder.pages.readSaved(folder.nup) to host.workspaceFiles() }
         workspace.confirm(workspaceRead, found)
-        return arrays
+        return pages.takeIf { workspace.nup && workspace.parts }
     }
 
     override suspend fun readWorkspace(): MainWorkspaceRead {
@@ -311,7 +313,7 @@ class ScreenOperations(
     }
 
     private fun handleEditedPdfFromViewer(edited: File) {
-        screen.operations.start(PdfOperationKind.VIEWER_EDIT, MainStarter.RESULT) { start ->
+        screen.operations.applyEdits(edited.path) { start ->
             val operation = PdfViewerEditOperation(
                 files = folder.files,
                 input = PdfViewerEditOperation.Input(
@@ -325,7 +327,7 @@ class ScreenOperations(
                     selected = start.selected
                 ),
                 progress = host.progress(ProgressMath.THUMBNAIL_PHASE_START),
-                copyEdited = { work -> if (!edited.renameTo(work)) edited.copyTo(work, overwrite = true) },
+                edited = edited,
                 warn = host.warning(FIT_BOUNDS)
             )
 

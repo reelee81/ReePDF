@@ -17,9 +17,10 @@ interface PdfOperationKeepAlive {
 
 class PdfOperationRunner(
     private val scope: CoroutineScope,
-    private val keepAlive: PdfOperationKeepAlive
+    private val keepAlive: PdfOperationKeepAlive,
+    firstId: Long = 0L
 ) {
-    private val nextId = AtomicLong(0L)
+    private val nextId = AtomicLong(firstId)
     private val mutableState = MutableStateFlow<PdfOperationState>(PdfOperationState.Idle)
     val state: StateFlow<PdfOperationState> = mutableState.asStateFlow()
 
@@ -138,10 +139,9 @@ class PdfOperationRunner(
         mutableState.update { it.progress(id, percent) }
     }
 
-    fun cancel(id: Long) {
-        mutableState.update { it.cancel(id) }
-        if (isCancelling(id)) workJob?.cancel()
-    }
+    fun cancel(id: Long) = stop(id) { it.cancel(id) }
+
+    fun discard(id: Long) = stop(id) { it.discard(id) }
 
     fun acknowledge(id: Long) {
         val acknowledged = synchronized(holdLock) {
@@ -159,6 +159,11 @@ class PdfOperationRunner(
         val current = mutableState.value
         val request = current.request ?: return false
         return !current.isBusy && (id == null || request.id == id)
+    }
+
+    private fun stop(id: Long, change: (PdfOperationState) -> PdfOperationState) {
+        mutableState.update(change)
+        if (isCancelling(id)) workJob?.cancel()
     }
 
     private fun release() {

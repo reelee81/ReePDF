@@ -9,6 +9,7 @@ import hu.reelee81.reepdf.core.MainEnding
 import hu.reelee81.reepdf.core.MainOperations
 import hu.reelee81.reepdf.core.MainPages
 import hu.reelee81.reepdf.core.MainProgressText
+import hu.reelee81.reepdf.core.MainSavedOperation
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.NupGeometry
 import hu.reelee81.reepdf.core.PageArrays
@@ -35,6 +36,7 @@ interface MainScreenRunner {
     fun screenStarted()
     fun screenStopped()
     fun cancel(id: Long)
+    fun discard(id: Long)
     fun acknowledge(id: Long)
     fun handOver(id: Long)
     fun abandon(id: Long)
@@ -152,9 +154,10 @@ class MainScreenOperations internal constructor(
     private var stopTick: (() -> Unit)? = null
     private var shownId: Long? = null
     private var overlayOwned = false
-    private var discarding = false
     private var handoverId: Long? = null
     private var restoreSpot: MainListSpot? = null
+    private var rebuildPosition: Int? = null
+    private var editedPath: String? = null
     private var notifiedAt = 0L
     private var thumbnailPercent: Int? = null
     private var pageSizesShare: Int? = null
@@ -236,10 +239,7 @@ class MainScreenOperations internal constructor(
 
     fun freshStart() {
         when (val start = PdfOperationScreen.onFreshStart(runner.state.value)) {
-            is PdfOperationScreen.FreshStart.Discard -> {
-                discarding = true
-                runner.cancel(start.cancel)
-            }
+            PdfOperationScreen.FreshStart.Discard -> screen.startup.abandon()
             is PdfOperationScreen.FreshStart.ClearCache -> {
                 start.acknowledge?.let(runner::acknowledge)
                 work.clearAll()
@@ -247,9 +247,20 @@ class MainScreenOperations internal constructor(
         }
     }
 
-    fun awaitOperation(spot: MainListSpot) {
+    fun awaitOperation(spot: MainListSpot, operation: MainSavedOperation? = null) {
         restoreSpot = spot
+        rebuildPosition = operation?.position
+        editedPath = operation?.edited
         screen.list.headTo(spot)
+    }
+
+    internal fun savedOperation(): MainSavedOperation? {
+        val state = runner.state.value
+        val request = state.request ?: return null
+        val rebuilds = request.kind == PdfOperationKind.LAYOUT
+        val cancelled = state is PdfOperationState.Cancelling || state is PdfOperationState.Cancelled
+        val edited = editedPath.takeIf { request.kind == PdfOperationKind.VIEWER_EDIT }
+        return MainSavedOperation(request.id, rebuilds, cancelled, rebuildPosition.takeIf { rebuilds }, edited)
     }
 
     private fun abandonHandover() {
@@ -333,6 +344,7 @@ class MainScreenOperations internal constructor(
     fun rebuild(profilePosition: Int?, starter: MainStarter): Boolean {
         if (rebuilding || !canStart(starter)) return false
         rebuilding = true
+        rebuildPosition = profilePosition
         val list = screen.list
         return change(
             PdfOperationKind.LAYOUT,
@@ -350,12 +362,17 @@ class MainScreenOperations internal constructor(
         start(PdfOperationKind.SIGN, starter, launch)
     }
 
+    fun applyEdits(path: String, launch: (MainStart) -> Long?): Boolean {
+        editedPath = path
+        return start(PdfOperationKind.VIEWER_EDIT, MainStarter.RESULT, launch)
+    }
+
     fun start(kind: PdfOperationKind, starter: MainStarter, launch: (MainStart) -> Long?): Boolean =
         start(kind, starter, null, screen.list.defaultPosition, saved = null, launch)
 
     fun onState(state: PdfOperationState) {
         if (ending()) return
-        when (val step = PdfOperationScreen.step(state, shownId, overlayOwned, discarding, handoverId)) {
+        when (val step = PdfOperationScreen.step(state, shownId, overlayOwned, handoverId)) {
             PdfOperationScreen.Step.Ignore -> Unit
             is PdfOperationScreen.Step.Adopt -> shownId = step.id
             is PdfOperationScreen.Step.Attach -> {
@@ -528,11 +545,7 @@ class MainScreenOperations internal constructor(
                 fail(it.error, restore, kind, restores = ending == MainEnding.FAILED_RESTORE)
             }
             MainEnding.RESTORE -> restoreCancelled(kind)
-            MainEnding.DISCARDED -> {
-                discarding = false
-                work.clearAll()
-                hideUpdate()
-            }
+            MainEnding.DISCARDED -> hideUpdate()
         }
     }
 
