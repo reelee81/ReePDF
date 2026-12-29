@@ -358,7 +358,7 @@ class ScreenOperations(
                 baseName = buildOutputFileName().ifBlank { OutputFileName.defaultDate() },
                 password = password,
                 packed = packed,
-                batchSize = PageBatch.PAGES,
+                producer = platform.producer,
                 messages = PdfOutputOperation.Messages(
                     layoutMissing = platform.text(OperationText.LAYOUT_MISSING),
                     renameFailed = platform.text(OperationText.RENAME_FAILED)

@@ -1,8 +1,5 @@
 package hu.reelee81.reepdf.pdf
 
-import com.itextpdf.kernel.pdf.EncryptionConstants
-import com.itextpdf.kernel.pdf.PdfDocument
-import com.itextpdf.kernel.pdf.PdfVersion
 import hu.reelee81.reepdf.core.OutputFileName
 import hu.reelee81.reepdf.core.PdfOperationResult
 import hu.reelee81.reepdf.core.ProgressTicker
@@ -29,9 +26,8 @@ class PdfOutputOperation(
         val baseName: String,
         val password: ByteArray?,
         val packed: Boolean,
-        val batchSize: Int,
+        val producer: String,
         val messages: Messages,
-        val budget: Long = PdfBatchBudget.bytes(),
         val direct: Boolean = false
     )
 
@@ -90,47 +86,19 @@ class PdfOutputOperation(
         val out = namedTarget()
         val work = File(out.parentFile, PACK_WORK_NAME)
 
-        val wp = PdfIo.writerProperties().apply {
-            if (password != null) {
-                setPdfVersion(PdfVersion.PDF_2_0)
-                setStandardEncryption(
-                    password,
-                    password,
-                    0,
-                    EncryptionConstants.ENCRYPTION_AES_256,
-                    null
-                )
-            }
-        }
-
         try {
-            PdfDocument(
-                PdfIo.sameSourceWriter(work.absolutePath, wp)
-            ).use { dest ->
-                dest.setFlushUnusedObjects(true)
-
-                val batch = input.batchSize
-                val total = PdfIo.document(files.nup.absolutePath).use { it.numberOfPages }
-                val progress = stage(total.toLong())
-                var from = 1
-                while (from <= total) {
-                    ensureActive()
-                    val to = PdfIo.document(files.nup.absolutePath).use { src ->
-                        val end = PdfPageCost.batchEnd(src, from, total, batch, input.budget)
-                        src.copyPagesTo(from, end, dest)
-                        runCatching { PdfCopySupport.flushCopiedObjects(dest, src) }
-                        end
+            PdfObjectSource.open(files.nup).use { source ->
+                PdfDocumentWriter(work, packed = true, password, input.producer).use { target ->
+                    val progress = stage(source.pages.size.toLong())
+                    val copier = PdfPageCopier(source, target, sharing = null, ensureActive)
+                    for (page in source.pages.indices) {
+                        copier.copyPage(page)
+                        progress.advance(1)
                     }
-
-                    val added = to - from + 1
-                    for (i in 0 until added) {
-                        val p = dest.numberOfPages - i
-                        if (p >= 1) runCatching { dest.getPage(p).flush() }
-                    }
-                    progress.advance(added)
-                    from = to + 1
+                    copier.finish()
+                    target.finish()
+                    progress.idle()
                 }
-                progress.idle()
             }
         } catch (e: Throwable) {
             runCatching { work.delete() }

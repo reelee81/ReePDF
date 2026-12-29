@@ -1,7 +1,6 @@
 package hu.reelee81.reepdf.pdf
 
 import com.artifex.mupdf.fitz.Context
-import com.artifex.mupdf.fitz.Document
 import com.artifex.mupdf.fitz.PDFDocument
 import com.artifex.mupdf.fitz.PDFGraftMap
 import com.artifex.mupdf.fitz.PDFObject
@@ -43,7 +42,7 @@ object PdfMuPdfRepair {
 
     fun rejectsPassword(input: File, password: ByteArray?): Boolean {
         val document = try {
-            Document.openDocument(input.absolutePath)
+            MuPdfStart.document(input.absolutePath)
         } catch (_: RuntimeException) {
             return false
         }
@@ -332,7 +331,7 @@ object PdfMuPdfRepair {
     }
 
     private fun <T> withSource(input: File, password: ByteArray?, block: (PDFDocument) -> T): T? {
-        val document = Document.openDocument(input.absolutePath)
+        val document = MuPdfStart.document(input.absolutePath)
         var pdf: PDFDocument? = null
         try {
             pdf = document.asPDF() ?: return null

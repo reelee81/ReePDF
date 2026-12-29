@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: reelee81 <reelee81@gmail.com>
 Date: Wed, 11 Nov 2026 12:30:14 +0100
-Subject: [PATCH 5/25] fitz: Stop the long steps of an aborted page run early.
+Subject: [PATCH 5/29] fitz: Stop the long steps of an aborted page run early.
 
 A cookie abort was only noticed by the PDF interpreter between two
 operators, so one long operator (decoding or scaling a large image,
@@ -42,7 +42,7 @@ unchanged.
 This patch uses the abort hooks added by the OpenJPEG, jbig2dec and
 lcms2 patches (0006, 0007, 0008).
 
-Modified for ReePDF on 2026-11-11 and 2026-11-12.
+Modified for ReePDF on 2026-11-11, 2026-11-12 and 2026-12-29.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
@@ -149,7 +149,7 @@ index 73268b9..fd40f7c 100644
  		fz_warn(ctx, "read error; treating as end of file");
  		stm->error = 1;
 diff --git a/source/fitz/color-lcms.c b/source/fitz/color-lcms.c
-index e87323a..cb056b6 100644
+index e87323a..59baf81 100644
 --- a/source/fitz/color-lcms.c
 +++ b/source/fitz/color-lcms.c
 @@ -188,6 +188,12 @@ static cmsPluginMemHandler fz_lcms_memhandler =
@@ -169,7 +169,7 @@ index e87323a..cb056b6 100644
  		fz_throw(ctx, FZ_ERROR_LIBRARY, "cmsCreateContext failed");
  	ctx->colorspace->icc_instance = glo;
  	cmsSetLogErrorHandler(glo, fz_lcms_log_error);
-+	cmsSetAbortCheck(fz_lcms_abort_check);
++	cmsSetAbortCheck(glo, fz_lcms_abort_check);
  }
  
  void fz_drop_icc_context(fz_context *ctx)

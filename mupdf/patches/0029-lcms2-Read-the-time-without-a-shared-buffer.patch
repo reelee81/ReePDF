@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: reelee81 <reelee81@gmail.com>
+Date: Tue, 29 Dec 2026 17:30:20 +0100
+Subject: [PATCH 29/29] lcms2: Read the time without a shared buffer.
+
+A new profile gets the time of its creation. Without HAVE_GMTIME_R, which
+only the build files of lcms2 itself set, _cmsGetTime() read the answer of
+gmtime() after it had left its mutex, while another thread could already
+write its own time into the same buffer.
+
+gmtime_r() exists on every system but Windows, so it is used there by
+default.
+
+Modified for ReePDF on 2026-12-29.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ thirdparty/lcms2/src/cmsplugin.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/thirdparty/lcms2/src/cmsplugin.c b/thirdparty/lcms2/src/cmsplugin.c
+index 8287e7b..34b1cd6 100644
+--- a/thirdparty/lcms2/src/cmsplugin.c
++++ b/thirdparty/lcms2/src/cmsplugin.c
+@@ -1037,6 +1037,12 @@ cmsUInt32Number _cmsAdjustReferenceCount(cmsUInt32Number *rc, int delta)
+     return refs;
+ }
+ 
++// gmtime() answers in a buffer that the whole process shares, and the mutex below
++// is only held by lcms2 and only until the answer: gmtime_r() needs neither
++#if !defined(_WIN32) && !defined(HAVE_GMTIME_R) && !defined(HAVE_GMTIME_S)
++#define HAVE_GMTIME_R 1
++#endif
++
+ // Use context mutex to provide thread-safe time
+ cmsBool _cmsGetTime(struct tm* ptr_time)
+ {

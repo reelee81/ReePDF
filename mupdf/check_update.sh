@@ -37,6 +37,10 @@ upstream_fixes=(
     "0023 source/pdf/pdf-crypt.c pdf_authenticate_password_bytes"
     "0024 source/pdf/pdf-write.c colorspace cannot be loaded is no bitmap"
     "0025 source/pdf/pdf-graft.c null object, as pdf_resolve_indirect() resolves it"
+    "0026 source/pdf/pdf-repair.c counts only at its last"
+    "0027 source/pdf/pdf-repair.c drop_loaded_object"
+    "0028 source/fitz/crypt-aes.c pthread_once"
+    "0029 thirdparty/lcms2/src/cmsplugin.c #define HAVE_GMTIME_R 1"
 )
 
 current=$(sed -n 's/^version=//p' "$here/build.sh")

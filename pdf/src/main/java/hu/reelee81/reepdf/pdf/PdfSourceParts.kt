@@ -112,13 +112,20 @@ class PdfSourceParts private constructor(val dir: File, private val files: List<
         val targets = targetsOf(plan)
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Could not create ${dir.name}")
         val written = ArrayList<Pair<File, File>>()
+        val rearranges = onCopied == null && plan.parts.all { part ->
+            part !is SourcePartPlan.Part.Write || part.pieces.all { it is SourcePartPlan.Piece.Pages || it is SourcePartPlan.Piece.EmptyPage }
+        }
         try {
             for ((index, part) in plan.parts.withIndex()) {
                 if (part !is SourcePartPlan.Part.Write) continue
                 val target = targets[index]
                 val work = File(dir, "${target.name}$WORK_SUFFIX")
                 written += work to target
-                writePart(part.pieces, work, batchSize, progress, inputs, openPart, budget, onCopied)
+                if (rearranges) {
+                    rearrangePart(part.pieces, work, progress, inputs.emptyPage)
+                } else {
+                    writePart(part.pieces, work, batchSize, progress, inputs, openPart, budget, onCopied)
+                }
             }
         } catch (e: Throwable) {
             for ((work, _) in written) runCatching { work.delete() }
@@ -133,6 +140,37 @@ class PdfSourceParts private constructor(val dir: File, private val files: List<
         }
 
         return PdfSourceParts(dir, targets, SourcePartLayout(pageCounts))
+    }
+
+    private fun rearrangePart(pieces: List<SourcePartPlan.Piece>, out: File, progress: PdfProgress, emptyPage: PageSize?) {
+        val copiers = HashMap<Int, PdfPageCopier>()
+        val sources = ArrayList<PdfObjectSource>()
+        try {
+            PdfDocumentWriter(out).use { target ->
+                val sharing = PdfContentTable()
+                for (piece in pieces) {
+                    if (piece !is SourcePartPlan.Piece.Pages) {
+                        val size = checkNotNull(emptyPage) { "No empty page size" }
+                        target.writeEmptyPage(size.width, size.height)
+                        progress.advance(1)
+                        continue
+                    }
+                    for ((part, first, last) in layout.runs(piece.first, piece.last)) {
+                        val copier = copiers.getOrPut(part) {
+                            PdfPageCopier(PdfObjectSource.open(files[part]).also { sources += it }, target, sharing, { progress.advance(0) })
+                        }
+                        for (page in first..last) {
+                            copier.copyPage(page)
+                            progress.advance(1)
+                        }
+                    }
+                }
+                copiers.values.forEach(PdfPageCopier::finish)
+                target.finish()
+            }
+        } finally {
+            sources.forEach(PdfObjectSource::close)
+        }
     }
 
     private fun targetsOf(plan: SourcePartPlan): List<File> {

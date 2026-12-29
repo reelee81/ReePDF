@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: reelee81 <reelee81@gmail.com>
+Date: Tue, 29 Dec 2026 15:12:29 +0100
+Subject: [PATCH 26/29] pdf: Take an object that a repair finds twice from its
+ last place.
+
+A file with an incremental update holds the updated objects twice. The
+repair goes through all of them in file order, so the last one gives the
+xref entry. But for a stream it also loads the object to correct its
+length, and the loaded object stays in the xref entry: when the earlier
+object is a stream, its dictionary (or, when the later object is not a
+stream, the whole earlier object) was used together with the file offset
+of the later one, so the page was drawn from an outdated object.
+
+The lengths are now corrected after every entry has its final offset, and
+only for the object that the entry points to.
+
+Modified for ReePDF on 2026-12-29.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ source/pdf/pdf-repair.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/source/pdf/pdf-repair.c b/source/pdf/pdf-repair.c
+index 14f65d9..f1c416a 100644
+--- a/source/pdf/pdf-repair.c
++++ b/source/pdf/pdf-repair.c
+@@ -694,6 +694,15 @@ pdf_repair_xref_base(fz_context *ctx, pdf_document *doc)
+ 			entry->num = list[i].num;
+ 
+ 			entry->stm_ofs = list[i].stm_ofs;
++		}
++
++		for (i = 0; i < listlen; i++)
++		{
++			/* An object that is in the file more than once counts only at its last
++			 * place: loading an earlier one here would keep that one in memory. */
++			entry = pdf_get_populating_xref_entry(ctx, doc, list[i].num);
++			if (entry->ofs != list[i].ofs)
++				continue;
+ 
+ 			/* correct stream length for unencrypted documents */
+ 			if (!encrypt && list[i].stm_len >= 0)

@@ -1,28 +1,30 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: reelee81 <reelee81@gmail.com>
 Date: Wed, 11 Nov 2026 12:30:14 +0100
-Subject: [PATCH 8/25] lcms2: Add an abort check for building transforms.
+Subject: [PATCH 8/29] lcms2: Add an abort check for building transforms.
 
-cmsSetAbortCheck() sets a process wide callback that is asked while a
-transform is built: every 1024 grid points when a CLUT is resampled and
-every 64 points when a tone curve is reversed. When it returns TRUE
-that step fails, so the build either fails or ends without that
-optimization; the caller must then discard the transform. Without a
-callback nothing changes.
+cmsSetAbortCheck() sets a callback that is asked while a transform is
+built: every 1024 grid points when a CLUT is resampled and every 64
+points when a tone curve is reversed. When it returns TRUE that step
+fails, so the build either fails or ends without that optimization; the
+caller must then discard the transform. Without a callback nothing
+changes. Each context has its own callback, like its error handler, so
+two threads never share one.
 
-Modified for ReePDF on 2026-11-11.
+Modified for ReePDF on 2026-11-11 and 2026-12-29.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  thirdparty/lcms2/include/lcms2mt.h    |  9 +++++++++
- thirdparty/lcms2/src/cmserr.c         | 12 ++++++++++++
+ thirdparty/lcms2/src/cmserr.c         | 16 ++++++++++++++++
  thirdparty/lcms2/src/cmsgamma.c       |  5 +++++
  thirdparty/lcms2/src/cmslut.c         |  6 ++++++
- thirdparty/lcms2/src/lcms2_internal.h |  3 +++
- 5 files changed, 35 insertions(+)
+ thirdparty/lcms2/src/lcms2_internal.h |  4 ++++
+ 5 files changed, 40 insertions(+)
 
 diff --git a/thirdparty/lcms2/include/lcms2mt.h b/thirdparty/lcms2/include/lcms2mt.h
-index cc575c7..6c0de71 100644
+index cc575c7..bad3369 100644
 --- a/thirdparty/lcms2/include/lcms2mt.h
 +++ b/thirdparty/lcms2/include/lcms2mt.h
 @@ -555,6 +555,7 @@ typedef int                  cmsBool;
@@ -47,37 +49,41 @@ index cc575c7..6c0de71 100644
  
 +// Abort check, asked while a transform is being built (resampling and curve
 +// reversal). Returning TRUE makes that step fail, so the build either fails or
-+// ends without that optimization. The check is process wide.
++// ends without that optimization. Each context has its own check.
 +typedef cmsBool (* cmsAbortCheckFunction)(cmsContext ContextID);
 +
-+CMSAPI void              CMSEXPORT cmsSetAbortCheck(cmsAbortCheckFunction Fn);
++CMSAPI void              CMSEXPORT cmsSetAbortCheck(cmsContext ContextID, cmsAbortCheckFunction Fn);
 +
  // Conversions --------------------------------------------------------------------------------------------------------------
  
  // Returns pointers to constant structs
 diff --git a/thirdparty/lcms2/src/cmserr.c b/thirdparty/lcms2/src/cmserr.c
-index 158fba9..884b169 100644
+index 158fba9..e6e80d9 100644
 --- a/thirdparty/lcms2/src/cmserr.c
 +++ b/thirdparty/lcms2/src/cmserr.c
-@@ -529,6 +529,18 @@ void DefaultLogErrorHandlerFunction(cmsContext ContextID, cmsUInt32Number ErrorC
+@@ -528,6 +528,22 @@ void DefaultLogErrorHandlerFunction(cmsContext ContextID, cmsUInt32Number ErrorC
+      cmsUNUSED_PARAMETER(Text);
  }
  
- // Change log error, context based
-+static cmsAbortCheckFunction AbortCheck = NULL;
-+
-+void CMSEXPORT cmsSetAbortCheck(cmsAbortCheckFunction Fn)
++// Change abort check, context based
++void CMSEXPORT cmsSetAbortCheck(cmsContext ContextID, cmsAbortCheckFunction Fn)
 +{
-+    AbortCheck = Fn;
++    _cmsLogErrorChunkType* lhg = (_cmsLogErrorChunkType*) _cmsContextGetClientChunk(ContextID, Logger);
++
++    if (lhg != NULL)
++        lhg -> AbortCheck = Fn;
 +}
 +
 +cmsBool _cmsAborted(cmsContext ContextID)
 +{
-+    return AbortCheck != NULL && AbortCheck(ContextID);
++    _cmsLogErrorChunkType* lhg = (_cmsLogErrorChunkType*) _cmsContextGetClientChunk(ContextID, Logger);
++
++    return lhg != NULL && lhg -> AbortCheck != NULL && lhg -> AbortCheck(ContextID);
 +}
 +
+ // Change log error, context based
  void CMSEXPORT cmsSetLogErrorHandler(cmsContext ContextID, cmsLogErrorHandlerFunction Fn)
  {
-     _cmsLogErrorChunkType* lhg = (_cmsLogErrorChunkType*) _cmsContextGetClientChunk(ContextID, Logger);
 diff --git a/thirdparty/lcms2/src/cmsgamma.c b/thirdparty/lcms2/src/cmsgamma.c
 index c5f1be7..dcc5523 100644
 --- a/thirdparty/lcms2/src/cmsgamma.c
@@ -119,7 +125,7 @@ index c84a796..8ead19c 100644
          for (t = (int) nInputs-1; t >=0; --t) {
  
 diff --git a/thirdparty/lcms2/src/lcms2_internal.h b/thirdparty/lcms2/src/lcms2_internal.h
-index 9f94fe3..57616de 100644
+index 9f94fe3..3ce658f 100644
 --- a/thirdparty/lcms2/src/lcms2_internal.h
 +++ b/thirdparty/lcms2/src/lcms2_internal.h
 @@ -533,6 +533,9 @@ struct _cmsContext_struct {
@@ -131,4 +137,12 @@ index 9f94fe3..57616de 100644
 +
  // Returns the block assigned to the specific zone.
  void*     _cmsContextGetClientChunk(cmsContext id, _cmsMemoryClient mc);
+ 
+@@ -545,6 +548,7 @@ void*     _cmsContextGetClientChunk(cmsContext id, _cmsMemoryClient mc);
+ typedef struct {
+ 
+     cmsLogErrorHandlerFunction LogErrorHandler;  // Set to NULL for Context0 fallback
++    cmsAbortCheckFunction AbortCheck;            // NULL if nothing can abort
+ 
+ } _cmsLogErrorChunkType;
  

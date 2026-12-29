@@ -2,9 +2,11 @@
 
 ReePDF uses its own build of the MuPDF Java bindings for Android instead of
 the `com.artifex.mupdf:fitz` package from <https://maven.ghostscript.com>.
-The build is MuPDF 1.28.7 with the twenty-five patches in
+The build is MuPDF 1.28.7 with the twenty-nine patches in
 [`patches/`](patches), modified for ReePDF on 2026-11-08, 2026-11-10,
-2026-11-11, 2026-11-12, 2026-11-15, 2026-11-20 and 2026-12-16.
+2026-11-11, 2026-11-12, 2026-11-15, 2026-11-20, 2026-12-16 and 2026-12-29,
+and with ReePDF's own object reader in [`reader/`](reader), which is built
+into the same library.
 
 ## Modifications
 
@@ -51,7 +53,8 @@ The build is MuPDF 1.28.7 with the twenty-five patches in
    returns non-zero.
 8. `0008` — adds `cmsSetAbortCheck()` to lcms2: building a transform asks the
    check while resampling a CLUT and reversing a tone curve, and that step
-   fails when it returns true.
+   fails when it returns true. Each lcms2 context has its own check, so
+   threads share nothing.
 9. `0009` — decodes only the needed area of a JPEG 2000 (JPX) image when a
    part of it is drawn (a zoomed tile). Upstream always decodes the whole
    image (a zoomed tile of a 10200x14031 image needed about 2 GB). The area
@@ -178,9 +181,57 @@ and with a random function test; on Android (ARM) the output is unchanged.
     copying could not be referenced either. Such a reference is now copied
     as null, and the map grows with the table. ReePDF copies pages this way
     when it repairs a damaged file.
+26. `0026` — when a repair finds two objects with the same number, it takes
+    the last one whole. An incremental update leaves the old object in the
+    file. The repair corrected the stream lengths while it filled the object
+    table, and the object it loaded for that stayed in the table, so the
+    dictionary of the earlier stream was used with the data of the later
+    one. A real file lost the bottom rows of a picture this way, and another
+    one had no pages.
+27. `0027` — a repair no longer keeps every object of the file in memory.
+    Opening a damaged file with 30 000 pages took 930 MB; now it takes
+    about as much as a sound file. An object that only the repair has loaded
+    is dropped as soon as the repair is done with it. The objects that it
+    changes (a wrong stream length) are marked, so `pdf_clear_xref_to_mark()`
+    can be used on a repaired document, unlike `pdf_clear_xref()`.
+28. `0028` — the AES tables are generated exactly once (`pthread_once()`).
+    Upstream generates them at the first use and sets a plain flag, so two
+    threads that need them first at the same time could work with half
+    filled tables. On Windows the same needs `InitOnceExecuteOnce()`.
+29. `0029` — lcms2 reads the time of a new color profile with `gmtime_r()`
+    on every system but Windows. Without that the answer of `gmtime()` was
+    read from a buffer that all threads share.
 
-Everything else is unchanged upstream code. The Java package stays
+Everything else in MuPDF is unchanged upstream code. The Java package stays
 `com.artifex.mupdf.fitz`.
+
+## The object reader
+
+[`reader/reader.c`](reader/reader.c) gives the objects of a PDF to ReePDF's
+own writer, which is Kotlin code in the `:pdf` module. It opens a file with
+the exact bytes of a password, lists the pages, gives the text of an object
+and the raw data of its stream, and makes the keys of a password-protected
+file (the last four bytes are the permissions, highest byte first). It calls
+only public MuPDF functions and works in a context of its own, with a memory
+limit: at the limit every function returns `REEPDF_NO_MEMORY`.
+[`reader/reader_jni.c`](reader/reader_jni.c) and
+[`ObjectReader.java`](reader/java/hu/reelee81/reepdf/mupdf/ObjectReader.java)
+connect it to Java; everything else is in `reader.c`, so another platform can
+call it directly.
+
+The text of an object is PDF syntax with these rules, so that the writer can
+change references and leave out entries without parsing it:
+
+- a byte 1 stands before every reference (`\x01` `12 0 R`);
+- a byte 2 stands before every key of the outermost dictionary;
+- a string is always hexadecimal, and a space follows every name (MuPDF's
+  compact form loses an empty name that a number follows);
+- a page has the `Resources`, `MediaBox`, `CropBox` and `Rotate` it inherits;
+- an object that does not exist is `null`.
+
+The data of a stream up to 64 KB comes with the text, a larger one is read in
+blocks (`reepdf_read_stream()`). MuPDF finds the end of the data also when
+`Length` is wrong.
 
 ## Sources
 
@@ -200,7 +251,9 @@ Requirements: Android NDK r30 (`30.0.16248370`), Android SDK platform
 crashes on this makefile), JDK 9 or newer, git, python3, patch.
 
 ```
-bash mupdf/build.sh          # fetch + build
+bash mupdf/build.sh          # fetch + build + desktop
+bash mupdf/build.sh build    # only the AAR
+bash mupdf/build.sh desktop  # only the Linux library for the unit tests
 bash mupdf/build.sh clean    # delete work/mupdf_build
 ```
 
@@ -209,6 +262,12 @@ upstream `mupdf-android-fitz` project builds), `APP_PLATFORM` android-26 (the
 app's minimum SDK) and the ABIs `armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64`.
 The result is `mupdf/dist/mupdf-fitz-<version>.aar`; `mupdf/dist/` is not
 tracked by git.
+
+The unit tests of `:pdf` and `:operations` run the same code on the computer.
+They need `mupdf/dist/mupdf-linux-<version>.so`, the same library for Linux on
+x86-64, built with the compiler of the machine (`build.sh desktop`, about two
+minutes; it needs `jni.h` of the JDK). It is used only by the tests and is not
+part of the app. On other systems the tests of these two modules are skipped.
 
 ## Checking for updates
 
@@ -273,8 +332,14 @@ builds go to `work/mupdf_build/check`.
   refers to an object that is free, that the file does not have, or that
   only a repair finds, and one whose annotation refers to an object that
   the file does not have; `manifest.json` names the patch each file needs.
-- `ubsan.supp` hides the known upstream UBSan report of `crypt-aes.c` that
-  the password check reaches.
+- `reader.c` reads a file with the object reader: every page, every object and
+  every stream, with a release after every 100 pages (`walk`), or it does so
+  again and again while the first, the second … memory allocation fails
+  (`refuse`); every run must then end with `REEPDF_NO_MEMORY`, without a leak.
+- `ubsan.supp` hides the known upstream UBSan reports of `crypt-aes.c` that
+  the password check reaches and of `pdf-xref.c` that damaged files reach
+  (a shift of -1 at the end of a cross-reference stream, and the address of a
+  member of a null document when opening fails).
 - `check.py` builds the variants and runs the checks:
 
 ```
@@ -287,6 +352,7 @@ python3 mupdf/check/check.py probe NAME CORPUS OUT.jsonl
 python3 mupdf/check/check.py abort NAME CORPUS PROBE.jsonl OUT.jsonl
 python3 mupdf/check/check.py password NAME_WITHOUT_0023 NAME_WITH_0023
 python3 mupdf/check/check.py save NAME...
+python3 mupdf/check/check.py reader NAME CORPUS OUT.jsonl [--passwords FILE] [--no-walk] [--damage N] [--refuse N]
 ```
 
 After an update, with the source and the patches of the previous version
@@ -315,7 +381,10 @@ patches from `git archive`):
    the patch it needs, a file must fail to save, lose a page or lose its
    annotations, otherwise it must be saved whole, and every whole copy must
    draw like the original.
-6. The checks cover drawing, text extraction, passwords and the saved test
+6. Run `reader` with the patched sanitize build: the whole corpus, a few
+   thousand randomly damaged copies of its small files, and the refused
+   allocations must give no report, no crash and no timeout.
+7. The checks cover drawing, text extraction, passwords and the saved test
    files. Read the upstream changes to the other code ReePDF runs: saving
    and copying pages (`pdf-write.c`, `pdf-graft.c`), annotations and their
    appearances (`pdf-annot.c`, `pdf-appearance.c`), the editor's preview,
@@ -328,8 +397,9 @@ patches from `git archive`):
 
 ## Publishing
 
-Gradle looks for `mupdf-fitz-<version>.aar` first in `mupdf/dist/`,
-then in the assets of the GitHub release `mupdf` of this repository. The
+Gradle looks for `mupdf-fitz-<version>.aar`, and for the unit tests
+`mupdf-linux-<version>.so`, first in `mupdf/dist/`, then in the assets of the
+GitHub release `mupdf` of this repository. The
 version is the MuPDF version followed by `-reepdf` (`1.28.6-reepdf`). A
 published asset is never replaced under the same name, because Gradle does
 not download a fixed version again: if a changed build of an already
@@ -338,17 +408,23 @@ published MuPDF version has to be published, it gets a number
 be rebuilt freely, because Gradle reads `mupdf/dist/` directly.
 
 The build is reproducible: building the same version again with the same
-tools gives a byte-identical file.
+tools gives a byte-identical file. The Linux library is built with the
+compiler of the machine, so another compiler gives another file.
 
-| Version          | SHA-256                                                            |
+| Version          | SHA-256 of the AAR                                                 |
 |------------------|--------------------------------------------------------------------|
 | `1.28.6-reepdf`  | `37d10493d432db9cce5347768ffe94078b5373c684ab5433b15e83c9ef299cc2` |
 | `1.28.6-reepdf2` | `f563508205887a1bc8c1eb3d6185c8964865d8a203a1fdf0745e1589ed221af0` |
 | `1.28.6-reepdf3` | `694aec8a79800dab126c95dc74ee468cf343b56988825b23c39bcd7eccaa79d0` |
 | `1.28.7-reepdf`  | `d074930204d026dd595774d95a16f68f214d8f5c12fdc89eb0902d603c599ea2` |
+| `1.28.7-reepdf2` | `5163ddd906bac4dd1f3c15365ce5ef8790b1e9d631c7655c630f6ac1e8db738a` |
+
+| Version          | SHA-256 of the Linux library                                       |
+|------------------|--------------------------------------------------------------------|
+| `1.28.7-reepdf2` | `68543fe7aaf28a08cacb3d03a7537b8652f13a53df214c78a7bb242b06426040` |
 
 ## License
 
 MuPDF is Copyright (C) Artifex Software, Inc. and is licensed under the GNU
-Affero General Public License version 3 or later. The patches and the build
-script are under the same license.
+Affero General Public License version 3 or later. The patches, the object
+reader and the build script are under the same license.

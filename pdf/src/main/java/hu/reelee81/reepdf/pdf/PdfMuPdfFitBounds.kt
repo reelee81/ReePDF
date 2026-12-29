@@ -18,7 +18,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 class PdfMuPdfFitBounds(path: String) : AutoCloseable {
-    private val document: Document = Document.openDocument(path)
+    private val document: Document = MuPdfStart.document(path)
 
     private val fillStroke = StrokeState(StrokeState.LINE_CAP_BUTT, StrokeState.LINE_JOIN_BEVEL, 1e-6f, 1f)
 

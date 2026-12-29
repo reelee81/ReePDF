@@ -1,8 +1,6 @@
 package hu.reelee81.reepdf.pdf
 
 import com.artifex.mupdf.fitz.Context
-import com.artifex.mupdf.fitz.Document
-import com.artifex.mupdf.fitz.Font
 import com.artifex.mupdf.fitz.Matrix
 import com.artifex.mupdf.fitz.PDFDocument
 import com.artifex.mupdf.fitz.PDFPage
@@ -19,7 +17,7 @@ object PdfMuPdfAnnotationAppearances {
     }
 
     private fun measured(text: String): Float {
-        val font = Font("Helvetica")
+        val font = MuPdfStart.font("Helvetica")
         val shown = Text()
         try {
             val end = Matrix(1f)
@@ -32,7 +30,7 @@ object PdfMuPdfAnnotationAppearances {
     }
 
     fun generate(input: File, output: File) {
-        val document = Document.openDocument(input.absolutePath)
+        val document = MuPdfStart.document(input.absolutePath)
         var pdf: PDFDocument? = null
         try {
             pdf = document.asPDF() ?: throw IOException("Not a PDF document")

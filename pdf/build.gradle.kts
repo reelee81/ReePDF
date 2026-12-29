@@ -25,6 +25,8 @@ android {
     }
 }
 
+val mupdfLinux = configurations.create("mupdfLinux")
+
 dependencies {
     implementation(project(":core"))
     api(libs.itextpdf.kernel)
@@ -38,4 +40,25 @@ dependencies {
     }
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
     testImplementation(libs.junit)
+    mupdfLinux(libs.mupdf.linux) {
+        artifact {
+            type = "so"
+            extension = "so"
+        }
+    }
+}
+
+val mupdfLinuxLibrary = tasks.register<Sync>("mupdfLinuxLibrary") {
+    description = "Copies the MuPDF library for Linux to the folder the unit tests load it from."
+    from(mupdfLinux)
+    into(layout.buildDirectory.dir("mupdf-linux"))
+    rename { "libmupdf_java.so" }
+}
+
+tasks.withType<Test>().configureEach {
+    enabled = System.getProperty("os.name") == "Linux" && System.getProperty("os.arch") == "amd64"
+    if (enabled) {
+        inputs.files(mupdfLinuxLibrary).withPropertyName("mupdfLinuxLibrary").withPathSensitivity(PathSensitivity.NONE)
+        systemProperty("java.library.path", layout.buildDirectory.dir("mupdf-linux").get().asFile.path)
+    }
 }

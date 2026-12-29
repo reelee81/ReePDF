@@ -138,11 +138,13 @@ References:
 The app uses **MuPDF 1.28.7** (Java bindings with native libraries) for the
 built-in PDF viewer and editor, the page thumbnails, the signature placement
 and crop screens, the rendering of signed pages, the measurement of the
-visible content bounds of PDF pages and the repair of damaged PDFs:
+visible content bounds of PDF pages, the repair of damaged PDFs, and reading
+the pages and making the password keys when a PDF is saved or its pages are
+rearranged:
 
-- `hu.reelee81.reepdf:mupdf-fitz:1.28.7-reepdf` — a modified build of MuPDF
-  1.28.7 made for ReePDF: the unmodified upstream source plus twenty-five patches
-  (modified on 2026-11-08, 2026-11-10, 2026-11-11, 2026-11-12, 2026-11-15, 2026-11-20 and 2026-12-16): the missing
+- `hu.reelee81.reepdf:mupdf-fitz:1.28.7-reepdf2` — a modified build of MuPDF
+  1.28.7 made for ReePDF: the unmodified upstream source plus twenty-nine patches
+  (modified on 2026-11-08, 2026-11-10, 2026-11-11, 2026-11-12, 2026-11-15, 2026-11-20, 2026-12-16 and 2026-12-29): the missing
   JNI binding for `PDFDocument.setPageTreeCache`, a new
   `Context.releaseFreeMemory()`, decoding JPEG 2000 images at a reduced
   resolution when they are drawn scaled down, a new `PDFDocument.clearXref()`,
@@ -162,10 +164,16 @@ visible content bounds of PDF pages and the repair of damaged PDFs:
   whole columns with boxes on the glyphs, a new
   `PDFDocument.authenticatePasswordBytes()` that checks a password given as
   its exact bytes, saving a 1-bit image whose color space cannot be loaded
-  instead of failing the save, and copying a page that refers to an object
-  the file does not have instead of dropping it. The patches, the build script and the exact
-  upstream commits are in the [`mupdf`](mupdf) folder of this repository; the
-  built AAR is published as an asset of the GitHub release `mupdf`.
+  instead of failing the save, copying a page that refers to an object
+  the file does not have instead of dropping it, taking the last one of two
+  objects with the same number when a damaged file is repaired, repairing
+  without keeping every object in memory, and generating the AES tables and
+  reading the time of a color profile safely when several threads run. The
+  build also contains ReePDF's own object reader (`mupdf/reader`). The patches,
+  the object reader, the build script and the exact upstream commits are in the
+  [`mupdf`](mupdf) folder of this repository; the built AAR, and the same
+  library built for Linux for the unit tests, are published as assets of the
+  GitHub release `mupdf`.
 
 MuPDF is developed by Artifex Software, Inc. and is licensed under the
 **GNU Affero General Public License v3**, or can be used under a separate

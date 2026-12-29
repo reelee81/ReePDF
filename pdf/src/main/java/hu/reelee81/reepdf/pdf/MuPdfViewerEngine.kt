@@ -405,7 +405,7 @@ class MuPdfViewerEngine private constructor(
             emptiesStoreOnClose: Boolean = true,
             views: Map<Int, PdfPageView> = emptyMap()
         ): MuPdfViewerEngine {
-            val document = Document.openDocument(path)
+            val document = MuPdfStart.document(path)
             try {
                 if (document.needsPassword()) throw IOException("The document needs a password")
                 if (!pageTreeCache) (document as? PDFDocument)?.setPageTreeCache(false)

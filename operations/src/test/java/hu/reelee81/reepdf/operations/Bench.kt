@@ -106,6 +106,8 @@ internal class FakePlatform(private val files: Map<String, ExternalFile>) : Oper
     var saving: (String) -> Unit = {}
     var printed: () -> Unit = {}
 
+    override val producer = "ReePDF test"
+
     override fun text(text: OperationText): String {
         asking(text)
         return text.name
@@ -249,9 +251,9 @@ internal class Bench(
         private set
 
     @Volatile
-    var warned: () -> Unit = {}
+    var timed: () -> Unit = {}
 
-    val host: OperationHost = earlier?.host ?: OperationHost(folder, main, service, { System.nanoTime() / 1_000_000 }) { _, _, _ -> warned() }
+    val host: OperationHost = earlier?.host ?: OperationHost(folder, main, service, ::time) { _, _, _ -> }
     val operations: ScreenOperations = ScreenOperations(host, platform, signaturesDir, { told += it }, native) { screen }
 
     private val settings: AppSettings = StoredSettings(CoroutineScope(SupervisorJob() + Dispatchers.IO), SettingsFile(File(root, "settings.reepdf")))
@@ -293,6 +295,11 @@ internal class Bench(
             screen.resumed()
         }
         if (earlier == null) free()
+    }
+
+    private fun time(): Long {
+        timed()
+        return System.nanoTime() / 1_000_000
     }
 
     fun show() = onMain {

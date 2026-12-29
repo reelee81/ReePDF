@@ -1,0 +1,186 @@
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static long allocations;
+static long refused_at;
+
+static void *counted_malloc(size_t size)
+{
+	return ++allocations == refused_at ? NULL : malloc(size);
+}
+
+static void *counted_realloc(void *old, size_t size)
+{
+	return ++allocations == refused_at ? NULL : realloc(old, size);
+}
+
+#define malloc counted_malloc
+#define realloc counted_realloc
+#include "../reader/reader.c"
+#undef malloc
+#undef realloc
+
+typedef struct
+{
+	const char *result;
+	int pages;
+	int objects;
+	int streams;
+	int broken;
+	int64_t bytes;
+	size_t most;
+	uint64_t hash;
+} outcome;
+
+static const char *names[] = { "done", "failed", "broken", "locked", "no memory" };
+
+static void add(outcome *all, const unsigned char *bytes, size_t size)
+{
+	size_t i;
+
+	for (i = 0; i < size; i++)
+		all->hash = (all->hash ^ bytes[i]) * 1099511628211ULL;
+	all->bytes += (int64_t)size;
+}
+
+static int check(outcome *all, reepdf_reader *reader, reepdf_result result)
+{
+	if (reepdf_memory(reader) > all->most)
+		all->most = reepdf_memory(reader);
+	if (result == REEPDF_NO_MEMORY || result == REEPDF_FAILED)
+	{
+		all->result = names[result];
+		return 0;
+	}
+	if (result == REEPDF_BROKEN)
+		all->broken++;
+	return 1;
+}
+
+static int check_text(const reepdf_object *object)
+{
+	size_t i;
+
+	for (i = 0; i < object->text_size; i++)
+		if (object->text[i] == 0 || object->text[i] >= 0x80 || (object->text[i] < 0x20 && object->text[i] != REEPDF_REFERENCE && object->text[i] != REEPDF_KEY))
+			return 0;
+	return 1;
+}
+
+static int read_all(outcome *all, reepdf_reader *reader, int number)
+{
+	static unsigned char block[REEPDF_KEPT_DATA];
+	size_t count = 1;
+
+	while (count > 0)
+	{
+		reepdf_result result = reepdf_read_stream(reader, number, block, sizeof block, &count);
+
+		if (!check(all, reader, result))
+			return 0;
+		if (result != REEPDF_DONE)
+			return 1;
+		add(all, block, count);
+	}
+	return 1;
+}
+
+static void walk(outcome *all, const char *path, const char *password, size_t memory)
+{
+	reepdf_reader *reader = reepdf_new_reader(memory);
+	reepdf_object object;
+	reepdf_result result;
+	int i;
+
+	memset(all, 0, sizeof *all);
+	all->hash = 14695981039346656037ULL;
+	if (!reader)
+	{
+		all->result = names[REEPDF_NO_MEMORY];
+		return;
+	}
+	result = reepdf_open(reader, path, (const unsigned char *)password, strlen(password));
+	all->result = names[result];
+	if (result != REEPDF_DONE)
+		goto end;
+	all->pages = reepdf_page_count(reader);
+	for (i = 0; i < all->pages; i++)
+	{
+		result = reepdf_load_page(reader, i, &object);
+		if (!check(all, reader, result))
+			goto end;
+		if (result == REEPDF_DONE)
+		{
+			add(all, object.text, object.text_size);
+			if (!check_text(&object))
+				all->result = "bad text";
+		}
+		if (i % 100 == 99 && !check(all, reader, reepdf_release(reader)))
+			goto end;
+	}
+	reepdf_catalog_number(reader);
+	for (i = 1; i < reepdf_object_count(reader); i++)
+	{
+		result = reepdf_load_object(reader, i, &object);
+		if (!check(all, reader, result))
+			goto end;
+		if (result == REEPDF_DONE)
+		{
+			all->objects++;
+			add(all, object.text, object.text_size);
+			if (!check_text(&object))
+				all->result = "bad text";
+			if (object.data_size > 0)
+				add(all, object.data, (size_t)object.data_size);
+			if (object.data_size != REEPDF_NO_STREAM)
+				all->streams++;
+			if (object.data_size == REEPDF_LARGE_STREAM && !read_all(all, reader, i))
+				goto end;
+		}
+		if (i % 1000 == 999 && !check(all, reader, reepdf_release(reader)))
+			goto end;
+	}
+end:
+	reepdf_drop_reader(reader);
+}
+
+static void print(const outcome *all, long at)
+{
+	printf("{\"result\":\"%s\",\"pages\":%d,\"objects\":%d,\"streams\":%d,\"broken\":%d,\"bytes\":%lld,\"memory\":%llu,\"hash\":\"%016llx\",\"allocations\":%ld,\"at\":%ld}\n",
+		all->result, all->pages, all->objects, all->streams, all->broken, (long long)all->bytes, (unsigned long long)all->most,
+		(unsigned long long)all->hash, allocations, at);
+}
+
+int main(int argc, char **argv)
+{
+	const char *password = argc > 3 ? argv[3] : "";
+	size_t memory = argc > 4 ? (size_t)strtoull(argv[4], NULL, 10) : (size_t)1 << 30;
+	long most, step, at;
+	outcome all;
+
+	if (argc < 3 || (strcmp(argv[1], "walk") && strcmp(argv[1], "refuse")))
+	{
+		fprintf(stderr, "usage: reader walk|refuse in.pdf [password] [memory]\n"
+			"walk reads every page and object as the app does and prints one line; refuse does it again and\n"
+			"again, and refuses the first, the second … allocation (about 2000 of them, evenly spaced)\n");
+		return 2;
+	}
+	walk(&all, argv[2], password, memory);
+	print(&all, 0);
+	if (!strcmp(argv[1], "walk"))
+		return 0;
+	most = allocations;
+	step = most / 2000 + 1;
+	for (at = 1; at <= most; at += step)
+	{
+		allocations = 0;
+		refused_at = at;
+		walk(&all, argv[2], password, memory);
+		if (strcmp(all.result, names[REEPDF_NO_MEMORY]))
+			print(&all, at);
+	}
+	printf("{\"refused\":%ld}\n", (most + step - 1) / step);
+	return 0;
+}

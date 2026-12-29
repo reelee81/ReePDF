@@ -23,7 +23,7 @@ dependencyResolutionManagement {
                     name = "mupdfLocal"
                     url = settingsDir.resolve("mupdf/dist").toURI()
                     patternLayout {
-                        artifact("[artifact]-[revision].aar")
+                        artifact("[artifact]-[revision].[ext]")
                     }
                     metadataSources {
                         artifact()
@@ -33,7 +33,7 @@ dependencyResolutionManagement {
                     name = "mupdfRelease"
                     url = uri("https://github.com/reelee81/ReePDF/releases/download/mupdf")
                     patternLayout {
-                        artifact("[artifact]-[revision].aar")
+                        artifact("[artifact]-[revision].[ext]")
                     }
                     metadataSources {
                         artifact()
@@ -42,6 +42,7 @@ dependencyResolutionManagement {
             )
             filter {
                 includeModule("hu.reelee81.reepdf", "mupdf-fitz")
+                includeModule("hu.reelee81.reepdf", "mupdf-linux")
             }
         }
     }

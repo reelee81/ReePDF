@@ -871,7 +871,7 @@ class R8SmokeActivity : Activity() {
                 baseName = "R8 smoke",
                 password = password,
                 packed = true,
-                batchSize = BATCH,
+                producer = PRODUCER,
                 messages = PdfOutputOperation.Messages("layout missing", "rename failed")
             ),
             progress = progress
@@ -1725,6 +1725,7 @@ class R8SmokeActivity : Activity() {
     private companion object {
         const val TAG = "ReePDFR8Smoke"
         const val BATCH = PageBatch.PAGES
+        const val PRODUCER = "ReePDF r8check"
         const val SIGNATURE_W = 400
         const val SIGNATURE_H = 100
         const val UNREADABLE = "unreadable image"

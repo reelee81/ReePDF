@@ -131,7 +131,7 @@ class MuPdfSignedPageRenderer(
 
     private companion object {
         fun <T> withDocument(path: String, block: (Document) -> T): T {
-            val document = Document.openDocument(path)
+            val document = MuPdfStart.document(path)
             try {
                 return block(document)
             } finally {

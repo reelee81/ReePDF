@@ -201,8 +201,10 @@ Typical build commands:
 
 In Android Studio, simply open the project directory.
 
-MuPDF does not come from Maven: the app uses its own build of MuPDF with twenty-five patches (the `mupdf` folder).
-Gradle downloads the built AAR from the GitHub release `mupdf` of this repository automatically. To build it
+MuPDF does not come from Maven: the app uses its own build of MuPDF with twenty-nine patches and a small reader for
+the app's own PDF writer (the `mupdf` folder). Gradle downloads the built AAR from the GitHub release `mupdf` of this
+repository automatically, and for the unit tests the same library built for Linux; on other systems the tests of the
+`:pdf` and `:operations` modules are skipped. To build it
 yourself (Android NDK needed), run `bash mupdf/build.sh`; `mupdf/README.md` describes the patches, the build and
 how to check for a newer MuPDF release (`bash mupdf/check_update.sh`).
 
@@ -267,7 +269,8 @@ available under AGPL-3.0 or a commercial license:
 
 - **iText Core for Android (9.x)** – PDF processing and generation, password protection
 - **MuPDF (Android/Java bindings, own build with patches, see `mupdf/`)** – the built-in PDF viewer and editor,
-  thumbnails, rendering of signed pages, content bounds measurement, repair of damaged PDFs and password checking
+  thumbnails, rendering of signed pages, content bounds measurement, repair of damaged PDFs, password checking, and
+  reading the pages when a PDF is saved or its pages are rearranged
 
 If the AGPL terms are not suitable for the given project,
 then you will need your own commercial licenses (iText: Apryse, MuPDF: Artifex).

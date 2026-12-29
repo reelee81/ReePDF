@@ -16,6 +16,7 @@ import hu.reelee81.reepdf.core.PdfOperationState
 import hu.reelee81.reepdf.core.ScaleMode
 import hu.reelee81.reepdf.core.WorkFileBackup
 import hu.reelee81.reepdf.pdf.PdfIo
+import hu.reelee81.reepdf.pdf.PdfNupBuilder
 import hu.reelee81.reepdf.pdf.PdfSourceParts
 import hu.reelee81.reepdf.viewer.MainScreenMessage
 import hu.reelee81.reepdf.viewer.MainSignRequest
@@ -242,9 +243,11 @@ class InterruptedTest {
         val edited = if (change == Change.EDIT) edited(bench) else null
         val reached = CountDownLatch(1)
         val gate = CountDownLatch(1)
-        bench.warned = {
-            reached.countDown()
-            gate.await()
+        bench.timed = {
+            if (Throwable().stackTrace.any { it.className == PdfNupBuilder::class.java.name }) {
+                reached.countDown()
+                gate.await()
+            }
         }
         bench.onMain {
             val operations = bench.screen.operations

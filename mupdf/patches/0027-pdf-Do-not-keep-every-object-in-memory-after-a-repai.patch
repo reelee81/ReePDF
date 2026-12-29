@@ -1,0 +1,111 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: reelee81 <reelee81@gmail.com>
+Date: Tue, 29 Dec 2026 15:12:47 +0100
+Subject: [PATCH 27/29] pdf: Do not keep every object in memory after a repair.
+
+The repair loads every stream dictionary, once to correct its length and
+once more to look for object streams, and every object until it finds the
+catalog and the document information. All of them stayed in the xref, so
+opening a damaged file with 30 000 pages took 930 MB, although a sound
+file of the same size needs a tenth of that. pdf_clear_xref() cannot help
+there, because it would also drop the dictionaries whose length the
+repair has corrected.
+
+An object that only the repair has loaded is now dropped as soon as the
+repair is done with it. The dictionaries that the repair changes are
+marked, like the objects that were in memory before it, so that
+pdf_clear_xref_to_mark() can be used on a repaired document. A length
+that is right already is not written again.
+
+Modified for ReePDF on 2026-12-29.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ source/pdf/pdf-repair.c | 34 ++++++++++++++++++++++++++++++----
+ 1 file changed, 30 insertions(+), 4 deletions(-)
+
+diff --git a/source/pdf/pdf-repair.c b/source/pdf/pdf-repair.c
+index f1c416a..4a8c672 100644
+--- a/source/pdf/pdf-repair.c
++++ b/source/pdf/pdf-repair.c
+@@ -398,6 +398,21 @@ orphan_object(fz_context *ctx, pdf_document *doc, pdf_obj *obj)
+ 	doc->orphans[doc->orphans_count++] = obj;
+ }
+ 
++/* Give back the memory of an object that only the repair has loaded.
++ * Marked objects stay: they were in memory before the repair, or the
++ * repair has changed them there. */
++static void
++drop_loaded_object(fz_context *ctx, pdf_document *doc, int num)
++{
++	pdf_xref_entry *entry = pdf_get_populating_xref_entry(ctx, doc, num);
++
++	if (entry->obj && !entry->marked && !entry->stm_buf && pdf_obj_refs(ctx, entry->obj) == 1)
++	{
++		pdf_drop_obj(ctx, entry->obj);
++		entry->obj = NULL;
++	}
++}
++
+ static int is_white(int c)
+ {
+ 	return c == '\x00' || c == '\x09' || c == '\x0a' || c == '\x0c' || c == '\x0d' || c == '\x20';
+@@ -696,6 +711,8 @@ pdf_repair_xref_base(fz_context *ctx, pdf_document *doc)
+ 			entry->stm_ofs = list[i].stm_ofs;
+ 		}
+ 
++		pdf_mark_xref(ctx, doc);
++
+ 		for (i = 0; i < listlen; i++)
+ 		{
+ 			/* An object that is in the file more than once counts only at its last
+@@ -712,15 +729,21 @@ pdf_repair_xref_base(fz_context *ctx, pdf_document *doc)
+ 
+ 				fz_try(ctx)
+ 				{
+-					length = pdf_new_int(ctx, list[i].stm_len);
+-					pdf_dict_get_put_drop(ctx, dict, PDF_NAME(Length), length, &old_obj);
+-					if (old_obj)
+-						orphan_object(ctx, doc, old_obj);
++					pdf_obj *said = pdf_dict_get(ctx, dict, PDF_NAME(Length));
++					if (pdf_is_indirect(ctx, said) || !pdf_is_int(ctx, said) || pdf_to_int64(ctx, said) != list[i].stm_len)
++					{
++						length = pdf_new_int(ctx, list[i].stm_len);
++						pdf_dict_get_put_drop(ctx, dict, PDF_NAME(Length), length, &old_obj);
++						if (old_obj)
++							orphan_object(ctx, doc, old_obj);
++						pdf_get_populating_xref_entry(ctx, doc, list[i].num)->marked = 1;
++					}
+ 				}
+ 				fz_always(ctx)
+ 					pdf_drop_obj(ctx, dict);
+ 				fz_catch(ctx)
+ 					fz_rethrow(ctx);
++				drop_loaded_object(ctx, doc, list[i].num);
+ 			}
+ 		}
+ 
+@@ -838,6 +861,7 @@ pdf_repair_obj_stms(fz_context *ctx, pdf_document *doc)
+ 				fz_report_error(ctx);
+ 				fz_warn(ctx, "ignoring broken object stream (%d 0 R)", i);
+ 			}
++			drop_loaded_object(ctx, doc, i);
+ 		}
+ 	}
+ 
+@@ -932,6 +956,7 @@ pdf_repair_trailer(fz_context *ctx, pdf_document *doc)
+ 
+ 			pdf_drop_obj(ctx, dict);
+ 			dict = NULL;
++			drop_loaded_object(ctx, doc, i);
+ 		}
+ 	}
+ 	fz_always(ctx)
+@@ -952,6 +977,7 @@ pdf_repair_trailer(fz_context *ctx, pdf_document *doc)
+ 			{
+ 				(void) pdf_resolve_indirect(ctx, pdf_dict_get(ctx, pdf_trailer(ctx, doc), PDF_NAME(Encrypt)));
+ 				(void) pdf_resolve_indirect(ctx, pdf_dict_get(ctx, pdf_trailer(ctx, doc), PDF_NAME(ID)));
++				pdf_mark_xref(ctx, doc);
+ 			}
+ 			fz_always(ctx)
+ 				doc->crypt = tmp;

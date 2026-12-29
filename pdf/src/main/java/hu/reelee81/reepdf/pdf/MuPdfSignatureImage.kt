@@ -1,14 +1,13 @@
 package hu.reelee81.reepdf.pdf
 
 import com.artifex.mupdf.fitz.ColorSpace
-import com.artifex.mupdf.fitz.Image
 import com.artifex.mupdf.fitz.Pixmap
 import hu.reelee81.reepdf.core.SignedPageEffects
 import java.io.File
 
 object MuPdfSignatureImage {
     fun read(file: File): SignedPageEffects.Rgba {
-        val image = Image(file.absolutePath)
+        val image = MuPdfStart.image(file.absolutePath)
         try {
             val decoded = image.toPixmap()
             try {

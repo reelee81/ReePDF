@@ -177,6 +177,8 @@ class MainActivity : AppCompatActivity() {
     private val screenProfiles = SettingsProfiles({ settings }, screenShell)
 
     private val operationPlatform = object : OperationPlatform {
+        override val producer = "ReePDF ${BuildConfig.VERSION_NAME}"
+
         override fun text(text: OperationText): String = getString(operationText(text))
 
         override fun external(address: String): ExternalFile = AndroidExternalFile(this@MainActivity, address.toUri())

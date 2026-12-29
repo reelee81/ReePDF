@@ -126,6 +126,17 @@ class PdfOutputOperationTest {
     }
 
     @Test
+    fun aSavedFileNamesTheAppThatMadeIt() {
+        writeLayout(1)
+
+        for (pwd in listOf(null, password)) {
+            val result = runBlocking { operation(password = pwd, packed = true).execute {} }
+
+            PdfDocument(reader(result.file, pwd)).use { pdf -> assertEquals("ReePDF test".takeIf { pwd == null }, pdf.documentInfo.producer) }
+        }
+    }
+
+    @Test
     fun aPackedExportWithoutPasswordStaysUnencryptedPdf17() {
         writeLayout(3)
 
@@ -164,23 +175,6 @@ class PdfOutputOperationTest {
             assertEquals(pageContents(nup(), null), pageContents(result.file, accepted))
         }
         assertTrue(runCatching { pageContents(result.file, long.copyOf(126)) }.exceptionOrNull() is BadPasswordException)
-    }
-
-    @Test
-    fun theBatchesDoNotChangeThePackedPages() {
-        writeLayout(5)
-        val expected = pageContents(nup(), null)
-
-        for (pwd in listOf(null, password)) {
-            for (batchSize in listOf(1, 2, 10)) {
-                for (budget in listOf(0L, Long.MAX_VALUE)) {
-                    val result = runBlocking {
-                        operation(password = pwd, packed = true, batchSize = batchSize, budget = budget).execute {}
-                    }
-                    assertEquals(expected, pageContents(result.file, pwd))
-                }
-            }
-        }
     }
 
     @Test
@@ -388,8 +382,6 @@ class PdfOutputOperationTest {
         baseName: String = "Profile_2",
         password: ByteArray? = null,
         packed: Boolean = false,
-        batchSize: Int = 2,
-        budget: Long = Long.MAX_VALUE,
         direct: Boolean = false,
         folder: File = out(),
         clock: () -> Long = { 0L }
@@ -399,9 +391,8 @@ class PdfOutputOperationTest {
             baseName = baseName,
             password = password,
             packed = packed,
-            batchSize = batchSize,
+            producer = "ReePDF test",
             messages = PdfOutputOperation.Messages("layout missing", "rename failed"),
-            budget = budget,
             direct = direct
         ),
         progress = PdfLayoutChangeOperation.Progress(clock, tickMs = 500L, idleMs = 1_000L)

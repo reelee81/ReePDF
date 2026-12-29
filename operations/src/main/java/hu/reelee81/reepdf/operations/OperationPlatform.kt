@@ -14,6 +14,8 @@ enum class OperationText {
 }
 
 interface OperationPlatform {
+    val producer: String
+
     fun text(text: OperationText): String
 
     fun external(address: String): ExternalFile

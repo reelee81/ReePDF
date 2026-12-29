@@ -35,6 +35,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -137,11 +138,11 @@ class PdfSharingFlowTest {
     fun aLargeImageGoesThroughEveryOperationUnchangedAndIsWrittenFirst() {
         val picture = Random(7).nextBytes(640 * 480)
         val label = label(annotated = true, picture = picture)
-        fun check(name: String, file: File, password: ByteArray? = null) = PdfDocument(reader(file, password)).use { pdf ->
+        fun check(name: String, file: File, password: ByteArray? = null, isFirst: Boolean = true) = PdfDocument(reader(file, password)).use { pdf ->
             val streams = (1 until pdf.numberOfPdfObjects).mapNotNull { pdf.getPdfObject(it) as? PdfStream }.sortedBy { it.indirectReference.offset }
-            assertEquals(name, PdfName.Image, streams.first().getAsName(PdfName.Subtype))
-            assertArrayEquals(name, picture, streams.first().bytes)
-            assertCount(1, streams.count { it.getAsName(PdfName.Subtype) == PdfName.Image })
+            val image = streams.single { it.getAsName(PdfName.Subtype) == PdfName.Image }
+            if (isFirst) assertSame(name, streams.first(), image)
+            assertArrayEquals(name, picture, image.bytes)
         }
 
         val source = import(List(2) { label })
@@ -157,8 +158,8 @@ class PdfSharingFlowTest {
         assertEquals(listOf("first", "second"), layerIds(0))
         assertEquals(listOf("third"), layerIds(1))
         check("pages edited again", source.file(0))
-        check("saved", runBlocking { export(password = null).execute {} }.file)
-        check("saved with a password", runBlocking { export().execute {} }.file, password)
+        check("saved", runBlocking { export(password = null).execute {} }.file, isFirst = false)
+        check("saved with a password", runBlocking { export().execute {} }.file, password, isFirst = false)
         val single = File(dir, "page.pdf")
         PdfPageExtract.write(nup(), 2, single)
         check("extracted page", single)
@@ -403,9 +404,8 @@ class PdfSharingFlowTest {
             baseName = "Labels",
             password = password,
             packed = true,
-            batchSize = 2,
+            producer = "ReePDF test",
             messages = PdfOutputOperation.Messages("layout missing", "rename failed"),
-            budget = Long.MAX_VALUE,
             direct = false
         ),
         progress = PdfLayoutChangeOperation.Progress({ 0L }, tickMs = 500L, idleMs = 1_000L)

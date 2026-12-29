@@ -6,11 +6,13 @@ import fnmatch
 import html
 import json
 import os
+import random
 import re
 import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import zlib
 from pathlib import Path
@@ -79,7 +81,7 @@ def compile_tools(target, tree, mode):
     flags = ["-O2"] if mode == "release" else ["-g", *SANITIZE]
     header = (tree / "include" / "mupdf" / "pdf" / "document.h").read_text(encoding="utf-8", errors="replace")
     has_bytes = "pdf_authenticate_password_bytes" in header
-    for program, defines in (("render", []), ("password", ["-DHAVE_BYTES"] if has_bytes else []), ("save", [])):
+    for program, defines in (("render", []), ("password", ["-DHAVE_BYTES"] if has_bytes else []), ("save", []), ("reader", [])):
         obj = target / f"{program}.o"
         done = subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", *flags, *defines, "-I", str(tree / "include"),
                                "-c", str(HERE / f"{program}.c"), "-o", str(obj)], capture_output=True, text=True)
@@ -733,6 +735,84 @@ def cmd_save(args):
     sys.exit(1 if failures else 0)
 
 
+def damaged(data, chance):
+    out = bytearray(data)
+    kind = chance.randrange(4)
+    if kind == 0:
+        for _ in range(chance.choice((1, 3, 10, 50))):
+            out[chance.randrange(len(out))] = chance.randrange(256)
+    elif kind == 1:
+        start = chance.randrange(len(out))
+        del out[start:start + chance.choice((1, 20, 400, 5000))]
+    elif kind == 2:
+        start = chance.randrange(len(out))
+        piece = out[start:start + chance.choice((20, 400, 5000))]
+        place = chance.randrange(len(out))
+        out[place:place] = piece
+    else:
+        numbers = [match.span() for match in re.finditer(rb"\d+", bytes(out))]
+        for _ in range(chance.choice((1, 4, 12))):
+            start, end = chance.choice(numbers) if numbers else (0, 1)
+            digits = str(chance.choice((0, 1, 2, 7, 65535, 2147483647, 4294967296, chance.randrange(200)))).encode()
+            out[start:end] = digits[:end - start].rjust(end - start, b"0")
+    return bytes(out) or b"%"
+
+
+def cmd_reader(args):
+    path, info = build_info(args.name)
+    env = environment(info, halt=True)
+    root, files = corpus_files(args.corpus, args.exclude)
+    passwords = {}
+    if args.passwords:
+        for line in Path(args.passwords).read_text(encoding="utf-8").splitlines():
+            name, _, password = line.partition("\t")
+            passwords[name] = password
+    small = [rel for rel in files if 0 < (root / rel).stat().st_size <= args.small]
+    jobs = [] if args.no_walk else [("walk", rel, 0) for rel in files]
+    jobs += [("damage", small[number % len(small)], number) for number in range(args.damage)]
+    jobs += [("refuse", rel, 0) for rel in small[::max(1, len(small) // args.refuse)][:args.refuse]] if args.refuse else []
+    print(f"{args.name}: {sum(1 for job in jobs if job[0] == 'walk')} files, {args.damage} damaged ones, "
+          f"{sum(1 for job in jobs if job[0] == 'refuse')} with every allocation refused", flush=True)
+
+    def work(job):
+        kind, rel, number = job
+        password = passwords.get(Path(rel).name, "")
+        with tempfile.TemporaryDirectory(dir=path) as folder:
+            source = root / rel
+            if kind == "damage":
+                target = Path(folder) / "damaged.pdf"
+                target.write_bytes(damaged(source.read_bytes(), random.Random(args.seed + number)))
+                source = target
+            done = run_tool([str(path / "reader"), "refuse" if kind == "refuse" else "walk", str(source), password], env, args.timeout)
+        return (kind, rel, number) + done
+
+    records = []
+    failures = []
+    for kind, rel, number, code, out, err, timed_out in run_jobs(jobs, work, args.jobs, "reader"):
+        lines = json_lines(out)
+        records += [dict(line, file=rel, kind=kind, number=number) for line in lines]
+        report = "\n".join(line for line in err.splitlines() if UBSAN.match(line) or SANITIZER_ERROR.search(line))
+        if timed_out or code or report or not lines or any(line.get("result") == "bad text" for line in lines):
+            failures.append(f"{kind} {rel} {number}: {'timeout' if timed_out else f'exit {code}'} {(report or err[-600:])[:600]}")
+    records.sort(key=lambda record: (record["kind"], record["file"], record["number"], record.get("at", 0)))
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with open(out, "w", encoding="utf-8") as data:
+        for record in records:
+            data.write(json.dumps(record, sort_keys=True) + "\n")
+    for kind in ("walk", "damage"):
+        results = {}
+        for record in records:
+            if record["kind"] == kind:
+                results[record["result"]] = results.get(record["result"], 0) + 1
+        print(f"{kind}: " + (", ".join(f"{result} {count}" for result, count in sorted(results.items())) or "nothing"))
+    print(f"{sum(record.get('refused', 0) for record in records)} runs with a refused allocation, "
+          f"{len(failures)} failures -> {out}")
+    for failure in failures[:40]:
+        print(f"  {failure}")
+    sys.exit(1 if failures else 0)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Desktop checks of the ReePDF MuPDF build.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -740,7 +820,7 @@ def main():
     build = commands.add_parser("build", help="copy a MuPDF source tree, apply patches, build it with the phone flags")
     build.add_argument("name")
     build.add_argument("--source", help="MuPDF source tree with its submodules")
-    build.add_argument("--tools-only", action="store_true", help="only compile render.c, password.c and save.c again")
+    build.add_argument("--tools-only", action="store_true", help="only compile the check programs again")
     build.add_argument("--patches", help="folder of *.patch files, applied in name order")
     build.add_argument("--skip", action="append", default=[], help="number of a patch to leave out, e.g. 0023")
     build.add_argument("--sanitize", action="store_true", help="ASan, UBSan and LSan instead of release")
@@ -811,6 +891,22 @@ def main():
     save.add_argument("--verbose", action="store_true")
     save.add_argument("--timeout", type=int, default=600)
     save.set_defaults(run=cmd_save)
+
+    reader = commands.add_parser("reader", help="read every page and object of the corpus with the app's reader, whole and "
+                                 "damaged, and with every allocation refused in turn")
+    reader.add_argument("name")
+    reader.add_argument("corpus")
+    reader.add_argument("out")
+    reader.add_argument("--exclude", action="append", default=[], help="glob of corpus paths to skip")
+    reader.add_argument("--passwords", help="lines of a file name, a tab and its password")
+    reader.add_argument("--no-walk", action="store_true", help="only the damaged files and the refused allocations")
+    reader.add_argument("--damage", type=int, default=5000, help="number of randomly damaged files")
+    reader.add_argument("--refuse", type=int, default=40, help="number of small files read with refused allocations")
+    reader.add_argument("--small", type=int, default=200000, help="largest size in bytes of a file to damage or refuse")
+    reader.add_argument("--seed", type=int, default=1)
+    reader.add_argument("--jobs", type=int, default=os.cpu_count())
+    reader.add_argument("--timeout", type=int, default=900, help="seconds per file")
+    reader.set_defaults(run=cmd_reader)
 
     args = parser.parse_args()
     args.run(args)
