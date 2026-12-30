@@ -134,14 +134,11 @@ class PdfImportOperation(
                     if (work.exists()) work.delete()
                     val pageSizes = PdfNupBuilder.build(
                         source = source,
-                        totalSrcPages = total,
                         outFile = work,
-                        workDir = files.workDir,
                         config = input.config,
                         rotation = rotation,
                         position = position,
                         crop = input.crops,
-                        batchSize = input.batchSize,
                         progressStage = tracker::stage,
                         warn = warn
                     )
@@ -234,8 +231,7 @@ class PdfImportOperation(
         val pages = srcPdfs.map { file -> PdfIo.document(file.absolutePath, password).use { it.numberOfPages } }
         val pieces = pages.mapIndexedNotNull { index, count -> if (count > 0) SourcePartPlan.Piece.Incoming(index, 0, count - 1) else null }
         val plan = SourcePartPlan.append(source.layout, pieces)
-        val per = (input.config.rows * input.config.cols).coerceAtLeast(1)
-        val stage = tracker.stage(ProgressMath.importUnits(plan.writtenPages, laterPages, source.total + pages.sum(), per))
+        val stage = tracker.stage(ProgressMath.importUnits(plan.writtenPages, laterPages, source.total + pages.sum()))
         val firstPages = pages.runningFold(0, Int::plus)
         var turned: IntArray? = null
 

@@ -4,7 +4,6 @@ import com.itextpdf.kernel.font.PdfFontFactory
 import com.itextpdf.kernel.geom.PageSize
 import com.itextpdf.kernel.geom.Rectangle
 import com.itextpdf.kernel.geom.Vector
-import com.itextpdf.kernel.pdf.PdfArray
 import com.itextpdf.kernel.pdf.PdfDictionary
 import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfName
@@ -836,14 +835,11 @@ class PdfProjectionAreaTest {
     private fun build(config: NupConfig, crop: Map<Int, PdfCropRect> = emptyMap(), rotation: IntArray = IntArray(4)) {
         PdfNupBuilder.build(
             source = PdfSourceParts.open(File(dir, "source_temp")),
-            totalSrcPages = rotation.size,
             outFile = nup(),
-            workDir = dir,
             config = config,
             rotation = rotation,
             position = IntArray(rotation.size) { NupGeometry.DEFAULT_POSITION },
             crop = crop,
-            batchSize = 2,
             progressStage = { NoProgress }
         )
     }
@@ -858,23 +854,17 @@ class PdfProjectionAreaTest {
                 val cells = ArrayList<PdfEditProjection.Cell>()
                 for (index in 0..3) {
                     val page = src.page(index)
-                    val box = PdfCopySupport.visibleBox(page)
+                    val box = TestSheets.visibleBox(page)
                     val cell = place(fitted, index)
                     val m = cell.matrix
-                    canvas.saveState()
-                    PdfCopySupport.concatPlacementMatrix(canvas, m[0], m[1], m[2], m[3], m[4], m[5])
                     cells += if (withAreas) {
                         PdfEditProjection.Cell(index, m, content.nup(), NupBox(cell.x, cell.y, cell.width, cell.height), box.nup().takeIf { crop != null }, crop?.nup())
                     } else {
                         PdfEditProjection.Cell(index, m)
                     }
-                    val form = page.copyAsFormXObject(pdf)
-                    form.bBox = PdfArray(box)
-                    PdfEditProjection.tagLayerSource(form, page, index, generation)
-                    canvas.addXObjectWithTransformationMatrix(form, 1f, 0f, 0f, 1f, 0f, 0f)
-                    canvas.restoreState()
+                    TestSheets.placeNested(canvas, page, m, box, index, generation)
                 }
-                PdfEditProjection.markNupPage(sheet, cells, generation)
+                TestSheets.mark(sheet, cells, generation)
             }
         }
     }

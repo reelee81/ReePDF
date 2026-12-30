@@ -270,7 +270,7 @@ available under AGPL-3.0 or a commercial license:
 - **iText Core for Android (9.x)** – PDF processing and generation, password protection
 - **MuPDF (Android/Java bindings, own build with patches, see `mupdf/`)** – the built-in PDF viewer and editor,
   thumbnails, rendering of signed pages, content bounds measurement, repair of damaged PDFs, password checking, and
-  reading the pages when a PDF is saved or its pages are rearranged
+  reading the pages when a PDF is saved or its pages are laid out on sheets or rearranged
 
 If the AGPL terms are not suitable for the given project,
 then you will need your own commercial licenses (iText: Apryse, MuPDF: Artifex).

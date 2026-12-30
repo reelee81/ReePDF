@@ -73,16 +73,13 @@ class PdfSignOperation(
                     }
                     val original = PdfSourceParts.open(files.sourceDir)
                     val total = original.total
-                    val per = (input.config.rows * input.config.cols).coerceAtLeast(1)
                     val signedPageWeight = ProgressMath.signedPageWeight(
                         highDpi = input.highDpi,
                         scanEffect = input.signature.scanEffect,
                         grayscale = input.signature.grayscale
                     )
                     val expected = SourcePartPlan.replaceGroups(original.layout, input.perGroup, input.nupIndices.toSet())
-                    val stage = tracker.stage(
-                        input.nupIndices.size.toLong() * signedPageWeight + expected.writtenPages + ProgressMath.layoutUnits(total, per)
-                    )
+                    val stage = tracker.stage(input.nupIndices.size.toLong() * signedPageWeight + expected.writtenPages + total)
 
                     renderSignedPages(signed, stage, signedPageWeight)
 
@@ -90,7 +87,7 @@ class PdfSignOperation(
                     val source = original.write(
                         plan,
                         input.batchSize,
-                        tracker.stage(plan.writtenPages + ProgressMath.layoutUnits(total, per)),
+                        tracker.stage(plan.writtenPages + total.toLong()),
                         PdfSourceParts.Inputs(replacements = signed)
                     )
 
@@ -113,14 +110,11 @@ class PdfSignOperation(
                     if (work.exists()) work.delete()
                     val pageSizes = PdfNupBuilder.build(
                         source = source,
-                        totalSrcPages = newTotal,
                         outFile = work,
-                        workDir = files.workDir,
                         config = input.config,
                         rotation = rotation,
                         position = position,
                         crop = crops,
-                        batchSize = input.batchSize,
                         progressStage = tracker::stage,
                         warn = warn
                     )

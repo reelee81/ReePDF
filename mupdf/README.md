@@ -229,9 +229,11 @@ change references and leave out entries without parsing it:
 - a page has the `Resources`, `MediaBox`, `CropBox` and `Rotate` it inherits;
 - an object that does not exist is `null`.
 
-The data of a stream up to 64 KB comes with the text, a larger one is read in
-blocks (`reepdf_read_stream()`). MuPDF finds the end of the data also when
-`Length` is wrong.
+The data of a stream up to 64 KB comes with the text. Any stream can be read in
+blocks, as it stands in the file or decoded: `reepdf_open_stream()` starts at its
+beginning, `reepdf_read_stream()` gives the next block, and loading an object
+ends the reading. MuPDF finds the end of the data also when `Length` is wrong,
+and what can be read of a damaged stream is given.
 
 ## Sources
 
@@ -333,9 +335,11 @@ builds go to `work/mupdf_build/check`.
   only a repair finds, and one whose annotation refers to an object that
   the file does not have; `manifest.json` names the patch each file needs.
 - `reader.c` reads a file with the object reader: every page, every object and
-  every stream, with a release after every 100 pages (`walk`), or it does so
-  again and again while the first, the second … memory allocation fails
-  (`refuse`); every run must then end with `REEPDF_NO_MEMORY`, without a leak.
+  every stream, decoded too unless it holds a picture, with a release after
+  every 100 pages (`walk`), or it does so again and again while the first, the
+  second … memory allocation fails (`refuse`; about 2000 of them, or as many as
+  fit into ten minutes); every run must then end with `REEPDF_NO_MEMORY`,
+  without a leak.
 - `ubsan.supp` hides the known upstream UBSan reports of `crypt-aes.c` that
   the password check reaches and of `pdf-xref.c` that damaged files reach
   (a shift of -1 at the end of a cross-reference stream, and the address of a
@@ -418,10 +422,12 @@ compiler of the machine, so another compiler gives another file.
 | `1.28.6-reepdf3` | `694aec8a79800dab126c95dc74ee468cf343b56988825b23c39bcd7eccaa79d0` |
 | `1.28.7-reepdf`  | `d074930204d026dd595774d95a16f68f214d8f5c12fdc89eb0902d603c599ea2` |
 | `1.28.7-reepdf2` | `5163ddd906bac4dd1f3c15365ce5ef8790b1e9d631c7655c630f6ac1e8db738a` |
+| `1.28.7-reepdf3` | `d88fea2b2539a8f2b58e1f1959c532ad57013b01ebac26bcebb971cbe5e62a92` |
 
 | Version          | SHA-256 of the Linux library                                       |
 |------------------|--------------------------------------------------------------------|
 | `1.28.7-reepdf2` | `68543fe7aaf28a08cacb3d03a7537b8652f13a53df214c78a7bb242b06426040` |
+| `1.28.7-reepdf3` | `6fce7b5ceeae14d88ac727b02769fe05db3bc47d15dc61b2636cc1256cc60fa8` |
 
 ## License
 

@@ -1,5 +1,7 @@
 package hu.reelee81.reepdf.pdf
 
+import com.artifex.mupdf.fitz.ColorSpace
+import com.artifex.mupdf.fitz.Matrix
 import com.itextpdf.kernel.geom.PageSize
 import com.itextpdf.kernel.geom.Rectangle
 import com.itextpdf.kernel.pdf.CompressionConstants
@@ -11,15 +13,19 @@ import com.itextpdf.kernel.pdf.PdfReader
 import com.itextpdf.kernel.pdf.PdfStream
 import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
+import hu.reelee81.reepdf.core.NupBox
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.PageSizes
 import hu.reelee81.reepdf.core.PdfCropRect
-import hu.reelee81.reepdf.core.ProgressMath
 import java.io.File
+import java.util.concurrent.CancellationException
 import kotlin.random.Random
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -41,12 +47,13 @@ class PdfNupBuilderTest {
     )
 
     @Test
-    fun theLayoutIsAWorkFileForEveryBatchSize() {
+    fun theLayoutIsAWorkFileForEveryPartSize() {
         val pages = List(7) { a4 }
-        for (batchSize in listOf(1, 3, 20)) {
-            val built = build(pages, config(rows = 2, cols = 1), batchSize = batchSize, partPages = 3)
+        for (partPages in listOf(1, 3, 7)) {
+            val built = build(pages, config(rows = 2, cols = 1), partPages = partPages)
 
             TestPdfs.assertWorkFile(built.output)
+            RawPdf.assertStrict(built.output)
             assertEquals(4, built.sizes.size)
         }
     }
@@ -117,37 +124,7 @@ class PdfNupBuilderTest {
     }
 
     @Test
-    fun theBatchSizeDoesNotChangeTheLayout() {
-        val pages = List(7) { if (it % 2 == 0) a4 else 300f to 200f }
-        val cfg = config(rows = 2, cols = 2, marginMm = 3)
-        val rotation = intArrayOf(0, 1, 2, 3, 0, 1, 2)
-        val single = build(pages, cfg, rotation = rotation, batchSize = 1)
-        val large = build(pages, cfg, rotation = rotation, batchSize = 20)
-
-        assertEquals(single.sizes, large.sizes)
-        assertEquals(single.cells.map { it.size }, large.cells.map { it.size })
-        single.cells.flatten().zip(large.cells.flatten()).forEach { (a, b) -> assertArrayEquals(a, b, 1e-9) }
-    }
-
-    @Test
-    fun aSmallBudgetDoesNotChangeTheLayout() {
-        val pages = List(7) { if (it % 3 == 0) a4 else 300f + it to 200f }
-        for ((rows, cols) in listOf(1 to 1, 2 to 2)) {
-            val cfg = config(rows = rows, cols = cols, marginMm = 3)
-            val rotation = intArrayOf(0, 1, 2, 3, 0, 1, 2)
-            val unlimited = build(pages, cfg, rotation = rotation, batchSize = 20, partPages = 3, budget = Long.MAX_VALUE)
-            val small = build(pages, cfg, rotation = rotation, batchSize = 20, partPages = 3, budget = 0)
-
-            assertEquals(unlimited.sizes, small.sizes)
-            assertEquals(unlimited.cells.map { it.size }, small.cells.map { it.size })
-            unlimited.cells.flatten().zip(small.cells.flatten()).forEach { (a, b) -> assertArrayEquals(a, b, 1e-9) }
-            assertEquals(unlimited.pageSizes?.widths?.toList(), small.pageSizes?.widths?.toList())
-            assertUnits(unlimited.units, small.units)
-        }
-    }
-
-    @Test
-    fun pagesSharingOneListOfImagesAreWrittenIntoOnePartFile() {
+    fun pagesSharingOneListOfImagesKeepOneCopyOfEach() {
         val dir = temp.newFolder()
         val sourceDir = File(dir, "source_temp").apply { mkdirs() }
         PdfDocument(PdfWriter(File(sourceDir, "0001.pdf"))).use { pdf ->
@@ -160,24 +137,198 @@ class PdfNupBuilderTest {
                 page.newContentStreamAfter().setData("q 100 0 0 100 50 50 cm /Im$index Do Q".toByteArray())
             }
         }
-        val parts = PartFiles(dir)
-
         PdfNupBuilder.build(
             source = PdfSourceParts.open(sourceDir),
-            totalSrcPages = 6,
             outFile = File(dir, "nup.pdf"),
-            workDir = dir,
             config = config(rows = 1, cols = 1),
             rotation = IntArray(6),
             position = IntArray(6) { 5 },
             crop = emptyMap(),
-            batchSize = 20,
-            progressStage = { parts },
-            budget = 6 * NOISE_BYTES - 1
+            progressStage = { CountingProgress() }
         )
 
-        assertEquals(1, parts.count)
-        PdfDocument(PdfReader(File(dir, "nup.pdf"))).use { assertEquals(6, it.numberOfPages) }
+        PdfDocument(PdfReader(File(dir, "nup.pdf"))).use { pdf ->
+            assertEquals(6, pdf.numberOfPages)
+            val images = (1..pdf.numberOfPdfObjects).count { number ->
+                (pdf.getPdfObject(number) as? PdfStream)?.getAsName(PdfName.Subtype) == PdfName.Image
+            }
+            assertEquals(6, images)
+        }
+    }
+
+    @Test
+    fun anEmptySourceGivesAnEmptyFile() {
+        val output = temp.newFile()
+        val stages = ArrayList<Long>()
+
+        val sizes = PdfNupBuilder.build(
+            source = PdfSourceParts.open(temp.newFolder()),
+            outFile = output,
+            config = config(rows = 1, cols = 1),
+            rotation = IntArray(0),
+            position = IntArray(0),
+            crop = emptyMap(),
+            progressStage = { units -> CountingProgress().also { stages += units } }
+        )
+
+        assertEquals(0L, output.length())
+        assertEquals(0, sizes!!.widths.size)
+        assertEquals(emptyList<Long>(), stages)
+    }
+
+    @Test
+    fun aPageWithoutRotationOrPositionStandsUprightInTheMiddle() {
+        val pages = listOf(200f to 100f, 200f to 100f)
+        val config = config(rows = 1, cols = 1, landscape = true)
+        val given = build(pages, config)
+        val missing = build(pages, config, rotation = IntArray(1), position = IntArray(0))
+
+        given.cells.flatten().zip(missing.cells.flatten()).forEach { (a, b) -> assertArrayEquals(a, b, 0.0) }
+    }
+
+    @Test
+    fun theFrameIsDrawnOverThePageAndOnlyWhereAPageStands() {
+        val pages = List(5) { a4 }
+        val framed = contents(build(pages, config(rows = 2, cols = 2, marginMm = 10, drawFrame = true)).output)
+        val plain = contents(build(pages, config(rows = 2, cols = 2, marginMm = 10)).output)
+        val frame = Regex(" Do\n0 0 m\nn\nQ\n0 0 0 RG\n1 w\n([0-9.]+) ([0-9.]+) 254\\.98 378\\.48 re\nS\n")
+
+        assertEquals(listOf(4, 1), framed.map { frame.findAll(it).count() })
+        assertEquals(listOf(listOf("28.35", "435.17"), listOf("311.67", "435.17")), frame.findAll(framed[0]).take(2).map { it.groupValues.drop(1) }.toList())
+        assertEquals(plain, framed.map { frame.replace(it, " Do\n0 0 m\nn\nQ\n") })
+    }
+
+    @Test
+    fun aPageCutInTheMiddleOfALineDoesNotDrawOverItsNeighbor() {
+        val folder = temp.newFolder()
+        val output = temp.newFile()
+        part(folder, 1, "BT ET 9 w 20 20 m 180 80 l 900 20 l 20 90 l", "BT ET")
+        layout(folder, output, config(rows = 1, cols = 2, marginMm = 10, drawFrame = true))
+        val slot = checkNotNull(cells(output)[1].slot)
+        val document = MuPdfStart.document(output.path)
+        val picture = document.loadPage(0).toPixmap(Matrix(1f), ColorSpace.DeviceGray, false)
+        fun darkIn(columns: IntRange) = (slot.y.toInt() + 3..(slot.y + slot.height).toInt() - 3).sumOf { row ->
+            columns.count { picture.getSample(it, picture.height - 1 - row, 0).toUByte() < 128u }
+        }
+
+        assertEquals("inside the empty page", 0, darkIn(slot.x.toInt() + 3..(slot.x + slot.width).toInt() - 3))
+        assertTrue("its frame", darkIn(slot.x.toInt() - 1..slot.x.toInt() + 1) > 0)
+        picture.destroy()
+        document.destroy()
+    }
+
+    @Test
+    fun theMeasuredContentOfAPageFillsItsCell() {
+        val pages = listOf(200f to 100f, 300f to 100f, 200f to 200f)
+        val built = build(pages, fitted, crop = mapOf(1 to PdfCropRect(0.5f, 0f, 1f, 1f)), partPages = 2)
+        val wide = PageSize.A4.width / 180.0
+        val cropped = PageSize.A4.width / 140.0
+        val tall = PageSize.A4.height / 2 / 180.0
+
+        assertCell(built.cells[0][0], 0, wide, 0.0, 0.0, wide, -10 * wide, PageSize.A4.height * 0.75 - 50 * wide)
+        assertCell(built.cells[0][1], 1, cropped, 0.0, 0.0, cropped, -150 * cropped, PageSize.A4.height * 0.25 - 50 * cropped)
+        assertCell(built.cells[1][0], 2, tall, 0.0, 0.0, tall, PageSize.A4.width / 2 - 100 * tall, PageSize.A4.height * 0.75 - 100 * tall)
+        val areas = cells(built.output).map { cell -> checkNotNull(cell.box).let { floatArrayOf(it.x, it.y, it.width, it.height) } }
+        for ((area, box) in areas.zip(listOf(floatArrayOf(10f, 10f, 180f, 80f), floatArrayOf(150f, 10f, 140f, 80f), floatArrayOf(10f, 10f, 180f, 180f)))) assertArrayEquals(box, area, 0.001f)
+    }
+
+    @Test
+    fun aPageThatCannotBeMeasuredIsLaidWhole() {
+        val folder = temp.newFolder()
+        val whole = temp.newFile()
+        val output = temp.newFile()
+        val warnings = ArrayList<String>()
+        val deleting = object : PdfProgress {
+            override fun advance(units: Int) = folder.listFiles().orEmpty().forEach { it.delete() }
+
+            override fun idle() = Unit
+        }
+        part(folder, 1, "0 0 9 9 re f", "0 0 9 9 re f")
+        layout(folder, whole, fitted.copy(fitIndividually = false))
+
+        layout(folder, output, fitted, deleting) { message, _ -> warnings += message }
+
+        assertEquals(listOf("MuPDF open failed"), warnings)
+        assertEquals(cells(whole).map { it.matrix.toList() to it.box }, cells(output).map { it.matrix.toList() to it.box })
+    }
+
+    @Test
+    fun aPageThatStopsTheMeasuringIsLaidWholeToo() {
+        val folder = temp.newFolder()
+        val output = temp.newFile()
+        val warnings = ArrayList<String>()
+        val last = 105
+        val chain = (5..last).map { number ->
+            RawPdf.stream(if (number == last) "0 0 9 9 re f" else "/F Do", "/Type/XObject/Subtype/Form/BBox[0 0 200 100]/Resources<</XObject<</F ${number + 1} 0 R>>>>")
+        }
+        RawPdf.write(
+            File(folder, "0001.pdf"), "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Resources<</XObject<</F 5 0 R>>>>/Contents 4 0 R>>", RawPdf.stream("/F Do"), *chain.toTypedArray()
+        )
+
+        layout(folder, output, fitted) { message, _ -> warnings += message }
+
+        assertEquals(listOf("Fit measurement failed on page 1"), warnings)
+        assertEquals(NupBox(0f, 0f, 200f, 100f), cells(output).single().box)
+    }
+
+    @Test
+    fun aStoppedLayoutLeavesNoFileAndNothingOpen() {
+        val folder = temp.newFolder()
+        val output = temp.newFile()
+        for ((number, content) in listOf("BT ET", "BT ET %".padEnd(4_300_000), "BT ET").withIndex()) part(folder, number + 1, content)
+        fun steps(stopAt: Int): Int {
+            var steps = 0
+            layout(folder, output, fitted, object : PdfProgress {
+                override fun advance(units: Int) {
+                    if (++steps == stopAt) throw CancellationException()
+                }
+
+                override fun idle() = Unit
+            })
+            return steps
+        }
+        val all = steps(stopAt = 0)
+
+        assertTrue("a large page can be stopped at every block, not only $all times", all > 60)
+        assertEquals(emptyList<String>(), openFiles(folder))
+        for (stop in listOf(1, 2, 4, all / 2, all)) {
+            output.writeText("earlier")
+            assertThrows(CancellationException::class.java) { steps(stop) }
+            assertFalse("stopped at $stop of $all", output.exists())
+            assertEquals(emptyList<String>(), openFiles(folder))
+        }
+    }
+
+    @Test
+    fun whatSeveralPagesUseIsWrittenOnce() {
+        val folder = temp.newFolder()
+        val output = temp.newFile()
+        for (number in 1..2) part(folder, number, "BT ET /F Do", "BT ET /F Do 1 w")
+
+        layout(folder, output, config(rows = 1, cols = 1))
+
+        val text = output.readText(Charsets.ISO_8859_1)
+        assertEquals("the same font of two parts", 1, text.split("/Helvetica").size - 1)
+        assertEquals("a form with private data, once for each part", 2, text.split("/Mine").size - 1)
+        assertEquals(4, cells(output).size)
+    }
+
+    @Test
+    fun aSheetLaidOutAgainAndAgainDoesNotGetDeeper() {
+        for ((count, padding) in listOf(300 to 2_000, 40 to 15_000, 600 to 0)) {
+            var folder = temp.newFolder()
+            part(folder, 1, *Array(count) { "BT ET % $it ".padEnd(padding) })
+            val depths = List(8) { round ->
+                val next = temp.newFolder()
+                val sheets = File(next, "0001.pdf")
+                layout(folder, sheets, config(rows = 2, cols = if (round < 6) 2 else 1, drawFrame = true))
+                folder = next
+                depthOf(sheets)
+            }
+
+            assertEquals("$count pages", List(8) { 1 }, depths)
+        }
     }
 
     @Test
@@ -187,8 +338,8 @@ class PdfNupBuilderTest {
         for ((rows, cols) in listOf(1 to 1, 2 to 2)) {
             val cfg = config(rows = rows, cols = cols, marginMm = 3)
             val rotation = intArrayOf(0, 1, 2, 3, 0, 1, 2)
-            val whole = build(pages, cfg, rotation = rotation, cropBoxOf = cropBoxOf, batchSize = 3)
-            val parted = build(pages, cfg, rotation = rotation, cropBoxOf = cropBoxOf, batchSize = 3, partPages = 2)
+            val whole = build(pages, cfg, rotation = rotation, cropBoxOf = cropBoxOf)
+            val parted = build(pages, cfg, rotation = rotation, cropBoxOf = cropBoxOf, partPages = 2)
 
             assertEquals(4, parted.source.layout.parts)
             assertEquals(whole.sizes, parted.sizes)
@@ -204,16 +355,14 @@ class PdfNupBuilderTest {
         val pages = listOf(a4, 300f to 200f, 100f to 400f, a4, 250f to 250f)
         val cropBoxOf = mapOf(1 to Rectangle(10f, 20f, 150f, 120f), 4 to Rectangle(0f, 0f, 200f, 100f))
         for (landscape in listOf(false, true)) {
-            for (batchSize in listOf(1, 2, 10)) {
-                val cfg = config(rows = 1, cols = 1, landscape = landscape)
-                val built = build(pages, cfg, cropBoxOf = cropBoxOf, batchSize = batchSize)
-                val (fallbackW, fallbackH) = PdfPageSizes.fallback(cfg)
-                val expected = PdfPageSizes.read(built.source, pages.size, batchSize, fallbackW, fallbackH, CountingProgress())
+            val cfg = config(rows = 1, cols = 1, landscape = landscape)
+            val built = build(pages, cfg, cropBoxOf = cropBoxOf)
+            val (fallbackW, fallbackH) = PdfPageSizes.fallback(cfg)
+            val expected = PdfPageSizes.read(built.source, pages.size, fallbackW, fallbackH, CountingProgress())
 
-                val actual = built.pageSizes!!
-                assertArrayEquals(expected.widths, actual.widths, 0f)
-                assertArrayEquals(expected.heights, actual.heights, 0f)
-            }
+            val actual = built.pageSizes!!
+            assertArrayEquals(expected.widths, actual.widths, 0f)
+            assertArrayEquals(expected.heights, actual.heights, 0f)
         }
     }
 
@@ -225,12 +374,12 @@ class PdfNupBuilderTest {
     }
 
     @Test
-    fun theBuilderAdvancesExactlyTheReservedLayoutUnits() {
+    fun theBuilderAdvancesOncePerSourcePage() {
         val pages = List(5) { a4 }
         for ((rows, cols) in listOf(1 to 1, 1 to 2, 2 to 2)) {
             val built = build(pages, config(rows = rows, cols = cols))
 
-            assertUnits(ProgressMath.layoutUnits(pages.size, rows * cols), built.units)
+            assertUnits(pages.size.toLong(), built.units)
         }
     }
 
@@ -250,9 +399,7 @@ class PdfNupBuilderTest {
         position: IntArray = IntArray(pages.size) { 5 },
         crop: Map<Int, PdfCropRect> = emptyMap(),
         cropBoxOf: Map<Int, Rectangle> = emptyMap(),
-        batchSize: Int = 20,
-        partPages: Int = pages.size,
-        budget: Long = Long.MAX_VALUE
+        partPages: Int = pages.size
     ): Built {
         val dir = temp.newFolder()
         val sourceDir = File(dir, "source_temp").apply { mkdirs() }
@@ -271,16 +418,12 @@ class PdfNupBuilderTest {
         val progress = CountingProgress()
         val pageSizes = PdfNupBuilder.build(
             source = source,
-            totalSrcPages = pages.size,
             outFile = output,
-            workDir = dir,
             config = config,
             rotation = rotation,
             position = position,
             crop = crop,
-            batchSize = batchSize,
-            progressStage = { progress },
-            budget = budget
+            progressStage = { progress }
         )
         return PdfDocument(PdfReader(output)).use { pdf ->
             val sizes = (1..pdf.numberOfPages).map { pdf.getPage(it).pageSize.let { box -> box.width to box.height } }
@@ -297,6 +440,48 @@ class PdfNupBuilderTest {
             }
             Built(sizes, cells, source, pageSizes, progress.units, output)
         }
+    }
+
+    private val fitted = NupConfig(rows = 2, cols = 1, marginMm = 0, isLandscape = false, drawFrame = false, scaleIndividually = true, fitIndividually = true)
+
+    private fun layout(folder: File, output: File, config: NupConfig, progress: PdfProgress = CountingProgress(), warn: (String, Throwable) -> Unit = { _, _ -> }) {
+        PdfNupBuilder.build(PdfSourceParts.open(folder), output, config, IntArray(0), IntArray(0), emptyMap(), { progress }, warn)
+    }
+
+    private fun part(folder: File, number: Int, vararg contents: String) {
+        val pages = contents.indices.map { 5 + 2 * it }
+        val objects = contents.zip(pages).flatMap { (content, page) ->
+            listOf(
+                "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Resources<</Font<</F0 3 0 R>>/XObject<</F 4 0 R>>>>/Contents ${page + 1} 0 R>>",
+                RawPdf.stream(content)
+            )
+        }
+        RawPdf.write(
+            File(folder, "000$number.pdf"), "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[${pages.joinToString(" ") { "$it 0 R" }}]/Count ${pages.size}>>",
+            "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+            RawPdf.stream("1 w", "/Type/XObject/Subtype/Form/BBox[0 0 9 9]/Resources<<>>/PieceInfo<</Mine<</LastModified(D:20260101)/Private 1>>>>/LastModified(D:20260101)"),
+            *objects.toTypedArray()
+        )
+    }
+
+    private fun openFiles(folder: File): List<String> = File("/proc/self/fd").listFiles().orEmpty().map { it.canonicalPath }.filter { folder.path in it }
+
+    private fun cells(file: File): List<PdfEditProjection.Cell> = PdfDocument(PdfReader(file)).use { pdf ->
+        (1..pdf.numberOfPages).flatMap { number ->
+            val record = checkNotNull(PdfEditProjection.privateData(pdf.getPage(number).pdfObject)).getAsDictionary(PdfName("Base"))
+            PdfEditProjection.cells(record)
+        }
+    }
+
+    private fun depthOf(file: File): Int = PdfDocument(PdfReader(file)).use { pdf -> (1..pdf.numberOfPages).maxOf { depthOf(pdf.getPage(it).pdfObject) } }
+
+    private fun depthOf(owner: PdfDictionary): Int {
+        val forms = owner.getAsDictionary(PdfName.Resources)?.getAsDictionary(PdfName.XObject) ?: return 0
+        return forms.keySet().mapNotNull(forms::getAsStream).maxOfOrNull { 1 + if (" Do" in String(it.bytes, Charsets.ISO_8859_1)) depthOf(it) else 0 } ?: 0
+    }
+
+    private fun contents(file: File): List<String> = PdfDocument(PdfReader(file)).use { pdf ->
+        (1..pdf.numberOfPages).map { String(pdf.getPage(it).contentBytes, Charsets.ISO_8859_1) }
     }
 
     private fun noise(seed: Int): PdfStream = PdfStream(Random(seed).nextBytes(NOISE_BYTES.toInt()), CompressionConstants.NO_COMPRESSION).apply {
@@ -325,16 +510,6 @@ class PdfNupBuilderTest {
         }
 
         override fun idle() = Unit
-    }
-
-    private class PartFiles(private val dir: File) : PdfProgress {
-        var count = 0
-
-        override fun advance(units: Int) = Unit
-
-        override fun idle() {
-            count = dir.list().orEmpty().count { it.startsWith("nup.pdf.p") }
-        }
     }
 
     private companion object {

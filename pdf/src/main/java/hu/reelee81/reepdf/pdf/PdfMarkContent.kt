@@ -7,10 +7,10 @@ import hu.reelee81.reepdf.core.PdfNumber
 import hu.reelee81.reepdf.core.PdfObject
 import hu.reelee81.reepdf.core.PdfString
 import hu.reelee81.reepdf.core.PdfTokens
+import hu.reelee81.reepdf.pdf.PdfNumberText.number
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
 
 internal object PdfMarkContent {
     const val TAG = "ReePDF"
@@ -205,29 +205,6 @@ internal object PdfMarkContent {
             if (token is PdfTokens.Token.Operator && token.name !in BLANK_OPERATORS) return false
             if (token is PdfTokens.Token.InlineImage) return false
         }
-    }
-
-    private fun StringBuilder.number(value: Double, decimals: Int): StringBuilder {
-        var factor = 1L
-        repeat(decimals) { factor *= 10 }
-        val scaled = (value * factor).roundToLong()
-        if (scaled == 0L) return append('0')
-        if (scaled < 0) append('-')
-        val magnitude = kotlin.math.abs(scaled)
-        append(magnitude / factor)
-        var fraction = magnitude % factor
-        if (fraction != 0L) {
-            var digits = decimals
-            while (fraction % 10 == 0L) {
-                fraction /= 10
-                digits--
-            }
-            append('.')
-            val text = fraction.toString()
-            repeat(digits - text.length) { append('0') }
-            append(text)
-        }
-        return this
     }
 
     private class Reader(content: ByteArray) {

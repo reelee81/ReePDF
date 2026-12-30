@@ -2,7 +2,6 @@ package hu.reelee81.reepdf.operations
 
 import hu.reelee81.reepdf.core.MainPages
 import hu.reelee81.reepdf.core.NupConfig
-import hu.reelee81.reepdf.core.PageBatch
 import hu.reelee81.reepdf.core.PageSizes
 import hu.reelee81.reepdf.pdf.PdfPageSizes
 import hu.reelee81.reepdf.pdf.PdfProgress
@@ -37,7 +36,6 @@ class ListReader(private val host: OperationHost, private val progressStage: (re
                         ?: PdfPageSizes.read(
                             source,
                             totalSrcPages,
-                            PageBatch.PAGES,
                             fallbackW,
                             fallbackH,
                             progressStage(totalSrcPages.toLong())

@@ -6,7 +6,7 @@ import com.itextpdf.kernel.pdf.PdfPage
 import hu.reelee81.reepdf.core.SourcePageArrays
 
 internal object PdfOwnRotation {
-    private val OWN_ROTATE = PdfName("OwnRotate")
+    private val OWN_ROTATE = PdfName(PdfPrivateNames.OWN_ROTATE)
 
     fun take(page: PdfPage): Int {
         val dictionary = page.pdfObject
@@ -20,11 +20,5 @@ internal object PdfOwnRotation {
         PdfEditProjection.writablePrivateData(dictionary).put(OWN_ROTATE, PdfNumber((4 - quarterTurns) * 90))
         dictionary.remove(PdfName.Rotate)
         return quarterTurns
-    }
-
-    fun shownSize(page: PdfPage): Pair<Float, Float> {
-        val box = page.cropBox ?: page.mediaBox
-        val ownRotate = PdfEditProjection.privateData(page.pdfObject)?.getAsNumber(OWN_ROTATE)?.intValue() ?: 0
-        return if (ownRotate % 180 == 0) box.width to box.height else box.height to box.width
     }
 }

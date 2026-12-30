@@ -23,10 +23,17 @@ internal class PdfByteText(capacity: Int = 1024) {
 
     fun add(text: String) = add(text.toByteArray(Charsets.ISO_8859_1))
 
+    fun addLine(bytes: ByteArray) {
+        add(LINE_END)
+        add(bytes)
+    }
+
     fun add(number: Int) {
         ensure(MAX_DIGITS)
         size = writeDigits(number.toLong(), bytes, size)
     }
+
+    fun toByteArray(): ByteArray = bytes.copyOf(size)
 
     private fun ensure(extra: Int) {
         if (size + extra > bytes.size) bytes = bytes.copyOf(maxOf(bytes.size * 2, size + extra))
@@ -35,6 +42,7 @@ internal class PdfByteText(capacity: Int = 1024) {
     companion object {
         const val MAX_DIGITS = 20
         private const val ZERO = '0'.code
+        private const val LINE_END = '\n'.code.toByte()
 
         fun writeDigits(number: Long, into: ByteArray, from: Int): Int {
             var end = from + 1

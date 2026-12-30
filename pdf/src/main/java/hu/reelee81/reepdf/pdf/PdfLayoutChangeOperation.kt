@@ -131,14 +131,11 @@ class PdfLayoutChangeOperation(
                 if (work.exists()) work.delete()
                 val pageSizes = PdfNupBuilder.build(
                     source = written,
-                    totalSrcPages = newTotal,
                     outFile = work,
-                    workDir = files.workDir,
                     config = input.config,
                     rotation = rotation,
                     position = position,
                     crop = crops,
-                    batchSize = input.batchSize,
                     progressStage = tracker::stage,
                     warn = warn
                 )
@@ -163,11 +160,10 @@ class PdfLayoutChangeOperation(
     }
 
     private fun rewriteSource(source: PdfSourceParts, total: Int, removed: Set<Int>?, stage: (Long) -> PdfProgress): PdfSourceParts {
-        val per = (input.config.rows * input.config.cols).coerceAtLeast(1)
         return when (val change = input.change) {
             is Change.DeleteGroups -> {
                 val plan = SourcePartPlan.removePages(source.layout, removed!!)
-                source.write(plan, input.batchSize, stage(plan.writtenPages + ProgressMath.layoutUnits(total - removed.size, per)))
+                source.write(plan, input.batchSize, stage(plan.writtenPages + total.toLong() - removed.size))
             }
             Change.AddEmptyPage -> {
                 val firstPageSize = source.batch { src ->
@@ -178,13 +174,13 @@ class PdfLayoutChangeOperation(
                 source.write(
                     plan,
                     input.batchSize,
-                    stage(plan.writtenPages + ProgressMath.layoutUnits(total + 1, per)),
+                    stage(plan.writtenPages + total + 1L),
                     PdfSourceParts.Inputs(emptyPage = firstPageSize)
                 )
             }
             is Change.Reorder -> {
                 val plan = SourcePartPlan.reorder(source.layout, SourcePageArrays.reorderedIndices(change.groupOrder, input.perGroup, total))
-                source.write(plan, input.batchSize, stage(plan.writtenPages + ProgressMath.layoutUnits(total, per)))
+                source.write(plan, input.batchSize, stage(plan.writtenPages + total.toLong()))
             }
             else -> source
         }

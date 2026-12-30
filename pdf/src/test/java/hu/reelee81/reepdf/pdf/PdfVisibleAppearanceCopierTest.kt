@@ -1175,7 +1175,7 @@ class PdfVisibleAppearanceCopierTest {
             PdfDocument(PdfReader(ByteArrayInputStream(import(original)))).use { result ->
                 val page = result.getPage(1)
                 assertEquals(source.getPage(1).pageSize.toString(), page.pageSize.toString())
-                assertEquals(page.pageSize.toString(), PdfCopySupport.visibleBox(page).toString())
+                assertEquals(page.pageSize.toString(), TestSheets.visibleBox(page).toString())
                 assertEquals("", PdfTextExtractor.getTextFromPage(page).trim())
                 assertTrue(page.annotations.isEmpty())
             }
@@ -1322,7 +1322,7 @@ class PdfVisibleAppearanceCopierTest {
                         val target = output.addNewPage()
                         val sourcePage = source.getPage(index)
                         val form = sourcePage.copyAsFormXObject(output)
-                        form.bBox = PdfArray(PdfCopySupport.visibleBox(sourcePage))
+                        form.bBox = PdfArray(TestSheets.visibleBox(sourcePage))
                         PdfCanvas(target).addXObjectWithTransformationMatrix(form, 1f, 0f, 0f, 1f, 0f, 0f)
                         form.flush()
                         target.flush()

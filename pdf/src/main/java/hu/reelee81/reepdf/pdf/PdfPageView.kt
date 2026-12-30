@@ -1,6 +1,6 @@
 package hu.reelee81.reepdf.pdf
 
-import com.itextpdf.kernel.geom.Rectangle
+import hu.reelee81.reepdf.core.NupBox
 import java.io.File
 
 class PdfPageView(val left: Float, val bottom: Float, val right: Float, val top: Float, quarterTurns: Int) {
@@ -52,12 +52,14 @@ class PdfPageView(val left: Float, val bottom: Float, val right: Float, val top:
     }
 
     companion object {
-        fun of(box: Rectangle, quarterTurns: Int) = PdfPageView(box.left, box.bottom, box.right, box.top, quarterTurns)
+        fun of(box: NupBox, quarterTurns: Int) = PdfPageView(box.x, box.y, box.x + box.width, box.y + box.height, quarterTurns)
 
         fun read(file: File, pageIndex: Int, quarterTurns: Int): PdfPageView =
-            PdfIo.document(file.absolutePath).use { pdf ->
-                require(pageIndex in 0 until pdf.numberOfPages) { "Page ${pageIndex + 1} is outside 1..${pdf.numberOfPages}" }
-                of(PdfCopySupport.visibleBox(pdf.getPage(pageIndex + 1)), quarterTurns)
+            PdfObjectSource.open(file).use { source ->
+                require(pageIndex in source.pages.indices) { "Page ${pageIndex + 1} is outside 1..${source.pages.size}" }
+                val loaded = PdfObjectSource.Loaded()
+                source.loadPage(pageIndex, loaded)
+                of(PdfSourcePage(PdfSourceObjects(source), loaded).visibleBox(), quarterTurns)
             }
     }
 }

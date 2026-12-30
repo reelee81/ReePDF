@@ -8,11 +8,14 @@ class PdfTokens(private val bytes: ByteArray, private val end: Int = bytes.size,
 
         class Operator(override val start: Int, val name: String) : Token
 
-        class InlineImage(override val start: Int) : Token
+        class InlineImage(override val start: Int, val names: List<PdfName>) : Token
     }
 
     var position = 0
         private set
+    var isInOperands = false
+        private set
+    private var depth = 0
 
     fun next(): Token? {
         skipSpace()
@@ -20,13 +23,132 @@ class PdfTokens(private val bytes: ByteArray, private val end: Int = bytes.size,
         val start = position
         return when (val piece = piece()) {
             is Piece.Object -> Token.Value(start, piece.value)
-            is Piece.Word -> if (piece.text == "BI") {
-                skipInlineImage()
-                Token.InlineImage(start)
-            } else {
-                Token.Operator(start, piece.text)
-            }
+            is Piece.Word -> if (piece.text == "BI") Token.InlineImage(start, inlineImage()) else Token.Operator(start, piece.text)
             Piece.ArrayEnd, Piece.DictionaryEnd -> Token.Value(start, PdfNull)
+        }
+    }
+
+    fun nextOperator(names: MutableList<PdfName>? = null): String? {
+        names?.clear()
+        while (true) {
+            if (names?.isEmpty() == true) skipPlain()
+            skipSpace()
+            if (position >= end) return null
+            val start = position
+            if (names != null && charAt(start) == '/') {
+                position++
+                names += PdfName(unescaped(regular()))
+                continue
+            }
+            skipValue()
+            if (isWord(start, 'B', 'I')) {
+                names?.clear()
+                for (name in inlineImage()) names?.add(name)
+                isInOperands = true
+                return "BI"
+            }
+            isInOperands = isValue(start)
+            if (!isInOperands && names?.isEmpty() != true) return text(start, position)
+        }
+    }
+
+    private fun skipPlain() {
+        while (position < end) {
+            val byte = bytes[position]
+            if (isDelimiter(byte) || byte == IMAGE_START && (position == 0 || isSpace(bytes[position - 1]) || isDelimiter(bytes[position - 1]))) return
+            position++
+        }
+    }
+
+    private fun isWord(start: Int, first: Char, second: Char): Boolean = position - start == 2 && charAt(start) == first && charAt(start + 1) == second
+
+    private fun isValue(start: Int): Boolean {
+        when (charAt(start)) {
+            '/', '(', '[', ']', '<' -> return true
+            '>' -> return position - start == 2
+            ')', '{', '}' -> return false
+        }
+        return !plainNumberAt(start).isNaN() || text(start, position).let { it in VALUES || numberAt(start, it) != null }
+    }
+
+    private fun numberAt(start: Int, text: String): Double? {
+        val plain = plainNumberAt(start)
+        return if (!plain.isNaN()) plain else if (looksNumeric(text)) text.toDoubleOrNull() else null
+    }
+
+    private fun plainNumberAt(start: Int): Double {
+        val sign = charAt(start)
+        var digits = 0L
+        var count = 0
+        var decimals = -1
+        for (at in (if (sign == '-' || sign == '+') start + 1 else start) until position) {
+            val char = charAt(at)
+            if (char == '.' && decimals < 0) {
+                decimals = 0
+                continue
+            }
+            if (char !in '0'..'9' || ++count >= POWERS_OF_TEN.size) return Double.NaN
+            digits = digits * 10 + (char - '0')
+            if (decimals >= 0) decimals++
+        }
+        if (count == 0) return Double.NaN
+        val value = digits.toDouble() / POWERS_OF_TEN[maxOf(decimals, 0)]
+        return if (sign == '-') -value else value
+    }
+
+    private fun skipValue() {
+        when (charAt(position)) {
+            '/' -> {
+                position++
+                skipRegular()
+            }
+            '(' -> skipLiteralString()
+            '[' -> skipNested(']', 1)
+            '<' -> if (charAt(position + 1) == '<') skipNested('>', 2) else skipHexString()
+            '>' -> position += if (charAt(position + 1) == '>') 2 else 1
+            ']', ')', '{', '}' -> position++
+            else -> skipRegular()
+        }
+    }
+
+    private fun skipNested(close: Char, size: Int) {
+        if (depth == MAX_DEPTH) {
+            position = end
+            return
+        }
+        depth++
+        position += size
+        while (true) {
+            skipSpace()
+            if (position >= end) break
+            val isClosing = charAt(position) == close && (size == 1 || charAt(position + 1) == close)
+            skipValue()
+            if (isClosing) break
+        }
+        depth--
+    }
+
+    private fun skipLiteralString() {
+        var level = 0
+        while (++position < end) {
+            when (charAt(position)) {
+                '\\' -> position++
+                '(' -> level++
+                ')' -> if (level-- == 0) {
+                    position++
+                    return
+                }
+            }
+        }
+        position = end
+    }
+
+    private fun skipHexString() {
+        while (++position < end) {
+            if (charAt(position) == '>') {
+                position++
+                return
+            }
         }
     }
 
@@ -46,14 +168,14 @@ class PdfTokens(private val bytes: ByteArray, private val end: Int = bytes.size,
             Piece.Object(PdfName(unescaped(regular())))
         }
         '(' -> Piece.Object(literalString())
-        '<' -> Piece.Object(if (charAt(position + 1) == '<') dictionary() else hexString())
+        '<' -> Piece.Object(if (charAt(position + 1) == '<') nested { dictionary() } else hexString())
         '>' -> if (charAt(position + 1) == '>') {
             position += 2
             Piece.DictionaryEnd
         } else {
             single(char)
         }
-        '[' -> Piece.Object(array())
+        '[' -> Piece.Object(nested { array() })
         ']' -> {
             position++
             Piece.ArrayEnd
@@ -68,9 +190,10 @@ class PdfTokens(private val bytes: ByteArray, private val end: Int = bytes.size,
     }
 
     private fun wordOrNumber(char: Char): Piece {
+        val start = position
         val text = regular()
         if (text.isEmpty()) return single(char)
-        if (looksNumeric(text)) text.toDoubleOrNull()?.let { return Piece.Object(PdfNumber(text, it)) }
+        numberAt(start, text)?.let { return Piece.Object(PdfNumber(text, it)) }
         return when (text) {
             "true" -> Piece.Object(PdfBoolean.of(true))
             "false" -> Piece.Object(PdfBoolean.of(false))
@@ -84,6 +207,15 @@ class PdfTokens(private val bytes: ByteArray, private val end: Int = bytes.size,
         val number = regular().toIntOrNull() ?: 0
         position += REFERENCE_END
         return Piece.Object(PdfIndirectReference(number))
+    }
+
+    private inline fun nested(read: () -> PdfObject): PdfObject {
+        if (depth == MAX_DEPTH) {
+            position = end
+            return PdfNull
+        }
+        depth++
+        return read().also { depth-- }
     }
 
     private fun dictionary(): PdfDictionary {
@@ -182,9 +314,15 @@ class PdfTokens(private val bytes: ByteArray, private val end: Int = bytes.size,
 
     private fun regular(): String {
         val start = position
-        while (position < end && !isSpace(bytes[position]) && !isDelimiter(bytes[position])) position++
-        return CharArray(position - start) { charAt(start + it) }.concatToString()
+        skipRegular()
+        return text(start, position)
     }
+
+    private fun skipRegular() {
+        while (position < end && !isSpace(bytes[position]) && !isDelimiter(bytes[position]) && !(marked && bytes[position] in MARKS)) position++
+    }
+
+    private fun text(from: Int, to: Int): String = CharArray(to - from) { charAt(from + it) }.concatToString()
 
     private fun unescaped(name: String): String {
         if ('#' !in name) return name
@@ -198,23 +336,53 @@ class PdfTokens(private val bytes: ByteArray, private val end: Int = bytes.size,
         return result.toString()
     }
 
-    private fun skipInlineImage() {
+    private fun inlineImage(): List<PdfName> {
+        val names = ArrayList<PdfName>()
+        val first = position
         while (true) {
             skipSpace()
-            if (position >= end) return
-            if ((piece() as? Piece.Word)?.text == "ID") break
+            if (position >= end) return names
+            val start = position
+            if (charAt(start) == '/') {
+                position++
+                names += PdfName(unescaped(regular()))
+            } else {
+                skipValue()
+            }
+            if (isWord(start, 'I', 'D')) break
         }
         if (position < end) position++
+        skipImageData(isText = TEXT_FILTERS.any { it in text(first, position) })
+        return names
+    }
+
+    private fun skipImageData(isText: Boolean) {
+        val first = position
         while (position + 1 < end) {
-            if (charAt(position) == 'E' && charAt(position + 1) == 'I' && (position == 0 || isSpace(bytes[position - 1])) &&
-                (position + 2 >= end || isSpace(bytes[position + 2]) || isDelimiter(bytes[position + 2]))
-            ) {
+            if (charAt(position) == 'E' && charAt(position + 1) == 'I' && isContentAt(position + 2) && (isText && isTextEndedBefore(position, first) || isApart(position, first, isText))) {
                 position += 2
                 return
             }
             position++
         }
         position = end
+    }
+
+    private fun isApart(at: Int, first: Int, isText: Boolean): Boolean =
+        (at == first || isSpace(bytes[at - 1])) && (!isText || at + 2 == end || isSpace(bytes[at + 2]))
+
+    private fun isTextEndedBefore(at: Int, first: Int): Boolean {
+        var last = at - 1
+        while (last > first && isSpace(bytes[last])) last--
+        return last >= first && (charAt(last) == '~' || last > first && charAt(last) == '>' && charAt(last - 1) == '~')
+    }
+
+    private fun isContentAt(start: Int): Boolean {
+        if (start >= end) return true
+        val isApart = isSpace(bytes[start]) || isDelimiter(bytes[start])
+        return isApart && (start until minOf(start + CHECKED_BYTES, end)).all { at ->
+            charAt(at) in ' '..'~' || isSpace(bytes[at]) && !(bytes[at] == NOTHING && at + 1 < end && bytes[at + 1] == NOTHING)
+        }
     }
 
     private fun skipSpace() {
@@ -249,7 +417,15 @@ class PdfTokens(private val bytes: ByteArray, private val end: Int = bytes.size,
     companion object {
         const val REFERENCE = 1
         const val KEY = 2
+        private val MARKS: IntRange = REFERENCE..KEY
         private const val REFERENCE_END = 4
+        private const val IMAGE_START = 'B'.code.toByte()
+        private const val CHECKED_BYTES = 5
+        private val POWERS_OF_TEN = DoubleArray(16).also { powers -> powers.indices.fold(1.0) { power, index -> power.also { powers[index] = it } * 10 } }
+        private const val NOTHING: Byte = 0
+        private val VALUES = setOf("true", "false", "null")
+        private val TEXT_FILTERS = listOf("/A85", "/ASCII85Decode")
+        private const val MAX_DEPTH = 256
         private const val BACKSPACE = 8
         private const val TAB = 9
         private const val LINE_FEED = 10

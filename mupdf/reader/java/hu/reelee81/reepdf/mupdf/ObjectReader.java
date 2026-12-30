@@ -29,7 +29,8 @@ public final class ObjectReader
 	public static native int loadPage(long reader, int index, byte[] content, long[] sizes);
 	public static native int loadObject(long reader, int number, byte[] content, long[] sizes);
 	public static native void take(long reader, byte[] content);
-	public static native int readStream(long reader, int number, byte[] block);
+	public static native int openStream(long reader, int number, boolean decoded);
+	public static native int readStream(long reader, byte[] block);
 	public static native int release(long reader);
 	public static native int newEncryption(long reader, byte[] password, int permissions, byte[] values);
 	public static native byte[] message(long reader);

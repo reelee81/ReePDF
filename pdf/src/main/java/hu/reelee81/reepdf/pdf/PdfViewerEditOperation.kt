@@ -3,7 +3,6 @@ package hu.reelee81.reepdf.pdf
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.PageArrays
 import hu.reelee81.reepdf.core.PdfCropRect
-import hu.reelee81.reepdf.core.ProgressMath
 import hu.reelee81.reepdf.core.ProgressTicker
 import hu.reelee81.reepdf.core.SourcePageArrays
 import java.io.File
@@ -53,9 +52,7 @@ class PdfViewerEditOperation(
                     val editedPages = PdfIo.document(edited.absolutePath).use { it.numberOfPages }
                     val source = readableSource()
                     val sourcePages = source.total
-                    val per = (input.config.rows * input.config.cols).coerceAtLeast(1)
-                    val layoutUnits = ProgressMath.layoutUnits(sourcePages, per)
-                    val stage = tracker.stage(editedPages + sourcePages + layoutUnits)
+                    val stage = tracker.stage(editedPages + sourcePages + sourcePages.toLong())
 
                     val projected = try {
                         PdfEditProjection.project(
@@ -63,7 +60,7 @@ class PdfViewerEditOperation(
                             editedNup = edited,
                             batchSize = input.batchSize,
                             onProgress = stage::advance,
-                            writeStage = { pages -> tracker.stage(pages + layoutUnits) }
+                            writeStage = { pages -> tracker.stage(pages + sourcePages) }
                         ) { job?.ensureActive() }
                     } catch (e: CancellationException) {
                         throw e
@@ -78,7 +75,7 @@ class PdfViewerEditOperation(
                         val layout = if (projected == null) edited else files.nup
                         files.complete(layout, PageArrays(input.rotation, input.position, input.crops), input.selected, input.builtConfig, input.defaultPosition)
                         val sizesConfig = input.builtConfig ?: input.config
-                        val pageSizes = PdfPageSizes.forThumbnails(source, sourcePages, sizesConfig, input.batchSize, tracker::stage)
+                        val pageSizes = PdfPageSizes.forThumbnails(source, sourcePages, sizesConfig, tracker::stage)
                         PdfLayoutChangeOperation.Result(
                             input.crops, input.rotation, input.position, input.defaultPosition, input.builtConfig,
                             input.selected, tracker.snapshot(), pageSizes
@@ -110,14 +107,11 @@ class PdfViewerEditOperation(
         if (work.exists()) work.delete()
         val pageSizes = PdfNupBuilder.build(
             source = source,
-            totalSrcPages = total,
             outFile = work,
-            workDir = files.workDir,
             config = input.config,
             rotation = rotation,
             position = position,
             crop = input.crops,
-            batchSize = input.batchSize,
             progressStage = tracker::stage,
             warn = warn
         )

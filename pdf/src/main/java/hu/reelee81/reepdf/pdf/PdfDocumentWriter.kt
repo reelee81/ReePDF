@@ -4,8 +4,6 @@ import hu.reelee81.reepdf.core.PdfString
 import java.io.Closeable
 import java.io.File
 import java.security.SecureRandom
-import java.util.Date
-import java.util.Locale
 import java.util.zip.Deflater
 
 internal class PdfDocumentWriter(
@@ -131,8 +129,8 @@ internal class PdfDocumentWriter(
 
         val catalog = writeDirect("<</Type/Catalog/Pages $root 0 R${layers.entry()}>>")
         val info = producer?.let {
-            val now = textString(now())
-            val maker = if (cipher == null) "/Producer${textString(it)}" else ""
+            val now = PdfTexts.now()
+            val maker = if (cipher == null) "/Producer${PdfTexts.of(it)}" else ""
             writeDirect("<<$maker/CreationDate$now/ModDate$now>>")
         }
         val protection = cipher?.dictionary
@@ -258,13 +256,6 @@ internal class PdfDocumentWriter(
         }
         endStream()
         output.write("startxref\n$start\n%%EOF\n")
-    }
-
-    private fun textString(text: String) = PdfString(text.toByteArray(Charsets.ISO_8859_1))
-
-    private fun now(): String {
-        val time = String.format(Locale.ROOT, $$"%1$tY%1$tm%1$td%1$tH%1$tM%1$tS%1$tz", Date())
-        return "D:${time.dropLast(2)}'${time.takeLast(2)}"
     }
 
     private companion object {

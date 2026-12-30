@@ -3,20 +3,17 @@ package hu.reelee81.reepdf.pdf
 import com.itextpdf.io.source.PdfTokenizer
 import com.itextpdf.io.source.RandomAccessFileOrArray
 import com.itextpdf.io.source.RandomAccessSourceFactory
-import com.itextpdf.kernel.pdf.PdfArray
 import com.itextpdf.kernel.pdf.PdfBoolean
 import com.itextpdf.kernel.pdf.PdfDate
 import com.itextpdf.kernel.pdf.PdfDictionary
 import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfName
-import com.itextpdf.kernel.pdf.PdfNumber
 import com.itextpdf.kernel.pdf.PdfObject
 import com.itextpdf.kernel.pdf.PdfOutputStream
 import com.itextpdf.kernel.pdf.PdfPage
 import com.itextpdf.kernel.pdf.PdfReader
 import com.itextpdf.kernel.pdf.PdfResources
 import com.itextpdf.kernel.pdf.PdfStream
-import com.itextpdf.kernel.pdf.PdfString
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
 import com.itextpdf.kernel.pdf.canvas.parser.util.PdfCanvasParser
 import com.itextpdf.kernel.pdf.xobject.PdfFormXObject
@@ -49,20 +46,19 @@ object PdfEditProjection {
 
     class NotProjectableException(message: String) : Exception(message)
 
-    private val PIECE_NAME = PdfName("hureelee81reepdf")
-    private val BASE = PdfName("Base")
-    private val LAYER_FORM = PdfName("LayerForm")
+    private val PIECE_NAME = PdfName(PdfPrivateNames.APP)
+    private val BASE = PdfName(PdfPrivateNames.BASE)
+    private val LAYER_FORM = PdfName(PdfPrivateNames.LAYER_FORM)
     private val CONTENT_FORM = PdfName("ContentForm")
     private val WRAP = PdfName("Wrap")
-    private val LAYER = PdfName("Layer")
-    private val SOURCE = PdfName("Source")
-    private val GENERATION = PdfName("Gen")
-    private val MERGED = PdfName("Merged")
-    private val STREAMS = PdfName("Streams")
-    private val LENGTH = PdfName("Length")
-    private val CELLS = PdfName("Cells")
-    private val AREAS = PdfName("Areas")
-    private val CROPS = PdfName("Crops")
+    private val LAYER = PdfName(PdfPrivateNames.LAYER)
+    private val SOURCE = PdfName(PdfPrivateNames.SOURCE)
+    private val GENERATION = PdfName(PdfPrivateNames.GENERATION)
+    private val STREAMS = PdfName(PdfPrivateNames.STREAMS)
+    private val LENGTH = PdfName(PdfPrivateNames.LENGTH)
+    private val CELLS = PdfName(PdfPrivateNames.CELLS)
+    private val AREAS = PdfName(PdfPrivateNames.AREAS)
+    private val CROPS = PdfName(PdfPrivateNames.CROPS)
     internal val EDITED = PdfName("Edited")
     private val RESOURCE_KEYS = listOf(
         PdfName.ExtGState,
@@ -80,44 +76,6 @@ object PdfEditProjection {
     private const val ROUNDING = 0.002
 
     fun newGeneration(): String = UUID.randomUUID().toString()
-
-    fun markNupPage(page: PdfPage, cells: List<Cell>, generation: String) {
-        val streams = page.contentStreamCount
-        var length = 0L
-        for (index in 0 until streams) length += page.getContentStream(index).bytes.size
-        val array = PdfArray()
-        for (cell in cells) {
-            array.add(PdfNumber(cell.sourceIndex))
-            for (value in cell.matrix) array.add(precise(value))
-        }
-        val record = PdfDictionary().apply {
-            put(STREAMS, PdfNumber(streams))
-            put(LENGTH, PdfNumber(length.toDouble()))
-            put(CELLS, array)
-            put(GENERATION, PdfString(generation))
-        }
-        if (cells.isNotEmpty() && cells.all { it.box != null && it.slot != null }) {
-            record.put(AREAS, boxes(cells) { listOfNotNull(it.box, it.slot) })
-            if (cells.all { it.page != null && it.crop != null }) record.put(CROPS, boxes(cells) { listOfNotNull(it.page, it.crop) })
-        }
-        writablePrivateData(page.pdfObject).put(BASE, record)
-    }
-
-    private fun boxes(cells: List<Cell>, of: (Cell) -> List<NupBox>): PdfArray {
-        val array = PdfArray()
-        for (cell in cells) {
-            for ((x, y, width, height) in of(cell)) {
-                for (value in floatArrayOf(x, y, width, height)) array.add(precise(value.toDouble()))
-            }
-        }
-        return array
-    }
-
-    private fun precise(value: Double): PdfNumber {
-        val bytes = ByteArrayOutputStream()
-        PdfOutputStream(bytes).use { it.writeDouble(value, true) }
-        return PdfNumber(bytes.toByteArray())
-    }
 
     internal fun cells(base: PdfDictionary): List<Cell> {
         val values = base.getAsArray(CELLS) ?: return emptyList()
@@ -147,51 +105,7 @@ object PdfEditProjection {
     private fun box(values: DoubleArray, offset: Int) =
         NupBox(values[offset].toFloat(), values[offset + 1].toFloat(), values[offset + 2].toFloat(), values[offset + 3].toFloat())
 
-    fun tagLayerSource(form: PdfFormXObject, sourcePage: PdfPage, sourceIndex: Int, generation: String) {
-        val layer = sourceLayer(sourcePage) ?: return
-        val reference = layer.indirectReference
-        val sourceXObjects = sourcePage.resources.pdfObject.getAsDictionary(PdfName.XObject) ?: return
-        val name = sourceXObjects.keySet().firstOrNull { key ->
-            val stream = sourceXObjects.getAsStream(key)
-            stream === layer || (reference != null && stream?.indirectReference == reference)
-        } ?: return
-        val copied = form.pdfObject.getAsDictionary(PdfName.Resources)
-            ?.getAsDictionary(PdfName.XObject)
-            ?.getAsStream(name) ?: return
-        writablePrivateData(copied).apply {
-            put(LAYER, PdfBoolean.TRUE)
-            put(SOURCE, PdfNumber(sourceIndex))
-            put(GENERATION, PdfString(generation))
-        }
-    }
-
-    fun tagLayerCopy(original: PdfStream, copy: PdfStream, sourcePage: PdfPage, sourceIndex: Int, generation: String) {
-        val layer = sourceLayer(sourcePage) ?: return
-        val reference = layer.indirectReference
-        if (original !== layer && (reference == null || original.indirectReference != reference)) return
-        writablePrivateData(copy).apply {
-            put(LAYER, PdfBoolean.TRUE)
-            put(SOURCE, PdfNumber(sourceIndex))
-            put(GENERATION, PdfString(generation))
-        }
-    }
-
     fun isEditLayer(stream: PdfStream): Boolean = privateData(stream)?.getAsBool(LAYER) == true
-
-    internal fun isOwnLayer(page: PdfPage, stream: PdfStream): Boolean {
-        val layer = sourceLayer(page) ?: return false
-        val reference = layer.indirectReference
-        return stream === layer || (reference != null && stream.indirectReference == reference)
-    }
-
-    internal fun isMergedLayer(stream: PdfStream): Boolean = privateData(stream)?.getAsBool(MERGED) == true
-
-    internal fun tagMergedLayer(stream: PdfStream) {
-        writablePrivateData(stream).apply {
-            put(LAYER, PdfBoolean.TRUE)
-            put(MERGED, PdfBoolean.TRUE)
-        }
-    }
 
     fun inverse(m: DoubleArray): DoubleArray? {
         val det = m[0] * m[3] - m[1] * m[2]

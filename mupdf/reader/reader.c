@@ -44,7 +44,6 @@ struct reepdf_reader
 	fz_buffer *text;
 	fz_buffer *data;
 	fz_stream *stream;
-	int stream_number;
 	char message[256];
 };
 
@@ -141,7 +140,6 @@ static void close_stream(reepdf_reader *reader)
 {
 	fz_drop_stream(reader->ctx, reader->stream);
 	reader->stream = NULL;
-	reader->stream_number = 0;
 }
 
 static void add_page(reepdf_reader *reader, pdf_obj *page)
@@ -440,11 +438,13 @@ reepdf_result reepdf_load_page(reepdf_reader *reader, int index, reepdf_object *
 	return done(reader);
 }
 
-static void open_stream(reepdf_reader *reader, int number)
+static void open_stream(reepdf_reader *reader, int number, int decoded)
 {
 	close_stream(reader);
-	reader->stream = pdf_open_raw_stream_number(reader->ctx, reader->doc, number);
-	reader->stream_number = number;
+	if (decoded)
+		reader->stream = pdf_open_stream_number(reader->ctx, reader->doc, number);
+	else
+		reader->stream = pdf_open_raw_stream_number(reader->ctx, reader->doc, number);
 }
 
 static void keep_data(reepdf_reader *reader, int number, reepdf_object *object)
@@ -453,7 +453,7 @@ static void keep_data(reepdf_reader *reader, int number, reepdf_object *object)
 	unsigned char *data;
 	size_t size;
 
-	open_stream(reader, number);
+	open_stream(reader, number, 0);
 	fz_resize_buffer(ctx, reader->data, REEPDF_KEPT_DATA + 1);
 	fz_buffer_storage(ctx, reader->data, &data);
 	size = fz_read(ctx, reader->stream, data, REEPDF_KEPT_DATA + 1);
@@ -497,7 +497,19 @@ reepdf_result reepdf_load_object(reepdf_reader *reader, int number, reepdf_objec
 	return done(reader);
 }
 
-reepdf_result reepdf_read_stream(reepdf_reader *reader, int number, unsigned char *block, size_t size, size_t *count)
+reepdf_result reepdf_open_stream(reepdf_reader *reader, int number, int decoded)
+{
+	fz_context *ctx = reader->ctx;
+
+	reader->refused = 0;
+	fz_try(ctx)
+		open_stream(reader, number, decoded);
+	fz_catch(ctx)
+		return failure(reader);
+	return done(reader);
+}
+
+reepdf_result reepdf_read_stream(reepdf_reader *reader, unsigned char *block, size_t size, size_t *count)
 {
 	fz_context *ctx = reader->ctx;
 
@@ -505,8 +517,8 @@ reepdf_result reepdf_read_stream(reepdf_reader *reader, int number, unsigned cha
 	*count = 0;
 	fz_try(ctx)
 	{
-		if (!reader->stream || reader->stream_number != number)
-			open_stream(reader, number);
+		if (!reader->stream)
+			fz_throw(ctx, FZ_ERROR_SYSTEM, "no stream is open");
 		*count = fz_read(ctx, reader->stream, block, size);
 		if (*count == 0)
 			close_stream(reader);

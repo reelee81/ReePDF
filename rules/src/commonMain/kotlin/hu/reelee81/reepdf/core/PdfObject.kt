@@ -3,6 +3,8 @@ package hu.reelee81.reepdf.core
 sealed class PdfObject {
     abstract fun appendTo(text: StringBuilder)
 
+    open fun withReferences(target: (PdfIndirectReference) -> PdfObject): PdfObject = this
+
     override fun toString(): String = StringBuilder().also { appendTo(it) }.toString()
 }
 
@@ -70,6 +72,8 @@ class PdfIndirectReference(val objNumber: Int) : PdfObject() {
         text.append(objNumber).append(" 0 R")
     }
 
+    override fun withReferences(target: (PdfIndirectReference) -> PdfObject): PdfObject = target(this)
+
     override fun equals(other: Any?): Boolean = other is PdfIndirectReference && other.objNumber == objNumber
 
     override fun hashCode(): Int = objNumber
@@ -88,6 +92,8 @@ class PdfArray(items: List<PdfObject> = emptyList()) : PdfObject(), Iterable<Pdf
 
     override fun iterator(): Iterator<PdfObject> = items.iterator()
 
+    override fun withReferences(target: (PdfIndirectReference) -> PdfObject): PdfObject = PdfArray(items.map { it.withReferences(target) })
+
     override fun appendTo(text: StringBuilder) {
         text.append('[')
         items.forEachIndexed { index, item ->
@@ -101,11 +107,16 @@ class PdfArray(items: List<PdfObject> = emptyList()) : PdfObject(), Iterable<Pdf
 class PdfDictionary : PdfObject() {
     private val entries = LinkedHashMap<PdfName, PdfObject>()
 
+    val keys: Set<PdfName> get() = entries.keys
+
     operator fun get(key: PdfName): PdfObject? = entries[key]
 
     fun put(key: PdfName, value: PdfObject) {
         entries[key] = value
     }
+
+    override fun withReferences(target: (PdfIndirectReference) -> PdfObject): PdfObject =
+        PdfDictionary().also { copy -> for ((key, value) in entries) copy.put(key, value.withReferences(target)) }
 
     override fun appendTo(text: StringBuilder) {
         text.append("<<")

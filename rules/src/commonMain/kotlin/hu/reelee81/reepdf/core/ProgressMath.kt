@@ -26,13 +26,8 @@ object ProgressMath {
         return weight.roundToInt()
     }
 
-    fun layoutUnits(sourcePages: Int, per: Int): Long {
-        val outPages = (sourcePages + per - 1) / per
-        return sourcePages.toLong() + outPages + if (per == 1) sourcePages else 0
-    }
-
-    fun importUnits(writtenPages: Int, laterPages: Int, sourcePages: Int, per: Int): Long =
-        writtenPages.toLong() + laterPages + layoutUnits(sourcePages + laterPages, per)
+    fun importUnits(writtenPages: Int, laterPages: Int, sourcePages: Int): Long =
+        writtenPages.toLong() + laterPages + sourcePages + laterPages
 
     fun measuredPercent(total: Long, done: Long, idleSince: Long, now: Long, lastPercent: Int, idleMs: Long): Int? {
         val clampedDone = min(done, total)

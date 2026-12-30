@@ -355,7 +355,7 @@ class PdfOutputOperationTest {
                 val page = pdf.addNewPage(PageSize(200f + index, 300f))
                 PdfCanvas(page).rectangle(10.0 + index, 10.0, 100.0, 100.0).fill().release()
                 val matrix = doubleArrayOf(1.0, 0.0, 0.0, 1.0, index.toDouble(), 0.0)
-                PdfEditProjection.markNupPage(page, listOf(PdfEditProjection.Cell(index, matrix)), generation)
+                TestSheets.mark(page, listOf(PdfEditProjection.Cell(index, matrix)), generation)
             }
         }
     }

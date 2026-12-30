@@ -51,18 +51,18 @@ class PdfPageSizesTest {
     }
 
     @Test
-    fun theSizesAreReadBatchByBatchPreferringTheCropBox() {
+    fun theSizesAreReadPageByPagePreferringTheCropBox() {
         val source = writeSource(
             listOf(Rectangle(100f, 200f), Rectangle(300f, 400f), Rectangle(500f, 600f), Rectangle(700f, 800f), Rectangle(90f, 80f)),
             cropBoxOf = mapOf(1 to Rectangle(10f, 10f, 150f, 250f))
         )
         val progress = RecordingProgress()
 
-        val sizes = PdfPageSizes.read(source, 5, 2, 1f, 2f, progress)
+        val sizes = PdfPageSizes.read(source, 5, 1f, 2f, progress)
 
         assertArrayEquals(floatArrayOf(100f, 150f, 500f, 700f, 90f), sizes.widths, 0f)
         assertArrayEquals(floatArrayOf(200f, 250f, 600f, 800f, 80f), sizes.heights, 0f)
-        assertEquals(listOf("advance 2", "advance 2", "advance 1", "idle"), progress.events)
+        assertEquals(List(5) { "advance 1" } + "idle", progress.events)
     }
 
     @Test
@@ -70,11 +70,11 @@ class PdfPageSizesTest {
         val source = writeSource(listOf(Rectangle(100f, 200f), Rectangle(300f, 400f)))
         val progress = RecordingProgress()
 
-        val sizes = PdfPageSizes.read(source, 4, 3, 1f, 2f, progress)
+        val sizes = PdfPageSizes.read(source, 4, 1f, 2f, progress)
 
         assertArrayEquals(floatArrayOf(100f, 300f, 1f, 1f), sizes.widths, 0f)
         assertArrayEquals(floatArrayOf(200f, 400f, 2f, 2f), sizes.heights, 0f)
-        assertEquals(listOf("advance 3", "advance 1", "idle"), progress.events)
+        assertEquals(listOf("advance 1", "advance 1", "advance 2", "idle"), progress.events)
     }
 
     @Test
@@ -86,12 +86,28 @@ class PdfPageSizesTest {
         )
         val progress = RecordingProgress()
 
-        val sizes = PdfPageSizes.read(source, 6, 3, 1f, 2f, progress)
+        val sizes = PdfPageSizes.read(source, 6, 1f, 2f, progress)
 
         assertEquals(3, source.layout.parts)
         assertArrayEquals(floatArrayOf(100f, 300f, 500f, 150f, 90f, 1f), sizes.widths, 0f)
         assertArrayEquals(floatArrayOf(200f, 400f, 600f, 250f, 80f, 2f), sizes.heights, 0f)
-        assertEquals(listOf("advance 3", "advance 3", "idle"), progress.events)
+        assertEquals(List(6) { "advance 1" } + "idle", progress.events)
+    }
+
+    @Test
+    fun aBrokenPageKeepsTheFallback() {
+        val folder = temp.newFolder()
+        RawPdf.write(
+            File(folder, "0001.pdf"), "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R 4 0 R 5 0 R]/Count 3>>",
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 200]>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]/Bad<<5>>>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 500 600]>>"
+        )
+        val progress = RecordingProgress()
+
+        val sizes = PdfPageSizes.read(PdfSourceParts.open(folder), 3, 1f, 2f, progress)
+
+        assertArrayEquals(floatArrayOf(100f, 1f, 500f), sizes.widths, 0f)
+        assertArrayEquals(floatArrayOf(200f, 2f, 600f), sizes.heights, 0f)
+        assertEquals(List(3) { "advance 1" } + "idle", progress.events)
     }
 
     @Test
@@ -100,14 +116,14 @@ class PdfPageSizesTest {
         val stages = mutableListOf<Long>()
         val progress = RecordingProgress()
 
-        val multiUp = PdfPageSizes.forThumbnails(source, 2, config(1, 2), 20) { stages += it; progress }
-        val singleUp = PdfPageSizes.forThumbnails(source, 2, config(1, 1), 20) { stages += it; progress }
+        val multiUp = PdfPageSizes.forThumbnails(source, 2, config(1, 2)) { stages += it; progress }
+        val singleUp = PdfPageSizes.forThumbnails(source, 2, config(1, 1)) { stages += it; progress }
 
         assertNull(multiUp)
         assertArrayEquals(floatArrayOf(100f, 300f), singleUp!!.widths, 0f)
         assertArrayEquals(floatArrayOf(200f, 400f), singleUp.heights, 0f)
         assertEquals(listOf(2L), stages)
-        assertEquals(listOf("advance 2", "idle"), progress.events)
+        assertEquals(listOf("advance 1", "advance 1", "idle"), progress.events)
     }
 
     private fun writeSource(pages: List<Rectangle>, cropBoxOf: Map<Int, Rectangle> = emptyMap(), partPages: Int = pages.size): PdfSourceParts {

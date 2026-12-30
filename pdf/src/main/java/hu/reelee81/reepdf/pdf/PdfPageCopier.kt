@@ -1,7 +1,10 @@
 package hu.reelee81.reepdf.pdf
 
 import hu.reelee81.reepdf.core.PdfDictionary
+import hu.reelee81.reepdf.core.PdfIndirectReference
 import hu.reelee81.reepdf.core.PdfName
+import hu.reelee81.reepdf.core.PdfNull
+import hu.reelee81.reepdf.core.PdfObject
 import hu.reelee81.reepdf.core.PdfTokens
 
 internal class PdfPageCopier(
@@ -20,9 +23,9 @@ internal class PdfPageCopier(
 
     private val levels = ArrayList<Level>()
     private val postponed = ArrayDeque<Postponed>()
-    private val block by lazy { ByteArray(BLOCK_BYTES) }
     private var states = IntArray(source.objectCount)
     private var hasLayers = false
+    private var isPage = false
 
     init {
         for (page in source.pages) setState(page, NOTHING)
@@ -37,19 +40,62 @@ internal class PdfPageCopier(
             onBroken(PdfObjectSource.BrokenObjectException("Page ${index + 1} is missing"))
             return false
         }
+        isPage = true
         describe(level, 0, traits, PAGE_KEYS_LEFT_OUT)
+        isPage = false
         level.text.add("/Type/Page")
         if (traits and BOXED == 0) level.text.add("/MediaBox[0 0 612 792]")
         if (traits and RESOURCES == 0) level.text.add("/Resources<<>>")
         target.writePage(level.text)
-        while (postponed.isNotEmpty()) postponed.removeFirst().let { follow(it.number, 1, it.reserved) }
+        copyPostponed()
         return true
+    }
+
+    fun loadPage(index: Int): PdfObjectSource.Loaded {
+        ensureActive()
+        return level(0).loaded.also { source.loadPage(index, it) }
+    }
+
+    fun copyLoadedPageAsForm(box: String, content: PdfPageContent, whole: PdfByteText?): Int {
+        val level = level(0)
+        val traits = traitsOf(level.loaded)
+        describe(level, 0, traits, leftOut = 0, kept = RESOURCES or GROUP)
+        level.text.add("/Type/XObject/Subtype/Form/BBox[$box]")
+        if (traits and RESOURCES == 0) level.text.add("/Resources<<>>")
+        copyPostponed()
+        if (whole != null) return writeStream(level.text, whole)
+        return writeBlocks(level.text, UNKNOWN_LENGTH, 0, sharing, compresses = true, encrypts = true) { use ->
+            content.forEachBlock { bytes, count ->
+                ensureActive()
+                use(bytes, count)
+                true
+            }
+        }
+    }
+
+    fun writeStream(head: PdfByteText, content: PdfByteText, isShared: Boolean = true): Int =
+        writeData(head, content.bytes, 0, content.size, 0, sharing.takeIf { isShared }, compresses = true, encrypts = true)
+
+    fun copyObject(number: Int): Int = copy(number, 1).also { copyPostponed() }
+
+    fun copied(value: PdfObject): PdfObject = value.withReferences { reference ->
+        copy(reference.objNumber, 1).takeIf { it > 0 }?.let(::PdfIndirectReference) ?: PdfNull
+    }.also { copyPostponed() }
+
+    fun copyMarked(number: Int, marks: String) {
+        val level = level(1)
+        if (load { source.loadObject(number, level.loaded) }) write(number, level, 1, 0, marks)
+        copyPostponed()
     }
 
     fun finish() {
         if (!hasLayers) return
         val properties = source.catalogEntry(LAYER_PROPERTIES) as? PdfDictionary ?: return
         target.layers.add(properties, ::stateOf)
+    }
+
+    private fun copyPostponed() {
+        while (postponed.isNotEmpty()) postponed.removeFirst().let { follow(it.number, 1, it.reserved) }
     }
 
     private fun copy(number: Int, depth: Int): Int {
@@ -85,7 +131,7 @@ internal class PdfPageCopier(
         return 0
     }
 
-    private fun write(number: Int, level: Level, depth: Int, reserved: Int): Int {
+    private fun write(number: Int, level: Level, depth: Int, reserved: Int, marks: String? = null): Int {
         val loaded = level.loaded
         val traits = traitsOf(loaded)
         if (traits and (PAGE_NODE or NULL) != 0) {
@@ -94,16 +140,23 @@ internal class PdfPageCopier(
         }
         if (reserved == 0) setState(number, ACTIVE)
         val isFiltered = loaded.isStream && isFiltered(loaded, traits)
-        describe(level, depth, traits, if (!loaded.isStream) 0 else if (isFiltered) LENGTH else LENGTH or FILTER or PARAMETERS)
+        val leftOut = if (!loaded.isStream) 0 else if (isFiltered) LENGTH else LENGTH or FILTER or PARAMETERS
+        describe(level, depth, traits, if (marks == null) leftOut else leftOut or PRIVATE)
+        if (marks != null) level.text.add(marks)
         if (traits and LAYER != 0) hasLayers = true
 
         val state = stateOf(number)
         val given = if (reserved > 0) reserved else if (state < ACTIVE) ACTIVE - state else 0
-        val table = sharing?.takeIf { given == 0 && isShareable(traits, loaded.isStream) }
+        val isPageArray = isPage && depth == 1 && !loaded.isStream && traits and DICTIONARY == 0
+        val table = sharing?.takeIf { given == 0 && marks == null && !isPageArray && isShareable(traits, loaded.isStream) }
         val written = if (loaded.isStream) {
             val compresses = !isFiltered && traits and METADATA == 0
             val encrypts = traits and OWN_CRYPT == 0
-            if (loaded.isLarge) writeLarge(number, level, given, table, compresses, encrypts) else writeSmall(level, given, table, compresses, encrypts)
+            if (loaded.isLarge) {
+                writeBlocks(level.text, loaded.length, given, table, compresses, encrypts) { use -> forEachRawBlock(number, use) }
+            } else {
+                writeData(level.text, loaded.bytes, loaded.textSize, loaded.dataSize, given, table, compresses, encrypts)
+            }
         } else {
             if (traits and DICTIONARY != 0) level.text.add(">>")
             writeOther(level, given, table)
@@ -124,35 +177,39 @@ internal class PdfPageCopier(
         return number
     }
 
-    private fun writeSmall(level: Level, given: Int, table: PdfContentTable?, compresses: Boolean, encrypts: Boolean): Int {
-        val loaded = level.loaded
+    private fun writeData(
+        head: PdfByteText, data: ByteArray, from: Int, count: Int, given: Int, table: PdfContentTable?, compresses: Boolean, encrypts: Boolean
+    ): Int {
         if (table != null) {
-            table.begin(level.text, isStream = true)
-            table.update(loaded.bytes, loaded.textSize, loaded.dataSize)
+            table.begin(head, isStream = true)
+            table.update(data, from, count)
             table.finish()
             table.number().takeIf { it > 0 }?.let { return it }
         }
         val number = if (given > 0) given else target.newNumber()
-        target.beginStream(number, level.text, compresses, encrypts, loaded.dataSize)
-        target.append(loaded.bytes, loaded.textSize, loaded.dataSize)
+        target.beginStream(number, head, compresses, encrypts, count)
+        target.append(data, from, count)
         target.endStream()
         table?.remember(number)
         return number
     }
 
-    private fun writeLarge(source: Int, level: Level, given: Int, table: PdfContentTable?, compresses: Boolean, encrypts: Boolean): Int {
-        val isHashed = table != null && !table.isNewOutline(level.text, level.loaded.length)
-        table?.begin(level.text, isStream = true)
+    private inline fun writeBlocks(
+        head: PdfByteText, length: Long, given: Int, table: PdfContentTable?, compresses: Boolean, encrypts: Boolean,
+        forEachBlock: (use: (bytes: ByteArray, count: Int) -> Unit) -> Unit
+    ): Int {
+        val isHashed = table != null && !table.isNewOutline(head, length)
+        table?.begin(head, isStream = true)
         if (table != null && isHashed) {
-            forEachBlock(source) { count -> table.update(block, 0, count) }
+            forEachBlock { bytes, count -> table.update(bytes, 0, count) }
             table.finish()
             table.number().takeIf { it > 0 }?.let { return it }
         }
         val number = if (given > 0) given else target.newNumber()
-        target.beginStream(number, level.text, compresses, encrypts)
-        forEachBlock(source) { count ->
-            if (!isHashed) table?.update(block, 0, count)
-            target.append(block, 0, count)
+        target.beginStream(number, head, compresses, encrypts)
+        forEachBlock { bytes, count ->
+            if (!isHashed) table?.update(bytes, 0, count)
+            target.append(bytes, 0, count)
         }
         target.endStream()
         if (!isHashed) table?.finish()
@@ -160,12 +217,13 @@ internal class PdfPageCopier(
         return number
     }
 
-    private inline fun forEachBlock(number: Int, use: (count: Int) -> Unit) {
+    private fun forEachRawBlock(number: Int, use: (bytes: ByteArray, count: Int) -> Unit) {
+        source.openStream(number, isDecoded = false)
         while (true) {
             ensureActive()
-            val count = source.read(number, block)
+            val count = source.readBlock()
             if (count == 0) return
-            use(count)
+            use(source.block, count)
         }
     }
 
@@ -178,8 +236,7 @@ internal class PdfPageCopier(
     }
 
     private fun isShareable(traits: Int, isStream: Boolean): Boolean =
-        traits and UNSHAREABLE_TYPE == 0 && traits and (if (isStream) PRIVATE else PRIVATE or OWNED or NAVIGATION) == 0 &&
-            (isStream || traits and DICTIONARY != 0)
+        traits and UNSHAREABLE_TYPE == 0 && traits and (if (isStream) PRIVATE else PRIVATE or OWNED or NAVIGATION) == 0
 
     private fun isFiltered(loaded: PdfObjectSource.Loaded, traits: Int): Boolean {
         if (traits and FILTERED == 0) return false
@@ -189,7 +246,7 @@ internal class PdfPageCopier(
         return load { source.loadObject(numberAt(loaded.bytes, from + 1), filter) } && (filter.bytes[0] == SLASH || filter.bytes[0] == BRACKET)
     }
 
-    private fun describe(level: Level, depth: Int, traits: Int, leftOut: Int) {
+    private fun describe(level: Level, depth: Int, traits: Int, leftOut: Int, kept: Int = EVERYTHING) {
         val text = level.loaded.bytes
         val end = level.loaded.textSize
         level.text.clear()
@@ -199,7 +256,8 @@ internal class PdfPageCopier(
         var at = 2
         while (at < end - 2) {
             val next = nextKey(text, at + 1, end - 2)
-            if (keyAt(text, at + 2) and leftOut == 0) copyValue(level, at + 1, next, depth)
+            val key = keyAt(text, at + 2)
+            if (key and leftOut == 0 && (kept == EVERYTHING || key and kept != 0)) copyValue(level, at + 1, next, depth)
             at = next
         }
     }
@@ -305,8 +363,9 @@ internal class PdfPageCopier(
         const val NOTHING = Int.MIN_VALUE
         const val MAX_DEPTH = 100
         const val MAX_REFERENCES = 10
-        const val BLOCK_BYTES = 64 * 1024
         const val REFERENCE_END = 4
+        const val UNKNOWN_LENGTH = -1L
+        const val EVERYTHING = 0
 
         const val DICTIONARY = 1
         const val NULL = 1 shl 1
@@ -330,15 +389,16 @@ internal class PdfPageCopier(
         const val PARENT = 1 shl 19
         const val ANNOTATIONS = 1 shl 20
         const val PAGE_ONLY = 1 shl 21
+        const val GROUP = 1 shl 22
         const val PAGE_KEYS_LEFT_OUT = TYPED or PARENT or ANNOTATIONS or PAGE_ONLY
 
         val KEYS = listOf(
             "Type", "Subtype", "S", "Filter", "DecodeParms", "Length", "PieceInfo", "P", "Kids", "FT", "Rect",
-            "MediaBox", "Resources", "Parent", "Annots", "StructParents", "B"
+            "MediaBox", "Resources", "Parent", "Annots", "StructParents", "B", "Group"
         ).map(::latin).toTypedArray()
         val KEY_TRAITS = intArrayOf(
             TYPED, KIND, ACTION, FILTER, PARAMETERS, LENGTH, PRIVATE, OWNED, OWNED, OWNED, OWNED,
-            BOXED, RESOURCES, PARENT or OWNED, ANNOTATIONS or OWNED, PAGE_ONLY, PAGE_ONLY
+            BOXED, RESOURCES, PARENT or OWNED, ANNOTATIONS or OWNED, PAGE_ONLY, PAGE_ONLY, GROUP
         )
         const val TYPE_VALUE = 8
         const val SUBTYPE_VALUE = 11

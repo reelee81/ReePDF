@@ -240,14 +240,11 @@ class PdfViewerEditOperationTest {
         val total = pageCount(source())
         PdfNupBuilder.build(
             source = PdfSourceParts.open(sourceDir()),
-            totalSrcPages = total,
             outFile = out,
-            workDir = dir,
             config = layoutConfig,
             rotation = IntArray(total),
             position = IntArray(total) { 5 },
             crop = emptyMap(),
-            batchSize = 2,
             progressStage = ProgressTracker { 0L }.let { it::stage }
         )
     }

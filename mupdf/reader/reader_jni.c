@@ -145,12 +145,19 @@ JNIEXPORT void JNICALL FUN(take)(JNIEnv *env, jclass cls, jlong pointer, jbyteAr
 	give(env, of(pointer), content);
 }
 
-JNIEXPORT jint JNICALL FUN(readStream)(JNIEnv *env, jclass cls, jlong pointer, jint number, jbyteArray block)
+JNIEXPORT jint JNICALL FUN(openStream)(JNIEnv *env, jclass cls, jlong pointer, jint number, jboolean decoded)
+{
+	(void)env;
+	(void)cls;
+	return reepdf_open_stream(of(pointer)->reader, number, decoded);
+}
+
+JNIEXPORT jint JNICALL FUN(readStream)(JNIEnv *env, jclass cls, jlong pointer, jbyteArray block)
 {
 	handle *h = of(pointer);
 	jsize size = (*env)->GetArrayLength(env, block);
 	size_t count = 0;
-	reepdf_result result = reepdf_read_stream(h->reader, number, h->block, size < BLOCK_BYTES ? (size_t)size : BLOCK_BYTES, &count);
+	reepdf_result result = reepdf_read_stream(h->reader, h->block, size < BLOCK_BYTES ? (size_t)size : BLOCK_BYTES, &count);
 
 	(void)cls;
 	if (result != REEPDF_DONE)

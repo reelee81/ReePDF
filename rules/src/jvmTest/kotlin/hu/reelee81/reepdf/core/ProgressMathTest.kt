@@ -18,22 +18,9 @@ class ProgressMathTest {
     }
 
     @Test
-    fun aOneUpLayoutCountsEverySourcePageTwiceMoreThanItsOutput() {
-        assertEquals(30L, ProgressMath.layoutUnits(10, 1))
-        assertEquals(0L, ProgressMath.layoutUnits(0, 1))
-    }
-
-    @Test
-    fun aMultiUpLayoutCountsTheSourcePagesAndTheRoundedUpOutputPages() {
-        assertEquals(13L, ProgressMath.layoutUnits(10, 4))
-        assertEquals(10L, ProgressMath.layoutUnits(8, 4))
-        assertEquals(0L, ProgressMath.layoutUnits(0, 4))
-    }
-
-    @Test
     fun withoutLaterFilesTheImportUnitsAreTheWrittenPagesAndTheLayout() {
-        assertEquals(4_000L, ProgressMath.importUnits(1_000, 0, 1_000, 1))
-        assertEquals(2_250L, ProgressMath.importUnits(1_000, 0, 1_000, 4))
+        assertEquals(2_000L, ProgressMath.importUnits(1_000, 0, 1_000))
+        assertEquals(1_250L, ProgressMath.importUnits(250, 0, 1_000))
     }
 
     @Test
@@ -41,13 +28,13 @@ class ProgressMathTest {
         val files = listOf(1_000, 2_000, 9_000, 9_000, 9_000)
         var copied = 0
         val totals = files.mapIndexed { index, pages ->
-            val total = copied + ProgressMath.importUnits(pages, files.drop(index + 1).sum(), copied + pages, 1)
+            val total = copied + ProgressMath.importUnits(pages, files.drop(index + 1).sum(), copied + pages)
             copied += pages
             total
         }
 
-        assertEquals(List(5) { 120_000L }, totals)
-        assertEquals(0L, 1_000L * 100 / totals.first())
+        assertEquals(List(5) { 60_000L }, totals)
+        assertEquals(1L, 1_000L * 100 / totals.first())
     }
 
     @Test

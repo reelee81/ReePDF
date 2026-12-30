@@ -147,13 +147,11 @@ class PdfSharingFlowTest {
 
         val source = import(List(2) { label })
         check("import", source.file(0))
-        val part = File(dir, "part.pdf")
-        build(source, 2, single) { File(dir, "nup_temp.pdf.p0").takeIf { it.exists() }?.copyTo(part, overwrite = true) }
-        check("part of the layout", part)
-        check("layout", nup())
+        build(source, 2, single)
+        check("layout", nup(), isFirst = false)
         project(save(PdfMarkSave.Plan(added = mapOf(0 to listOf(pen("first"))))))
         check("edited pages", source.file(0))
-        check("layout after the edit", nup())
+        check("layout after the edit", nup(), isFirst = false)
         project(save(PdfMarkSave.Plan(added = mapOf(0 to listOf(pen("second")), 1 to listOf(pen("third"))))))
         assertEquals(listOf("first", "second"), layerIds(0))
         assertEquals(listOf("third"), layerIds(1))
@@ -315,23 +313,15 @@ class PdfSharingFlowTest {
         )
     }
 
-    private fun build(source: PdfSourceParts, pages: Int, config: NupConfig, onProgress: () -> Unit = {}) {
+    private fun build(source: PdfSourceParts, pages: Int, config: NupConfig) {
         PdfNupBuilder.build(
             source = source,
-            totalSrcPages = pages,
             outFile = nup(),
-            workDir = dir,
             config = config,
             rotation = IntArray(pages),
             position = IntArray(pages) { 5 },
             crop = emptyMap(),
-            batchSize = 2,
-            progressStage = {
-                object : PdfProgress {
-                    override fun advance(units: Int) = onProgress()
-                    override fun idle() = Unit
-                }
-            }
+            progressStage = { NoProgress }
         )
     }
 

@@ -3,6 +3,7 @@ package hu.reelee81.reepdf.pdf
 import com.itextpdf.kernel.pdf.PdfArray
 import com.itextpdf.kernel.pdf.PdfDictionary
 import com.itextpdf.kernel.pdf.PdfDocument
+import com.itextpdf.kernel.pdf.PdfIndirectReference
 import com.itextpdf.kernel.pdf.PdfName
 import com.itextpdf.kernel.pdf.PdfObject
 import com.itextpdf.kernel.pdf.PdfReader
@@ -300,6 +301,42 @@ class PdfPageCopierTest {
             assertEquals(1, numbers { it.getAsStream(PdfName("Extra")) }.distinct().size)
             assertEquals(fonts[0], fonts[1])
             assertNotEquals(fonts[0], fonts[2])
+        }
+    }
+
+    @Test
+    fun whatHasAnArrayOrAValueOfItsOwnIsWrittenOnceToo() {
+        fun source(name: String, space: String = "/ICCBased 8 0 R", width: Int = 3) = RawPdf.write(
+            File(temp.root, name), CATALOG, "<</Type/Pages/Kids[3 0 R]/Count 1>>", "<</Type/Page/Parent 2 0 R/MediaBox 11 0 R/Contents 12 0 R/Resources 4 0 R>>", "<</XObject<</Im0 5 0 R>>/Font<</F1 6 0 R>>>>",
+            RawPdf.stream("abc", "/Subtype/Image/Width 10 0 R/ColorSpace 7 0 R"), "<</Type/Font/Widths 9 0 R/BaseFont 13 0 R>>", "[$space]", RawPdf.stream("profile", "/N 1"), "[500 600]", "$width",
+            "[0 0 100 100]", "[14 0 R 14 0 R]", "/Name", RawPdf.stream("q Q")
+        )
+        val sources = listOf(source("one.pdf"), source("same.pdf"), source("space.pdf", space = "/ICCBased 8 0 R 1"), source("width.pdf", width = 4))
+
+        opened(joined(sources)) { pdf ->
+            val pages = (1..4).map { pdf.getPage(it).pdfObject }
+            fun numbers(of: (PdfDictionary) -> PdfObject) = pages.map { of(it).let { value -> (value as? PdfIndirectReference ?: value.indirectReference).objNumber } }
+            val pictures = numbers { it.getAsDictionary(PdfName.Resources).getAsDictionary(PdfName.XObject).getAsStream(PdfName("Im0")) }
+
+            assertEquals(pictures[0], pictures[1])
+            assertEquals("another color space, another width", 3, pictures.distinct().size)
+            assertEquals(1, numbers { it.getAsDictionary(PdfName.Resources).getAsDictionary(PdfName.Font).getAsDictionary(PdfName("F1")) }.distinct().size)
+            assertEquals("the content of the pages", 1, numbers { it.getAsArray(PdfName.Contents).getAsStream(1) }.distinct().size)
+            for (key in listOf(PdfName.Contents, PdfName.MediaBox)) assertEquals("the editor may add to the $key of one page", 4, numbers { it.get(key, false) }.distinct().size)
+        }
+    }
+
+    @Test
+    fun onlyAnArrayOfThePageItselfStaysApart() {
+        val source = raw(CATALOG, PAGES, page("/Extra 4 0 R"), "[1 2]", "[1 2]", "[1 2]")
+        written(Mode.WORK) { target, sharing ->
+            PdfObjectSource.open(source).use { opened ->
+                val copier = PdfPageCopier(opened, target, sharing)
+                copier.copyPage(0)
+                val (ofThePage, first, second) = listOf(4, 5, 6).map(copier::copyObject)
+                assertEquals("copied after the page", first, second)
+                assertNotEquals(ofThePage, first)
+            }
         }
     }
 

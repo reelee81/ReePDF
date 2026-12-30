@@ -13,7 +13,7 @@ import com.artifex.mupdf.fitz.Rect
 import com.artifex.mupdf.fitz.Shade
 import com.artifex.mupdf.fitz.StrokeState
 import com.artifex.mupdf.fitz.Text
-import com.itextpdf.kernel.geom.Rectangle
+import hu.reelee81.reepdf.core.NupBox
 import kotlin.math.max
 import kotlin.math.min
 
@@ -22,7 +22,7 @@ class PdfMuPdfFitBounds(path: String) : AutoCloseable {
 
     private val fillStroke = StrokeState(StrokeState.LINE_CAP_BUTT, StrokeState.LINE_JOIN_BEVEL, 1e-6f, 1f)
 
-    fun contentBox(pageIndex: Int, visibleBox: Rectangle): Rectangle? {
+    fun contentBox(pageIndex: Int, visibleBox: NupBox): NupBox? {
         if (pageIndex !in 0 until document.countPages()) return null
         val page = document.loadPage(pageIndex)
         val device = VisibleBoundsDevice(fillStroke)
@@ -32,12 +32,12 @@ class PdfMuPdfFitBounds(path: String) : AutoCloseable {
             pdfPage.runPageContents(device, Matrix.Inverted(pdfPage.transform), null)
             keepStore = !device.hadImage
             val bounds = device.bounds ?: return null
-            val left = max(bounds.x0, visibleBox.left)
-            val bottom = max(bounds.y0, visibleBox.bottom)
-            val right = min(bounds.x1, visibleBox.right)
-            val top = min(bounds.y1, visibleBox.top)
+            val left = max(bounds.x0, visibleBox.x)
+            val bottom = max(bounds.y0, visibleBox.y)
+            val right = min(bounds.x1, visibleBox.x + visibleBox.width)
+            val top = min(bounds.y1, visibleBox.y + visibleBox.height)
             if (!(right > left && top > bottom)) return null
-            return Rectangle(left, bottom, right - left, top - bottom)
+            return NupBox(left, bottom, right - left, top - bottom)
         } finally {
             device.destroy()
             page.destroy()

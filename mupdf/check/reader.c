@@ -2,6 +2,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+
+#define MOST_ROUNDS 2000
+#define MOST_SECONDS 600
 
 static long allocations;
 static long refused_at;
@@ -69,22 +73,43 @@ static int check_text(const reepdf_object *object)
 	return 1;
 }
 
-static int read_all(outcome *all, reepdf_reader *reader, int number)
+static int read_all(outcome *all, reepdf_reader *reader, int number, int decoded)
 {
 	static unsigned char block[REEPDF_KEPT_DATA];
+	reepdf_result result = reepdf_open_stream(reader, number, decoded);
 	size_t count = 1;
 
 	while (count > 0)
 	{
-		reepdf_result result = reepdf_read_stream(reader, number, block, sizeof block, &count);
-
 		if (!check(all, reader, result))
 			return 0;
 		if (result != REEPDF_DONE)
 			return 1;
+		result = reepdf_read_stream(reader, block, sizeof block, &count);
 		add(all, block, count);
 	}
-	return 1;
+	return check(all, reader, result);
+}
+
+static int holds(const reepdf_object *object, const char *word)
+{
+	size_t length = strlen(word), i;
+
+	for (i = 0; i + length <= object->text_size; i++)
+		if (!memcmp(object->text + i, word, length))
+			return 1;
+	return 0;
+}
+
+static int is_picture(const reepdf_object *object)
+{
+	static const char *words[] = { "\x02/Subtype /Image ", "/DCTDecode ", "/DCT ", "/JPXDecode ", "/JBIG2Decode ", "/CCITTFaxDecode ", "/CCF " };
+	size_t i;
+
+	for (i = 0; i < sizeof words / sizeof *words; i++)
+		if (holds(object, words[i]))
+			return 1;
+	return 0;
 }
 
 static void walk(outcome *all, const char *path, const char *password, size_t memory)
@@ -92,7 +117,7 @@ static void walk(outcome *all, const char *path, const char *password, size_t me
 	reepdf_reader *reader = reepdf_new_reader(memory);
 	reepdf_object object;
 	reepdf_result result;
-	int i;
+	int i, picture;
 
 	memset(all, 0, sizeof *all);
 	all->hash = 14695981039346656037ULL;
@@ -135,9 +160,14 @@ static void walk(outcome *all, const char *path, const char *password, size_t me
 			if (object.data_size > 0)
 				add(all, object.data, (size_t)object.data_size);
 			if (object.data_size != REEPDF_NO_STREAM)
+			{
 				all->streams++;
-			if (object.data_size == REEPDF_LARGE_STREAM && !read_all(all, reader, i))
-				goto end;
+				picture = is_picture(&object);
+				if (object.data_size == REEPDF_LARGE_STREAM && !read_all(all, reader, i, 0))
+					goto end;
+				if (!picture && !read_all(all, reader, i, 1))
+					goto end;
+			}
 		}
 		if (i % 1000 == 999 && !check(all, reader, reepdf_release(reader)))
 			goto end;
@@ -157,14 +187,16 @@ int main(int argc, char **argv)
 {
 	const char *password = argc > 3 ? argv[3] : "";
 	size_t memory = argc > 4 ? (size_t)strtoull(argv[4], NULL, 10) : (size_t)1 << 30;
-	long most, step, at;
+	long most, step, at, rounds = MOST_ROUNDS;
+	clock_t start = clock();
+	double seconds;
 	outcome all;
 
 	if (argc < 3 || (strcmp(argv[1], "walk") && strcmp(argv[1], "refuse")))
 	{
 		fprintf(stderr, "usage: reader walk|refuse in.pdf [password] [memory]\n"
-			"walk reads every page and object as the app does and prints one line; refuse does it again and\n"
-			"again, and refuses the first, the second … allocation (about 2000 of them, evenly spaced)\n");
+			"walk reads every page and object as the app does, what is no picture decoded too, and prints one line; refuse does it again and\n"
+			"again, and refuses the first, the second … allocation (about 2000 of them, or as many as fit into ten minutes, evenly spaced)\n");
 		return 2;
 	}
 	walk(&all, argv[2], password, memory);
@@ -172,7 +204,10 @@ int main(int argc, char **argv)
 	if (!strcmp(argv[1], "walk"))
 		return 0;
 	most = allocations;
-	step = most / 2000 + 1;
+	seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
+	if (seconds * MOST_ROUNDS > MOST_SECONDS)
+		rounds = (long)(MOST_SECONDS / seconds) + 1;
+	step = most / rounds + 1;
 	for (at = 1; at <= most; at += step)
 	{
 		allocations = 0;

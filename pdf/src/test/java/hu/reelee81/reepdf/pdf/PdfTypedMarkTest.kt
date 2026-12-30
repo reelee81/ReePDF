@@ -438,14 +438,11 @@ class PdfTypedMarkTest {
     private fun build() {
         PdfNupBuilder.build(
             source = PdfSourceParts.open(File(dir, "source_temp")),
-            totalSrcPages = 4,
             outFile = nup(),
-            workDir = dir,
             config = scaled,
             rotation = IntArray(4),
             position = IntArray(4) { NupGeometry.DEFAULT_POSITION },
             crop = emptyMap(),
-            batchSize = 2,
             progressStage = { NoProgress }
         )
     }

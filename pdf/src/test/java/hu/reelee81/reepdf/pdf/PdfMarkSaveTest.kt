@@ -44,14 +44,11 @@ class PdfMarkSaveTest {
         }
         PdfNupBuilder.build(
             source = PdfSourceParts.open(File(dir, "source_temp")),
-            totalSrcPages = 3,
             outFile = nup(),
-            workDir = dir,
             config = config,
             rotation = IntArray(3),
             position = IntArray(3) { 5 },
             crop = emptyMap(),
-            batchSize = 2,
             progressStage = ProgressTracker { 0L }.let { it::stage }
         )
     }

@@ -154,13 +154,13 @@ class PdfObjectSourceTest {
         }
     }
 
-    private fun read(source: PdfObjectSource, number: Int): String {
-        val block = ByteArray(10_000)
+    private fun read(source: PdfObjectSource, number: Int, isDecoded: Boolean = false): String {
         val content = StringBuilder()
+        source.openStream(number, isDecoded)
         while (true) {
-            val count = source.read(number, block)
+            val count = source.readBlock()
             if (count == 0) return "$content"
-            content.append(String(block, 0, count, Charsets.ISO_8859_1))
+            content.append(String(source.block, 0, count, Charsets.ISO_8859_1))
         }
     }
 

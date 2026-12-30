@@ -33,6 +33,8 @@ internal class PdfObjectSource private constructor(private val reader: Long) : C
 
     val objectCount: Int get() = ObjectReader.objectCount(reader)
 
+    val block by lazy { ByteArray(BLOCK_BYTES) }
+
     private val sizes = LongArray(3)
     private var loads = 0
     private var isOpen = true
@@ -41,8 +43,10 @@ internal class PdfObjectSource private constructor(private val reader: Long) : C
 
     fun loadObject(number: Int, into: Loaded) = take(ObjectReader.loadObject(reader, number, into.bytes, sizes), into)
 
-    fun read(number: Int, block: ByteArray): Int {
-        val count = ObjectReader.readStream(reader, number, block)
+    fun openStream(number: Int, isDecoded: Boolean) = check(reader, ObjectReader.openStream(reader, number, isDecoded))
+
+    fun readBlock(): Int {
+        val count = ObjectReader.readStream(reader, block)
         if (count < 0) check(reader, -count)
         return count
     }
@@ -77,6 +81,7 @@ internal class PdfObjectSource private constructor(private val reader: Long) : C
 
     companion object {
         private const val FIRST_BYTES = 8 * 1024
+        private const val BLOCK_BYTES = 64 * 1024
         private const val KEPT_OBJECTS = 4000
         private const val RELEASES = 100
         private const val ENCRYPTION_MEMORY = 16L * 1024 * 1024

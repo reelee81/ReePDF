@@ -441,14 +441,11 @@ class PdfImportRotationTest {
         val source = PdfSourceParts.open(sourceDir(work))
         PdfNupBuilder.build(
             source = source,
-            totalSrcPages = source.total,
             outFile = out,
-            workDir = work,
             config = config,
             rotation = rotation,
             position = positions,
             crop = crops,
-            batchSize = 2,
             progressStage = { NoProgress }
         )
         return PdfDocument(PdfReader(out)).use { pdf ->
@@ -469,14 +466,11 @@ class PdfImportRotationTest {
         val out = File(dir, "layout_${System.nanoTime()}.pdf")
         PdfNupBuilder.build(
             source = parts,
-            totalSrcPages = parts.total,
             outFile = out,
-            workDir = dir,
             config = singleUp,
             rotation = rotation,
             position = IntArray(parts.total) { 5 },
             crop = emptyMap(),
-            batchSize = 2,
             progressStage = { NoProgress }
         )
         return out
@@ -486,20 +480,17 @@ class PdfImportRotationTest {
         val out = File(dir, "layout_${System.nanoTime()}.pdf")
         return PdfNupBuilder.build(
             source = parts,
-            totalSrcPages = parts.total,
             outFile = out,
-            workDir = dir,
             config = singleUp,
             rotation = rotation,
             position = IntArray(parts.total) { 5 },
             crop = emptyMap(),
-            batchSize = 2,
             progressStage = { NoProgress }
         )!!
     }
 
     private fun readSizes(parts: PdfSourceParts): List<Pair<Float, Float>> =
-        sizes(PdfPageSizes.read(parts, parts.total, 2, 1f, 1f, NoProgress))
+        sizes(PdfPageSizes.read(parts, parts.total, 1f, 1f, NoProgress))
 
     private fun sizes(sizes: PageSizes): List<Pair<Float, Float>> = sizes.widths.indices.map { sizes.widths[it] to sizes.heights[it] }
 

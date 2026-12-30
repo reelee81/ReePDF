@@ -1,7 +1,8 @@
 package hu.reelee81.reepdf.pdf
 
-import com.itextpdf.kernel.geom.PageSize
 import hu.reelee81.reepdf.core.NupConfig
+import hu.reelee81.reepdf.core.NupGeometry.A4_HEIGHT_PT
+import hu.reelee81.reepdf.core.NupGeometry.A4_WIDTH_PT
 import hu.reelee81.reepdf.core.PageSizes
 import kotlin.math.max
 import kotlin.math.min
@@ -13,37 +14,23 @@ object PdfPageSizes {
         return rows == 1 && cols == 1
     }
 
-    fun fallback(config: NupConfig): Pair<Float, Float> {
-        val rows = max(1, min(100, config.rows))
-        val cols = max(1, min(100, config.cols))
-        val isLandscape = config.isLandscape
-        val basePs = if (isLandscape) PageSize.A4.rotate() else PageSize.A4
-        val isSingleUp = (rows * cols) == 1
-
-        val psForNupPageFallback = if (isSingleUp) {
-            if (!isLandscape) PageSize.A4 else basePs
-        } else {
-            basePs
-        }
-        return psForNupPageFallback.width to psForNupPageFallback.height
-    }
+    fun fallback(config: NupConfig): Pair<Float, Float> =
+        if (config.isLandscape) A4_HEIGHT_PT to A4_WIDTH_PT else A4_WIDTH_PT to A4_HEIGHT_PT
 
     fun forThumbnails(
         source: PdfSourceParts,
         totalPages: Int,
         config: NupConfig,
-        batchSize: Int,
         progressStage: (Long) -> PdfProgress
     ): PageSizes? {
         if (!isNeeded(config)) return null
         val (fallbackW, fallbackH) = fallback(config)
-        return read(source, totalPages, batchSize, fallbackW, fallbackH, progressStage(totalPages.toLong()))
+        return read(source, totalPages, fallbackW, fallbackH, progressStage(totalPages.toLong()))
     }
 
     fun read(
         source: PdfSourceParts,
         totalPages: Int,
-        batchSize: Int,
         fallbackW: Float,
         fallbackH: Float,
         progress: PdfProgress
@@ -51,35 +38,27 @@ object PdfPageSizes {
         val widths  = FloatArray(totalPages) { fallbackW }
         val heights = FloatArray(totalPages) { fallbackH }
 
-        var startPage = 0
-        while (startPage < totalPages) {
-            val endExclusive = min(totalPages, startPage + batchSize)
-            val lastPageToRead = min(endExclusive, source.total)
-
-            for ((part, first, last) in source.layout.runs(startPage, lastPageToRead - 1)) {
-                val partStart = source.layout.start(part)
-                val pdfDoc = PdfIo.document(source.file(part).absolutePath)
-                try {
-                    for (local in first..last) {
-                        val pageZeroBased = partStart + local
-                        runCatching {
-                            val page = pdfDoc.getPage(local + 1)
-
-                            val (w, h) = PdfOwnRotation.shownSize(page)
-
-                            widths[pageZeroBased] = w
-                            heights[pageZeroBased] = h
-                        }.onFailure {
-                        }
+        for ((part, first, last) in source.layout.runs(0, min(totalPages, source.total) - 1)) {
+            PdfObjectSource.open(source.file(part)).use { pages ->
+                val objects = PdfSourceObjects(pages)
+                val loaded = PdfObjectSource.Loaded()
+                for (local in first..last) {
+                    val size = try {
+                        pages.loadPage(local, loaded)
+                        PdfSourcePage(objects, loaded).shownSize()
+                    } catch (_: PdfObjectSource.BrokenObjectException) {
+                        null
                     }
-                } finally {
-                    runCatching { pdfDoc.close() }
+                    val index = source.layout.start(part) + local
+                    if (size != null) {
+                        widths[index] = size.first
+                        heights[index] = size.second
+                    }
+                    progress.advance(1)
                 }
             }
-
-            progress.advance(endExclusive - startPage)
-            startPage = endExclusive
         }
+        if (totalPages > source.total) progress.advance(totalPages - source.total)
         progress.idle()
 
         return PageSizes(widths, heights)

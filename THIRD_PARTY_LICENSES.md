@@ -140,9 +140,9 @@ built-in PDF viewer and editor, the page thumbnails, the signature placement
 and crop screens, the rendering of signed pages, the measurement of the
 visible content bounds of PDF pages, the repair of damaged PDFs, and reading
 the pages and making the password keys when a PDF is saved or its pages are
-rearranged:
+laid out on sheets or rearranged:
 
-- `hu.reelee81.reepdf:mupdf-fitz:1.28.7-reepdf2` — a modified build of MuPDF
+- `hu.reelee81.reepdf:mupdf-fitz:1.28.7-reepdf3` — a modified build of MuPDF
   1.28.7 made for ReePDF: the unmodified upstream source plus twenty-nine patches
   (modified on 2026-11-08, 2026-11-10, 2026-11-11, 2026-11-12, 2026-11-15, 2026-11-20, 2026-12-16 and 2026-12-29): the missing
   JNI binding for `PDFDocument.setPageTreeCache`, a new

@@ -1097,6 +1097,8 @@ class PdfEditProjectionTest {
 
     private fun buildNup(source: File, flatten: Boolean = false, frame: Boolean = false): File {
         val file = temporary.newFile()
+        val drawnFrame = NupBox(20f, 20f, 555f, 802f)
+        if (flatten) return TestSheets.flat(source, file, rotatedHalf, drawnFrame.takeIf { frame })
         val generation = PdfEditProjection.newGeneration()
         PdfDocument(PdfWriter(file)).use { out ->
             PdfDocument(PdfReader(source)).use { src ->
@@ -1104,34 +1106,19 @@ class PdfEditProjectionTest {
                     val sourcePage = src.getPage(number)
                     val page = out.addNewPage(PageSize.A4)
                     val canvas = PdfCanvas(page)
-                    val box = PdfCopySupport.visibleBox(sourcePage)
-                    canvas.saveState()
-                    PdfCopySupport.concatPlacementMatrix(
-                        canvas, rotatedHalf[0], rotatedHalf[1], rotatedHalf[2],
-                        rotatedHalf[3], rotatedHalf[4], rotatedHalf[5]
-                    )
-                    val placed = flatten && PdfFlatPlacement.place(sourcePage, page, canvas, box, wholeSheet = true) { original, copy ->
-                        PdfEditProjection.tagLayerCopy(original, copy, sourcePage, number - 1, generation)
-                    }
-                    if (!placed) {
-                        val form = (if (flatten) PdfCopySupport.flattenedFormXObject(sourcePage, out, box) else null)
-                            ?: sourcePage.copyAsFormXObject(out)
-                        form.bBox = PdfArray(box)
-                        PdfEditProjection.tagLayerSource(form, sourcePage, number - 1, generation)
-                        canvas.addXObjectWithTransformationMatrix(form, 1f, 0f, 0f, 1f, 0f, 0f)
-                    }
-                    canvas.restoreState()
+                    val box = TestSheets.visibleBox(sourcePage)
+                    TestSheets.placeNested(canvas, sourcePage, rotatedHalf, box, number - 1, generation)
                     if (frame) {
                         canvas.setStrokeColor(ColorConstants.BLACK)
                             .setLineWidth(1f)
-                            .rectangle(20.0, 20.0, 555.0, 802.0)
+                            .rectangle(drawnFrame.x.toDouble(), drawnFrame.y.toDouble(), drawnFrame.width.toDouble(), drawnFrame.height.toDouble())
                             .stroke()
                     }
                     val cell = PdfEditProjection.Cell(
                         number - 1, rotatedHalf, NupBox(box.x, box.y, box.width, box.height),
                         NupBox(0f, 0f, PageSize.A4.width, PageSize.A4.height)
                     )
-                    PdfEditProjection.markNupPage(page, listOf(cell), generation)
+                    TestSheets.mark(page, listOf(cell), generation)
                 }
             }
         }
