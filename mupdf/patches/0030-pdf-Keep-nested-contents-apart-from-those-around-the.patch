@@ -1,0 +1,366 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: reelee81 <reelee81@gmail.com>
+Date: Thu, 31 Dec 2026 03:55:00 +0100
+Subject: [PATCH 30/31] pdf: Keep nested contents apart from those around them.
+
+The run processor has one path, one text object and one stack of marked
+content for all content streams, and only the graphics state is saved around
+the contents of a form, a soft mask or a pattern cell. So these could change
+what the contents around them had begun, on valid pages too:
+
+- a text in a pattern cell or a mask moved the rest of the text that was
+  painted with it to another place;
+- a path that was painted with a pattern or under a mask, and clips as well,
+  did not clip, and a text of that kind lost its clip or stopped the drawing
+  of the page with "CTM CHANGE IN CLIP TEXT!!!";
+- what a damaged form or cell left open (a path, a W, a text without its ET,
+  hidden marked content) went on in the page, and cut or hid what came next.
+
+What the contents around them have begun is now put aside, and goes on
+afterwards. What the nested contents leave open ends with them. This takes no
+more nested error handlers than before, so pages may nest as deep.
+
+A text clip keeps the CTM of its first glyph, so a cm may stand before the
+ET. What a text object without its ET has gathered clips only together with
+the next one that clips, as in other readers. A text that stands before a
+form in the same text object is painted before it, in its own place.
+
+A pattern cell is cut at its box also where it is not drawn as a tile, or
+stands aslant.
+
+Modified for ReePDF on 2026-12-31.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ source/pdf/pdf-op-run.c | 190 +++++++++++++++++++++++++++++++++-------
+ 1 file changed, 160 insertions(+), 30 deletions(-)
+
+diff --git a/source/pdf/pdf-op-run.c b/source/pdf/pdf-op-run.c
+index 55be8e3..b40bef4 100644
+--- a/source/pdf/pdf-op-run.c
++++ b/source/pdf/pdf-op-run.c
+@@ -24,6 +24,7 @@
+ #include "mupdf/pdf.h"
+ 
+ #include <string.h>
++#include <float.h>
+ #include <math.h>
+ 
+ #include "mupdf/ucdn.h"
+@@ -31,6 +32,9 @@
+ #define TILE
+ #define PATTERN_CELL_MAX_PIXELS (8.0f * 1024 * 1024)
+ 
++/* In pixels; two smooth edges are apart from the square root of 2 on. */
++#define SLANTED_CELL_MARGIN 1.5f
++
+ /* Enable this to watch changes in the structure stack. */
+ #undef DEBUG_STRUCTURE
+ 
+@@ -127,6 +131,7 @@ struct pdf_run_processor
+ 
+ 	/* text object state */
+ 	pdf_text_object_state tos;
++	fz_matrix clip_text_ctm;
+ 	int bidi;
+ 
+ 	/* graphics state */
+@@ -698,6 +703,29 @@ pdf_grestore(fz_context *ctx, pdf_run_processor *pr)
+ 	}
+ }
+ 
++/* Where the contents of a pattern cell are cut: at the edges of its box. An
++ * edge that stands aslant is smooth, and would make the seam between two cells
++ * show, so it is cut a little farther out, where it no longer meets the smooth
++ * edge of what fills the cell. A box without a height or a width cuts nothing,
++ * since it still paints one pixel. */
++static fz_rect
++pattern_cell_clip(fz_rect bbox, fz_matrix ptm)
++{
++	float area = fabsf(ptm.a * ptm.d - ptm.b * ptm.c);
++	float dx = SLANTED_CELL_MARGIN * hypotf(ptm.c, ptm.d) / area;
++	float dy = SLANTED_CELL_MARGIN * hypotf(ptm.a, ptm.b) / area;
++
++	if (fz_is_empty_rect(bbox) || !(dx + dy < FLT_MAX))
++		return fz_infinite_rect;
++	if (fz_is_rectilinear(ptm))
++		return bbox;
++	return fz_make_rect(bbox.x0 - dx, bbox.y0 - dy, bbox.x1 + dx, bbox.y1 + dy);
++}
++
++/* Forward definition */
++static void
++pdf_run_pattern_cell(fz_context *ctx, pdf_run_processor *pr, pdf_pattern *pat, fz_rect clip);
++
+ static int
+ pattern_cell_too_large(fz_rect bbox, fz_matrix ptm)
+ {
+@@ -717,7 +745,7 @@ pdf_show_pattern(fz_context *ctx, pdf_run_processor *pr, pdf_pattern *pat, int p
+ 	fz_matrix ptm, invptm, gparent_save_ctm;
+ 	int x0, y0, x1, y1;
+ 	float fx0, fy0, fx1, fy1;
+-	fz_rect local_area;
++	fz_rect local_area, clip;
+ 	int oldbot;
+ 	int id;
+ 
+@@ -768,6 +796,7 @@ pdf_show_pattern(fz_context *ctx, pdf_run_processor *pr, pdf_pattern *pat, int p
+ 
+ 	ptm = fz_concat(pat->matrix, pat_gstate->ctm);
+ 	invptm = fz_invert_matrix(ptm);
++	clip = pattern_cell_clip(pat->bbox, ptm);
+ 
+ 	/* The parent_ctm is amended with our pattern matrix */
+ 	gparent_save = pr->gparent;
+@@ -809,11 +838,15 @@ pdf_show_pattern(fz_context *ctx, pdf_run_processor *pr, pdf_pattern *pat, int p
+ 		{
+ 			gstate->ctm = ptm;
+ 
++			/* An upright tile ends at the edges of the box by itself. */
++			if (fz_is_rectilinear(ptm))
++				clip = fz_infinite_rect;
++
+ 			oldbot = pr->gbot;
+ 			pr->gbot = pr->gtop;
+ 
+ 			pdf_gsave(ctx, pr);
+-			pdf_process_contents(ctx, (pdf_processor*)pr, pat->document, pat->resources, pat->contents, NULL, NULL);
++			pdf_run_pattern_cell(ctx, pr, pat, clip);
+ 			pdf_grestore(ctx, pr);
+ 
+ 			while (pr->gtop > pr->gbot)
+@@ -858,7 +891,7 @@ pdf_show_pattern(fz_context *ctx, pdf_run_processor *pr, pdf_pattern *pat, int p
+ 				pr->gbot = pr->gtop;
+ 
+ 				pdf_gsave(ctx, pr);
+-				pdf_process_contents(ctx, (pdf_processor*)pr, pat->document, pat->resources, pat->contents, NULL, NULL);
++				pdf_run_pattern_cell(ctx, pr, pat, clip);
+ 				pdf_grestore(ctx, pr);
+ 
+ 				while (pr->gtop > pr->gbot)
+@@ -1277,10 +1310,10 @@ pdf_flush_text_imp(fz_context *ctx, pdf_run_processor *pr, int flush_clip)
+ 
+ 		if (doclip)
+ 		{
+-			fz_rect ctb = fz_transform_rect(pr->tos.clip_text_bbox, gstate->ctm);
++			fz_rect ctb = fz_transform_rect(pr->tos.clip_text_bbox, pr->clip_text_ctm);
+ 			push_nest_clip(ctx, pr);
+ 			gstate->clip_depth++;
+-			fz_clip_text(ctx, pr->dev, text, gstate->ctm, ctb);
++			fz_clip_text(ctx, pr->dev, text, pr->clip_text_ctm, ctb);
+ 		}
+ 	}
+ 	fz_always(ctx)
+@@ -1466,8 +1499,21 @@ pdf_show_char(fz_context *ctx, pdf_run_processor *pr, int cid, fz_text_language
+ 	/* add glyph to clip accumulator */
+ 	if (pr->tos.text_mode & 4)
+ 	{
++		fz_matrix ctm = pr->gstate[pr->gtop].ctm;
++		fz_matrix clip_trm = trm;
++
++		/* The clip keeps the CTM of its first glyph. Where the CTM changes
++		 * before the ET, as only a damaged file does, the later glyphs are
++		 * moved so that they stay in their places. */
++		if (!pr->tos.clip_text)
++			pr->clip_text_ctm = ctm;
++		else if (memcmp(&ctm, &pr->clip_text_ctm, sizeof ctm))
++		{
++			clip_trm = fz_concat(fz_concat(trm, ctm), fz_invert_matrix(pr->clip_text_ctm));
++			pr->tos.clip_text_bbox = fz_infinite_rect;
++		}
+ 		pdf_tos_accumulate_clip(ctx, &pr->tos);
+-		fz_show_glyph_aux(ctx, pr->tos.clip_text, fontdesc->font, trm, adv, gid, ucsbuf[0], cid, fontdesc->wmode, pr->bidi, FZ_BIDI_NEUTRAL, lang);
++		fz_show_glyph_aux(ctx, pr->tos.clip_text, fontdesc->font, clip_trm, adv, gid, ucsbuf[0], cid, fontdesc->wmode, pr->bidi, FZ_BIDI_NEUTRAL, lang);
+ 	}
+ 
+ 	/* add filler glyphs for one-to-many unicode mapping */
+@@ -2427,6 +2473,103 @@ drop_marked_content(fz_context *ctx, pdf_run_processor *pr)
+ 		pop_marked_content(ctx, pr, 0);
+ }
+ 
++/* What the operators of a content stream have begun and not ended yet: a path,
++ * a text object, marked content. None of it belongs to the graphics state. */
++typedef struct
++{
++	fz_path *path;
++	int clip;
++	int clip_even_odd;
++	pdf_text_object_state tos;
++	fz_matrix clip_text_ctm;
++	int bidi;
++	marked_content_stack *marked_content;
++	int hidden;
++} begun_contents;
++
++/* The contents of a form, a soft mask or a pattern cell begin with nothing of
++ * what the contents around them have begun. */
++static void
++put_contents_aside(fz_context *ctx, pdf_run_processor *pr, begun_contents *aside)
++{
++	fz_path *path = fz_new_path(ctx);
++
++	aside->path = pr->path;
++	aside->clip = pr->clip;
++	aside->clip_even_odd = pr->clip_even_odd;
++	aside->tos = pr->tos;
++	aside->clip_text_ctm = pr->clip_text_ctm;
++	aside->bidi = pr->bidi;
++	aside->marked_content = pr->marked_content;
++	aside->hidden = pr->super.hidden;
++
++	pr->path = path;
++	pr->clip = 0;
++	pr->tos.text = NULL;
++	pr->tos.clip_text = NULL;
++	pr->marked_content = NULL;
++}
++
++/* What they have not ended ends with them, and the contents around them go on
++ * as if they had not been there. */
++static void
++go_on_with_contents(fz_context *ctx, pdf_run_processor *pr, begun_contents *aside)
++{
++	drop_marked_content(ctx, pr);
++	fz_drop_text(ctx, pr->tos.clip_text);
++	fz_drop_text(ctx, pr->tos.text);
++	fz_drop_path(ctx, pr->path);
++
++	pr->path = aside->path;
++	pr->clip = aside->clip;
++	pr->clip_even_odd = aside->clip_even_odd;
++	pr->tos = aside->tos;
++	pr->clip_text_ctm = aside->clip_text_ctm;
++	pr->bidi = aside->bidi;
++	pr->marked_content = aside->marked_content;
++	pr->super.hidden = aside->hidden;
++}
++
++static void
++clip_to_box(fz_context *ctx, pdf_run_processor *pr, fz_rect box)
++{
++	fz_moveto(ctx, pr->path, box.x0, box.y0);
++	fz_lineto(ctx, pr->path, box.x1, box.y0);
++	fz_lineto(ctx, pr->path, box.x1, box.y1);
++	fz_lineto(ctx, pr->path, box.x0, box.y1);
++	fz_closepath(ctx, pr->path);
++	pr->clip = 1;
++	pdf_show_path(ctx, pr, 0, 0, 0, 0);
++}
++
++/* As pdf_process_contents() runs them, in the same error handler, since these
++ * nest only 256 deep. */
++static void
++pdf_run_pattern_cell(fz_context *ctx, pdf_run_processor *pr, pdf_pattern *pat, fz_rect clip)
++{
++	pdf_processor *proc = (pdf_processor*)pr;
++	begun_contents aside;
++
++	if (pat->resources)
++		pdf_processor_push_resources(ctx, proc, pat->resources);
++	put_contents_aside(ctx, pr, &aside);
++	fz_try(ctx)
++	{
++		if (!fz_is_infinite_rect(clip))
++			clip_to_box(ctx, pr, clip);
++		pdf_process_raw_contents(ctx, proc, pat->document, pat->contents, NULL);
++		clear_marked_content(ctx, pr);
++	}
++	fz_always(ctx)
++	{
++		go_on_with_contents(ctx, pr, &aside);
++		if (pat->resources)
++			pdf_drop_obj(ctx, pdf_processor_pop_resources(ctx, proc));
++	}
++	fz_catch(ctx)
++		fz_rethrow(ctx);
++}
++
+ static void
+ set_struct_parent(fz_context *ctx, pdf_run_processor *pr, int sp)
+ {
+@@ -2453,7 +2596,7 @@ pdf_run_xobject(fz_context *ctx, pdf_run_processor *pr, pdf_obj *xobj, pdf_obj *
+ 	fz_colorspace *cs = NULL;
+ 	fz_default_colorspaces *save_default_cs = NULL;
+ 	fz_default_colorspaces *xobj_default_cs = NULL;
+-	marked_content_stack *save_marked_content = NULL;
++	begun_contents aside;
+ 	int save_struct_parent;
+ 	pdf_obj *oc;
+ 	pdf_obj *save_mcids;
+@@ -2475,10 +2618,9 @@ pdf_run_xobject(fz_context *ctx, pdf_run_processor *pr, pdf_obj *xobj, pdf_obj *
+ 	oldtop = pr->gtop;
+ 
+ 	save_default_cs = pr->default_cs;
+-	save_marked_content = pr->marked_content;
+-	pr->marked_content = NULL;
+ 	save_struct_parent = pr->struct_parent;
+ 	save_mcids = pr->mcids;
++	put_contents_aside(ctx, pr, &aside);
+ 
+ 	fz_try(ctx)
+ 	{
+@@ -2528,14 +2670,7 @@ pdf_run_xobject(fz_context *ctx, pdf_run_processor *pr, pdf_obj *xobj, pdf_obj *
+ 
+ 		pdf_gsave(ctx, pr); /* Save here so the clippath doesn't persist */
+ 
+-		/* clip to the bounds */
+-		fz_moveto(ctx, pr->path, xobj_bbox.x0, xobj_bbox.y0);
+-		fz_lineto(ctx, pr->path, xobj_bbox.x1, xobj_bbox.y0);
+-		fz_lineto(ctx, pr->path, xobj_bbox.x1, xobj_bbox.y1);
+-		fz_lineto(ctx, pr->path, xobj_bbox.x0, xobj_bbox.y1);
+-		fz_closepath(ctx, pr->path);
+-		pr->clip = 1;
+-		pdf_show_path(ctx, pr, 0, 0, 0, 0);
++		clip_to_box(ctx, pr, xobj_bbox);
+ 
+ 		/* run contents */
+ 
+@@ -2601,8 +2736,7 @@ pdf_run_xobject(fz_context *ctx, pdf_run_processor *pr, pdf_obj *xobj, pdf_obj *
+ 	}
+ 	fz_always(ctx)
+ 	{
+-		drop_marked_content(ctx, pr);
+-		pr->marked_content = save_marked_content;
++		go_on_with_contents(ctx, pr, &aside);
+ 		pr->default_cs = save_default_cs;
+ 		fz_drop_default_colorspaces(ctx, xobj_default_cs);
+ 		fz_drop_colorspace(ctx, cs);
+@@ -2816,16 +2950,6 @@ static void pdf_run_cm(fz_context *ctx, pdf_processor *proc, float a, float b, f
+ 	pdf_gstate *gstate = pdf_flush_text(ctx, pr);
+ 	fz_matrix m;
+ 
+-	if (pr->tos.clip_text)
+-	{
+-		// FIXME: We can't handle changing CTM while accumulating text clips!
+-		// To do so we would need to retroactively change the TRM to apply the CTM change
+-		// to glyphs in the current clip_text object. Fortunately we have never seen
+-		// any files that would require this to happen.
+-		fz_warn(ctx, "ignoring CTM change for accumulated glyph clip paths");
+-		fz_throw(ctx, FZ_ERROR_GENERIC, "CTM CHANGE IN CLIP TEXT!!!");
+-	}
+-
+ 	m.a = a;
+ 	m.b = b;
+ 	m.c = c;
+@@ -2966,6 +3090,10 @@ static void pdf_run_BT(fz_context *ctx, pdf_processor *proc)
+ 	pr->tos.tm = fz_identity;
+ 	pr->tos.tlm = fz_identity;
+ 	pr->bidi = 0;
++	/* Without the ET of the text object before, its text is still painted,
++	 * and clips only together with the next one that clips. */
++	pdf_flush_text(ctx, pr);
++	pr->tos.text_mode = 0;
+ }
+ 
+ static void pdf_run_ET(fz_context *ctx, pdf_processor *proc)
+@@ -3279,7 +3407,9 @@ static void pdf_run_Do_image(fz_context *ctx, pdf_processor *proc, const char *n
+ 
+ static void pdf_run_Do_form(fz_context *ctx, pdf_processor *proc, const char *name, pdf_obj *xobj)
+ {
+-	pdf_run_xobject(ctx, (pdf_run_processor*)proc, xobj, proc->rstack->resources, fz_identity, 0);
++	pdf_run_processor *pr = (pdf_run_processor *)proc;
++	pdf_flush_text(ctx, pr);
++	pdf_run_xobject(ctx, pr, xobj, proc->rstack->resources, fz_identity, 0);
+ }
+ 
+ /* marked content */

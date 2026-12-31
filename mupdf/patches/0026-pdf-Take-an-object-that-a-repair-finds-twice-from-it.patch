@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: reelee81 <reelee81@gmail.com>
 Date: Tue, 29 Dec 2026 15:12:29 +0100
-Subject: [PATCH 26/29] pdf: Take an object that a repair finds twice from its
+Subject: [PATCH 26/31] pdf: Take an object that a repair finds twice from its
  last place.
 
 A file with an incremental update holds the updated objects twice. The

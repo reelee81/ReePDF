@@ -17,6 +17,7 @@ import hu.reelee81.reepdf.core.NupBox
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.PageSizes
 import hu.reelee81.reepdf.core.PdfCropRect
+import hu.reelee81.reepdf.core.WorkFiles
 import java.io.File
 import java.util.concurrent.CancellationException
 import kotlin.random.Random
@@ -191,11 +192,72 @@ class PdfNupBuilderTest {
         val pages = List(5) { a4 }
         val framed = contents(build(pages, config(rows = 2, cols = 2, marginMm = 10, drawFrame = true)).output)
         val plain = contents(build(pages, config(rows = 2, cols = 2, marginMm = 10)).output)
-        val frame = Regex(" Do\n0 0 m\nn\nQ\n0 0 0 RG\n1 w\n([0-9.]+) ([0-9.]+) 254\\.98 378\\.48 re\nS\n")
+        val frame = Regex(" Do\n0 0 m\nn\nBT\nET\nQ\n0 0 0 RG\n1 w\n([0-9.]+) ([0-9.]+) 254\\.98 378\\.48 re\nS\n")
 
         assertEquals(listOf(4, 1), framed.map { frame.findAll(it).count() })
         assertEquals(listOf(listOf("28.35", "435.17"), listOf("311.67", "435.17")), frame.findAll(framed[0]).take(2).map { it.groupValues.drop(1) }.toList())
-        assertEquals(plain, framed.map { frame.replace(it, " Do\n0 0 m\nn\nQ\n") })
+        assertEquals(plain, framed.map { frame.replace(it, " Do\n0 0 m\nn\nBT\nET\nQ\n") })
+    }
+
+    @Test
+    fun aClippingTextThatNeverEndsStaysOnItsPage() {
+        val whole = "1 0 0 rg 20 20 60 60 re f 0 g BT /F0 30 Tf 90 40 Td (Whole) Tj ET 0 0 1 rg 120 10 40 20 re f"
+        val start = "0 1 0 rg 5 5 20 20 re f"
+        val clipping = "$start BT /F0 60 Tf 7 Tr 20 30 Td (CLIP) Tj"
+        fun drawn(first: String): ByteArray {
+            val folder = temp.newFolder()
+            val output = temp.newFile()
+            part(folder, 1, first, whole, whole)
+            layout(folder, output, config(rows = 2, cols = 2, marginMm = 10))
+            val document = MuPdfStart.document(output.path)
+            val picture = document.loadPage(0).toPixmap(Matrix(0.5f), ColorSpace.DeviceRGB, false)
+            return picture.samples.also {
+                picture.destroy()
+                document.destroy()
+            }
+        }
+        val picture = "1 0 0 1 20 30 cm 1 0 1 rg 0 0 150 40 re f"
+
+        assertFalse("the clip shows", drawn("$clipping ET").contentEquals(drawn("$clipping ET $picture")))
+        assertArrayEquals("the pages after it", drawn("$clipping ET"), drawn(clipping))
+        assertArrayEquals("the page itself goes on", drawn("$start $picture"), drawn("$clipping $picture"))
+    }
+
+    @Test
+    fun whatTheFirstLayoutFoundOutIsNotReadAgain() {
+        val folder = temp.newFolder()
+        val output = temp.newFile()
+        val content = "0 g ".repeat(500_000)
+        val page = "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</XObject<</X0 5 0 R>>/Font<</F0<<>>>>>>/Contents 4 0 R>>"
+        val form = RawPdf.stream(content, "/Type/XObject/Subtype/Form/BBox[0 0 595 842]/Resources<<>>")
+        RawPdf.write(File(folder, "0001.pdf"), "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", page, RawPdf.stream("/X0 Do"), form)
+
+        val (first, second) = List(2) { TestMemory.allocatedBy { layout(folder, output, config(rows = 1, cols = 1, marginMm = 0)) } }
+        assertTrue("$second after $first", second < first - content.length)
+    }
+
+    @Test
+    fun aPartThatWasReplacedIsJudgedAnew() {
+        val folder = temp.newFolder()
+        val output = temp.newFile()
+        val borrower = "0 0 1 rg BT /F0 90 Tf 40 300 Td (Text) Tj ET"
+        fun form(content: String) = RawPdf.stream(content, "/Type/XObject/Subtype/Form/BBox[0 0 595 842]/Resources<</ProcSet[/PDF]>>")
+        fun built(content: String): String {
+            val page = "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</XObject<</X0 5 0 R>>/Font<</F0<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>/Contents 4 0 R>>"
+            val written = RawPdf.write(temp.newFile(), "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", page, RawPdf.stream("/X0 Do"), form(content))
+            assertTrue(written.setLastModified(1_000_000))
+            WorkFiles.replace(written, File(folder, "0001.pdf"))
+            repeat(2) { layout(folder, output, config(rows = 1, cols = 1, marginMm = 0)) }
+            return PdfDocument(PdfReader(output)).use { pdf ->
+                val placed = pdf.getPage(1).resources.pdfObject.getAsDictionary(PdfName.XObject)
+                String(placed.getAsStream(placed.keySet().single()).bytes, Charsets.ISO_8859_1).trim()
+            }
+        }
+
+        val own = borrower.replace("/F0", "%F0")
+        assertEquals("taken off its page", own, built(own))
+        assertEquals("stays on it", "/X0 Do", built(borrower))
+        assertEquals("taken off again", own, built(own))
     }
 
     @Test
@@ -304,7 +366,7 @@ class PdfNupBuilderTest {
     fun whatSeveralPagesUseIsWrittenOnce() {
         val folder = temp.newFolder()
         val output = temp.newFile()
-        for (number in 1..2) part(folder, number, "BT ET /F Do", "BT ET /F Do 1 w")
+        for (number in 1..2) part(folder, number, "0 Tc /F Do", "0 Tc /F Do 1 w")
 
         layout(folder, output, config(rows = 1, cols = 1))
 

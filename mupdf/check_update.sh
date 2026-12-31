@@ -41,6 +41,8 @@ upstream_fixes=(
     "0027 source/pdf/pdf-repair.c drop_loaded_object"
     "0028 source/fitz/crypt-aes.c pthread_once"
     "0029 thirdparty/lcms2/src/cmsplugin.c #define HAVE_GMTIME_R 1"
+    "0030 source/pdf/pdf-op-run.c put_contents_aside"
+    "0031 source/pdf/pdf-op-run.c dostroke = dofill = doinvisible = 0;"
 )
 
 current=$(sed -n 's/^version=//p' "$here/build.sh")

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: reelee81 <reelee81@gmail.com>
 Date: Fri, 20 Nov 2026 11:00:00 +0100
-Subject: [PATCH 22/29] fitz: Put the box of a vertical character around its
+Subject: [PATCH 22/31] fitz: Put the box of a vertical character around its
  vertical origin.
 
 The structured text device started the box of a vertical character one

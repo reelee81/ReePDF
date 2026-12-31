@@ -5,6 +5,7 @@ import hu.reelee81.reepdf.core.PdfName
 import hu.reelee81.reepdf.core.PdfNumber
 import hu.reelee81.reepdf.core.PdfObject
 import hu.reelee81.reepdf.core.PdfTokens
+import kotlin.math.max
 
 internal class PdfFlatPlacement(private val part: PdfSourcePart, private val page: PdfSourcePage, private val base: DoubleArray) {
     sealed class Item(val state: PdfDrawState)
@@ -39,6 +40,8 @@ internal class PdfFlatPlacement(private val part: PdfSourcePart, private val pag
     private val objects = part.objects
     private val borrowedNames = part.borrowedNames
     private val items = ArrayList<Item>()
+    private val takenApart = ArrayList<FormItem>()
+    private var own: List<Item> = emptyList()
     private var bytesLeft = MAX_PARSED_BYTES
     private var itemsLeft = MAX_ITEMS
 
@@ -46,13 +49,16 @@ internal class PdfFlatPlacement(private val part: PdfSourcePart, private val pag
         if (page.isTurned || !page.hasXObjects) return false
         val isSheet = page.isSheet(content)
         if (content.size > MAX_PARSED_BYTES && !isSheet) return false
-        val own = partsOf(content, page.resources, PdfDrawState(base), null, isSheet) ?: return false
+        own = partsOf(content, page.resources, PdfDrawState(base), null, isSheet) ?: return false
         bytesLeft -= content.size
         itemsLeft -= own.size
         val waiting = ArrayDeque(own.filterIsInstance<FormItem>())
         while (bytesLeft > 0 && waiting.isNotEmpty()) {
             val item = waiting.removeFirst()
-            item.parts = dissolved(item)?.also { it.filterIsInstanceTo(waiting) }
+            item.parts = dissolved(item)?.also { parts ->
+                parts.filterIsInstanceTo(waiting)
+                takenApart += item
+            }
         }
         own.forEach(::take)
         return true
@@ -61,9 +67,10 @@ internal class PdfFlatPlacement(private val part: PdfSourcePart, private val pag
     fun places(form: Int): Boolean = items.any { (it as? FormItem)?.form?.number == form }
 
     fun write(text: PdfByteText, copier: PdfPageCopier, privateText: PdfPrivateText, nameOf: (number: Int) -> String) {
+        keepCirclesWhole(copier)
         text.add("${PdfNumberText.of(base[0], base[1], base[2] - base[0], base[3] - base[1])}re W n\n")
         val frames = Frames(text)
-        val layers = PdfLayerMerge(objects, copier, privateText, base)
+        val layers = PdfLayerMerge(part, copier, privateText, base)
         var index = 0
         while (index < items.size) {
             val end = layersEnd(index)
@@ -80,14 +87,39 @@ internal class PdfFlatPlacement(private val part: PdfSourcePart, private val pag
                 is FormItem -> "/${nameOf(copier.copyObject(item.form.number))} Do".toByteArray(Charsets.ISO_8859_1)
                 is PaintItem -> item.bytes
             }
-            if (item.state.graphics.isNotEmpty()) text.add("\nq")
+            val isFollowed = item is FormItem && index < items.size
+            val hasOwnState = isFollowed || item.state.graphics.isNotEmpty()
+            if (hasOwnState) text.add("\nq")
             for (operation in item.state.graphics.values) text.addLine(operation)
             text.addLine(body)
-            if (item.state.graphics.isNotEmpty()) text.add("\nQ")
+            if (isFollowed) text.add("\nBT\nET")
+            if (hasOwnState) text.add("\nQ")
         }
         frames.enter(emptyList())
         text.add("\n")
     }
+
+    private fun keepCirclesWhole(copier: PdfPageCopier) {
+        var isMerging = false
+        var index = 0
+        while (index < items.size) {
+            val item = items[index]
+            val end = layersEnd(index)
+            if (end > index) isMerging = true else if (item is FormItem) copier.copyObject(item.form.number)
+            index = max(end, index + 1)
+        }
+        val circles = takenApart.filter { (isMerging || copier.isCopied(it.form.number)) && leadsBack(it) }
+        if (circles.isEmpty()) return
+        for (wrapper in circles) {
+            wrapper.parts = null
+            if (wrapper.form.number < part.wrapperSizes.size) part.wrapperSizes[wrapper.form.number] = NEVER
+        }
+        items.clear()
+        own.forEach(::take)
+    }
+
+    private fun leadsBack(wrapper: FormItem): Boolean =
+        formsIn(wrapper.parts.orEmpty()).any { part.listedForms.areInOneCircle(it.number, wrapper.form.number) }
 
     private fun take(item: Item) {
         val parts = (item as? FormItem)?.parts
@@ -167,6 +199,7 @@ internal class PdfFlatPlacement(private val part: PdfSourcePart, private val pag
                     }
                     path.clear()
                 }
+                in PdfContentRules.TEXT_BOUNDS -> Unit
                 "Do" -> {
                     if (!path.isEmpty) return null
                     val name = operands.singleOrNull() as? PdfName ?: return null
@@ -179,14 +212,14 @@ internal class PdfFlatPlacement(private val part: PdfSourcePart, private val pag
             if (parts.size > MAX_ITEMS && !isSheet) return null
         }
         if (!path.isEmpty || operands.isNotEmpty()) return null
-        val forms = parts.mapNotNull { (it as? FormItem)?.form }.distinctBy { it.number }
-        return parts.takeIf { forms.isNotEmpty() && (isSheet || forms.none { borrowedNames.startsWithAny(it, resources) && borrowedNames.any(it, resources) }) }
+        val forms = formsIn(parts)
+        return parts.takeIf { forms.isNotEmpty() && (isSheet || forms.none { borrowedNames.any(it, resources) }) }
     }
 
     private fun dissolved(item: FormItem): List<Item>? {
         val form = item.form
         val wrappers = generateSequence(item.wrapper) { it.wrapper }
-        if (wrappers.count() >= MAX_DEPTH || wrappers.any { it.form.number == form.number }) return null
+        if (wrappers.count() >= MAX_DEPTH) return null
         val known = part.wrapperSizes.getOrElse(form.number) { UNKNOWN }
         if (known == NEVER || known > itemsLeft + 1) return null
         val parts = partsOf(item)
@@ -206,6 +239,8 @@ internal class PdfFlatPlacement(private val part: PdfSourcePart, private val pag
         bytesLeft -= content.size
         return partsOf(content, resources, state, wrapper)
     }
+
+    private fun formsIn(parts: List<Item>): List<PdfSourceForm> = parts.mapNotNull { (it as? FormItem)?.form }.distinctBy { it.number }
 
     private fun valuesOf(operands: List<PdfObject>): DoubleArray? =
         operands.filterIsInstance<PdfNumber>().takeIf { it.size == operands.size }?.let { numbers -> DoubleArray(numbers.size) { numbers[it].doubleValue() } }

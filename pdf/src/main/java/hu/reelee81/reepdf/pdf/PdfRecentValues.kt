@@ -30,8 +30,6 @@ internal class PdfRecentValues<V>(private val least: Int, private val largest: I
         return value
     }
 
-    fun known(number: Int): V? = values[number]?.value
-
     private fun remove(number: Int) {
         val kept = values.remove(number) ?: return
         size -= kept.size

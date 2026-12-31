@@ -827,7 +827,7 @@ class PdfEditProjectionTest {
                 val merged = forms.keySet().count { privateData(forms.getAsStream(it))?.getAsBool(PdfName("Merged")) == true }
                 assertEquals("forms in round $round", minOf(round + 1, 3), forms.size())
                 assertEquals("merged forms in round $round", if (round >= 3) 1 else 0, merged)
-                assertEquals("saves in round $round", if (round == 1) 1 else 2, saveDepth(page))
+                assertEquals("saves in round $round", if (round == 1) 2 else 3, saveDepth(page))
             }
             source = reload(exported)
         }
@@ -868,6 +868,26 @@ class PdfEditProjectionTest {
         assertEquals(1, projectFile(projected, cleared, restored))
         assertEquals(3, strokeCount(buildNup(restored, flatten = true)))
         assertEquals(1, maxDepth(buildNup(restored, flatten = true)))
+    }
+
+    @Test
+    fun aTextLeftOpenByThePageEndsBeforeTheEdit() {
+        fun layered(content: String): String {
+            val source = temporary.newFile()
+            PdfDocument(PdfWriter(source)).use { pdf ->
+                val page = pdf.addNewPage(PageSize.A4)
+                val name = page.resources.addForm(PdfFormXObject(Rectangle(PageSize.A4)))
+                page.getContentStream(0).setData(content.replace("/X0", "/${name.value}").toByteArray(Charsets.ISO_8859_1))
+            }
+            return PdfDocument(PdfReader(projectEdit(source, "EDIT", 1))).use { String(it.getPage(1).contentBytes, Charsets.ISO_8859_1) }
+        }
+
+        for (content in listOf("/X0 Do", "/X0 Do BT ET", "BT 7 Tr", "0 Tc /X0 Do")) {
+            val page = layered(content)
+            val beforeTheLayer = page.substringBeforeLast(" Do").substringAfterLast(" Do")
+            assertTrue("$content in $page", Regex("BT\\s+ET\\s+Q\\s").containsMatchIn(beforeTheLayer))
+        }
+        assertTrue("a page that only places forms keeps its content", "Do BT ET" in layered("/X0 Do BT ET"))
     }
 
     @Test

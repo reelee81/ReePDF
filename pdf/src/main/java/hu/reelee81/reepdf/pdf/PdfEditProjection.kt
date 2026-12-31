@@ -574,10 +574,12 @@ object PdfEditProjection {
                 PdfCanvas(target.newContentStreamAfter(), PdfResources(ownResources), destination)
                     .saveState()
                     .addXObjectWithTransformationMatrix(original, 1f, 0f, 0f, 1f, 0f, 0f)
+                    .beginText()
+                    .endText()
                     .restoreState()
             }
             val call = target.newContentStreamAfter()
-            if (keepsContent) call.outputStream.writeString("Q\n")
+            if (keepsContent) call.outputStream.writeString("BT\nET\nQ\n")
             PdfCanvas(call, PdfResources(ownResources), destination)
                 .saveState()
                 .addXObjectWithTransformationMatrix(PdfFormXObject(form), 1f, 0f, 0f, 1f, 0f, 0f)

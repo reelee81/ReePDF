@@ -15,11 +15,12 @@ internal object PdfContentRules {
         "G" to "stroke", "RG" to "stroke", "K" to "stroke"
     )
     val STATE = setOf("q", "Q", "cm")
+    val TEXT_BOUNDS = setOf("BT", "ET")
     private val CLIP = setOf("W", "W*")
-    val WITHOUT_RESOURCES = STATE + PATH + PAINT + GRAPHICS.keys + CLIP + "n"
+    val WITHOUT_RESOURCES = STATE + PATH + PAINT + GRAPHICS.keys + CLIP + TEXT_BOUNDS + "n"
     private const val MAX_NAMES = 10_000
     private val OTHERS = setOf(
-        "BDC", "BMC", "BT", "BX", "CS", "cs", "d0", "d1", "Do", "DP", "EMC", "ET", "EX", "gs", "MP", "ri", "SC", "sc", "SCN", "scn", "sh",
+        "BDC", "BMC", "BX", "CS", "cs", "d0", "d1", "Do", "DP", "EMC", "EX", "gs", "MP", "ri", "SC", "sc", "SCN", "scn", "sh",
         "T*", "Tc", "Td", "TD", "Tf", "Tj", "TJ", "TL", "Tm", "Tr", "Ts", "Tw", "Tz", "'", "\""
     )
 

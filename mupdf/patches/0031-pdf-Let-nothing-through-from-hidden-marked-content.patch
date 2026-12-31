@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: reelee81 <reelee81@gmail.com>
+Date: Thu, 31 Dec 2026 10:55:00 +0100
+Subject: [PATCH 31/31] pdf: Let nothing through from hidden marked content.
+
+Marked content of an optional content group that is off is skipped operator
+by operator, and three things got through:
+
+- a form in it is run, and an EMC too many in the form ended the hidden
+  content around it, so the rest of the form was drawn;
+- a Type 3 glyph that cannot be cached, for example a colored one while the
+  fill color is a pattern, is drawn at once, before the text it belongs to
+  is left out;
+- text with the invisible rendering mode was still extracted, unlike all other
+  hidden text.
+
+A hidden form is now not run at all, and the glyph and the invisible text are
+left out like all other hidden text.
+
+Modified for ReePDF on 2026-12-31.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ source/pdf/pdf-op-run.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/source/pdf/pdf-op-run.c b/source/pdf/pdf-op-run.c
+index b40bef4..2413899 100644
+--- a/source/pdf/pdf-op-run.c
++++ b/source/pdf/pdf-op-run.c
+@@ -1207,7 +1207,7 @@ pdf_flush_text_imp(fz_context *ctx, pdf_run_processor *pr, int flush_clip)
+ 			doclip = 0;
+ 
+ 		if (pr->super.hidden)
+-			dostroke = dofill = 0;
++			dostroke = dofill = doinvisible = 0;
+ 
+ 		tb = fz_transform_rect(pr->tos.text_bbox, gstate->ctm);
+ 		if (dostroke)
+@@ -1433,7 +1433,7 @@ pdf_show_char(fz_context *ctx, pdf_run_processor *pr, int cid, fz_text_language
+ 			render_direct = 1;
+ 	}
+ 
+-	if (render_direct && pr->tos.text_mode != 3 /* or 7, by type3_hitr */)
++	if (render_direct && !pr->super.hidden && pr->tos.text_mode != 3 /* or 7, by type3_hitr */)
+ 	{
+ 		/* Render the glyph stream direct here (only happens for
+ 		 * type3 glyphs that seem to inherit current graphics
+@@ -3408,6 +3408,11 @@ static void pdf_run_Do_image(fz_context *ctx, pdf_processor *proc, const char *n
+ static void pdf_run_Do_form(fz_context *ctx, pdf_processor *proc, const char *name, pdf_obj *xobj)
+ {
+ 	pdf_run_processor *pr = (pdf_run_processor *)proc;
++
++	/* Not even run, or an EMC too many in it would show the rest of it. */
++	if (pr->super.hidden)
++		return;
++
+ 	pdf_flush_text(ctx, pr);
+ 	pdf_run_xobject(ctx, pr, xobj, proc->rstack->resources, fz_identity, 0);
+ }

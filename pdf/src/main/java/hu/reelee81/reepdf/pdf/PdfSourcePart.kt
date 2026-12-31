@@ -6,7 +6,7 @@ import java.util.BitSet
 
 internal class PdfSourcePart(private val file: File, val source: PdfObjectSource, val copier: PdfPageCopier) : Closeable {
     val objects = PdfSourceObjects(source)
-    val borrowedNames = PdfBorrowedNames(objects)
+    val borrowedNames = PdfBorrowedNames(objects, PdfPartMemory.of(file))
     val listedForms = PdfListedForms(objects)
     val wrapperSizes by lazy { IntArray(source.objectCount) }
     private val drawings = BitSet()

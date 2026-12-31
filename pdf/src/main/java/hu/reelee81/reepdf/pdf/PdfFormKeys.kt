@@ -2,6 +2,7 @@ package hu.reelee81.reepdf.pdf
 
 import hu.reelee81.reepdf.core.PdfDictionary
 import hu.reelee81.reepdf.core.PdfName
+import hu.reelee81.reepdf.core.PdfObject
 
 internal object PdfFormKeys {
     const val SMALL_BYTES = 16 * 1024
@@ -20,9 +21,9 @@ internal object PdfFormKeys {
     val SHADING = PdfName("Shading")
     val PROPERTIES = PdfName("Properties")
     val CATEGORIES = listOf(X_OBJECT, PATTERN, COLOR_SPACE, GRAPHICS_STATE, FONT, SHADING, PROPERTIES)
-    val SOFT_MASK = PdfName("SMask")
-    val MASK_FORM = PdfName("G")
     val GLYPHS = PdfName("CharProcs")
+    private val SOFT_MASK = PdfName("SMask")
+    private val MASK_FORM = PdfName("G")
     private val DEFAULT_COLORS = listOf("DefaultGray", "DefaultRGB", "DefaultCMYK").map(::PdfName)
     private val LAYER = PdfName(PdfPrivateNames.LAYER)
     private val MERGED = PdfName(PdfPrivateNames.MERGED)
@@ -31,6 +32,9 @@ internal object PdfFormKeys {
 
     fun hasDefaultColors(resources: PdfDictionary, objects: PdfSourceObjects): Boolean =
         objects.dictionary(resources[COLOR_SPACE])?.let { spaces -> DEFAULT_COLORS.any { spaces[it] != null } } == true
+
+    fun maskOf(graphicsState: PdfObject?, objects: PdfSourceObjects): PdfSourceForm? =
+        objects.form(objects.dictionary(objects.dictionary(graphicsState)?.get(SOFT_MASK))?.get(MASK_FORM))
 
     fun isLayer(form: PdfSourceForm, objects: PdfSourceObjects): Boolean = objects.privateData(form.dictionary)?.let { objects.isTrue(it[LAYER]) } == true
 

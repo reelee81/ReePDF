@@ -103,6 +103,22 @@ class PdfPageCopierTest {
     }
 
     @Test
+    fun whatCameAlongIsKnownToBeCopied() {
+        val source = raw(CATALOG, PAGES, page(), "<</Next 5 0 R/Page 3 0 R>>", "<</Next 4 0 R/Missing 7 0 R>>", "<</Next 4 0 R>>")
+
+        written(Mode.WORK) { target, sharing ->
+            PdfObjectSource.open(source).use { objects ->
+                val copier = PdfPageCopier(objects, target, sharing)
+                fun copied() = listOf(4, 5, 6, 99).filter(copier::isCopied)
+                assertEquals(emptyList<Int>(), copied())
+                copier.copyObject(4)
+                assertEquals(listOf(4, 5), copied())
+                copier.copyPage(0)
+            }
+        }
+    }
+
+    @Test
     fun objectsThatReferToEachOtherAreCopiedOnce() {
         val source = raw(
             CATALOG, PAGES, page("/Extra 4 0 R/Again 5 0 R"), "<</Next 5 0 R/Own 4 0 R/Name/First>>", "<</Next 4 0 R/Name/Second>>"
@@ -220,6 +236,24 @@ class PdfPageCopierTest {
         for (mode in Mode.entries) opened(copied(source, mode)) { pdf ->
             val found = pdf.getPage(1).pdfObject.getAsArray(PdfName("Extra")).let { array -> (0..2).map { array.getAsDictionary(it).indirectReference.objNumber } }
             assertEquals(1, found.distinct().size)
+        }
+    }
+
+    @Test(timeout = 20_000)
+    fun twoWaysToOneObjectLeadToOneCopyHoweverDeepTheyAre() {
+        for (depth in listOf(99, 100, 101, 200)) for (early in listOf("", "/Early ${depth + 6} 0 R")) {
+            val source = raw(
+                CATALOG, PAGES, page("/Extra 4 0 R$early"), *Array(depth - 1) { "<</Next ${it + 5} 0 R>>" }, "[${depth + 4} 0 R ${depth + 6} 0 R ${depth + 5} 0 R]",
+                "${depth + 5} 0 R", "${depth + 6} 0 R", "<</PieceInfo<<>>/Again ${depth + 4} 0 R>>"
+            )
+
+            for (mode in Mode.entries) opened(copied(source, mode)) { pdf ->
+                val page = pdf.getPage(1).pdfObject
+                var last = page.getAsDictionary(PdfName("Extra"))
+                repeat(depth - 2) { last = last.getAsDictionary(PdfName("Next")) }
+                val ways = last.getAsArray(PdfName("Next")).let { array -> (0..2).map(array::getAsDictionary) } + listOfNotNull(page.getAsDictionary(PdfName("Early")))
+                assertEquals("$mode $depth$early", 1, (ways + ways.map { it.getAsDictionary(PdfName("Again")) }).distinctBy { it.indirectReference.objNumber }.size)
+            }
         }
     }
 

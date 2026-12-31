@@ -23,6 +23,7 @@ internal class PdfSourceObjects(private val source: PdfObjectSource) {
     private val forms = BitSet()
     private val others = BitSet()
     private var latest: Content? = null
+    private var passing = PdfByteText()
 
     fun value(of: PdfObject?): PdfObject? = if (of is PdfIndirectReference) entry(of)?.value else of
 
@@ -64,24 +65,18 @@ internal class PdfSourceObjects(private val source: PdfObjectSource) {
     fun privateData(dictionary: PdfDictionary): PdfDictionary? =
         dictionary(dictionary[PIECE_INFO])?.let { dictionary(it[APP]) }?.let { dictionary(it[PRIVATE]) }
 
-    fun content(number: Int, limit: Int): PdfByteText? {
-        latest?.takeIf { it.number == number && (it.isWhole || it.text.size > limit) }?.let { known -> return known.text.takeIf { it.size <= limit } }
-        val content = PdfByteText()
-        val isWhole = PdfPageContent(source, listOf(number)).readInto(content, limit)
-        latest = Content(number, content, isWhole).takeIf { content.size <= MAX_LATEST_BYTES }
-        return content.takeIf { isWhole }
-    }
+    fun content(number: Int, limit: Int): PdfByteText? =
+        contentIn(PdfByteText(), number, limit)?.also { if (it === passing) passing = PdfByteText() }
 
-    fun start(number: Int, enough: Int): PdfByteText {
-        val content = PdfByteText()
-        var isWhole = true
-        PdfPageContent(source, listOf(number)).forEachBlock { bytes, count ->
-            content.add(bytes, 0, count)
-            isWhole = content.size < enough
-            isWhole
-        }
-        latest = Content(number, content, isWhole).takeIf { content.size <= MAX_LATEST_BYTES }
-        return content
+    fun contentInPassing(number: Int, limit: Int): PdfByteText? =
+        contentIn(passing, number, limit).also { if (passing.bytes.size > MAX_PASSING_BYTES) passing = PdfByteText() }
+
+    private fun contentIn(text: PdfByteText, number: Int, limit: Int): PdfByteText? {
+        latest?.takeIf { it.number == number && (it.isWhole || it.text.size > limit) }?.let { known -> return known.text.takeIf { it.size <= limit } }
+        latest = null
+        val isWhole = PdfPageContent(source, listOf(number)).readInto(text, limit)
+        latest = Content(number, text, isWhole).takeIf { text.size <= MAX_LATEST_BYTES }
+        return text.takeIf { isWhole }
     }
 
     private fun entry(reference: PdfIndirectReference): Entry? {
@@ -103,6 +98,7 @@ internal class PdfSourceObjects(private val source: PdfObjectSource) {
         const val MAX_COUNTED_BYTES = 1024
         const val MAX_NEEDED_BYTES = 2 * 1024 * 1024
         const val MAX_LATEST_BYTES = 4 * 1024 * 1024
+        const val MAX_PASSING_BYTES = 1024 * 1024
         const val MAX_REFERENCES = 10
         const val FORM = "Form"
         val SUBTYPE = PdfName("Subtype")

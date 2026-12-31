@@ -142,9 +142,9 @@ visible content bounds of PDF pages, the repair of damaged PDFs, and reading
 the pages and making the password keys when a PDF is saved or its pages are
 laid out on sheets or rearranged:
 
-- `hu.reelee81.reepdf:mupdf-fitz:1.28.7-reepdf3` — a modified build of MuPDF
-  1.28.7 made for ReePDF: the unmodified upstream source plus twenty-nine patches
-  (modified on 2026-11-08, 2026-11-10, 2026-11-11, 2026-11-12, 2026-11-15, 2026-11-20, 2026-12-16 and 2026-12-29): the missing
+- `hu.reelee81.reepdf:mupdf-fitz:1.28.7-reepdf4` — a modified build of MuPDF
+  1.28.7 made for ReePDF: the unmodified upstream source plus thirty-one patches
+  (modified on 2026-11-08, 2026-11-10, 2026-11-11, 2026-11-12, 2026-11-15, 2026-11-20, 2026-12-16, 2026-12-29 and 2026-12-31): the missing
   JNI binding for `PDFDocument.setPageTreeCache`, a new
   `Context.releaseFreeMemory()`, decoding JPEG 2000 images at a reduced
   resolution when they are drawn scaled down, a new `PDFDocument.clearXref()`,
@@ -167,10 +167,14 @@ laid out on sheets or rearranged:
   instead of failing the save, copying a page that refers to an object
   the file does not have instead of dropping it, taking the last one of two
   objects with the same number when a damaged file is repaired, repairing
-  without keeping every object in memory, and generating the AES tables and
-  reading the time of a color profile safely when several threads run. The
-  build also contains ReePDF's own object reader (`mupdf/reader`). The patches,
-  the object reader, the build script and the exact upstream commits are in the
+  without keeping every object in memory, generating the AES tables and
+  reading the time of a color profile safely when several threads run,
+  keeping the path, the text and the marked content that a page has begun
+  apart from those of the forms, masks and pattern cells it draws, so that
+  these neither move, cut nor hide what stands around them, and letting
+  nothing through from a layer that is switched off. The build also
+  contains ReePDF's own object reader (`mupdf/reader`). The patches, the
+  object reader, the build script and the exact upstream commits are in the
   [`mupdf`](mupdf) folder of this repository; the built AAR, and the same
   library built for Linux for the unit tests, are published as assets of the
   GitHub release `mupdf`.

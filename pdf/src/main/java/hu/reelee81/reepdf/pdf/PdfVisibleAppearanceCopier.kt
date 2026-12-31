@@ -74,7 +74,7 @@ class PdfVisibleAppearanceCopier(
     private fun wrappedCanvas(page: PdfPage): PdfCanvas {
         page.newContentStreamBefore().outputStream.writeString("q\n")
         val stream = page.newContentStreamAfter()
-        stream.outputStream.writeString("Q\n")
+        stream.outputStream.writeString("BT\nET\nQ\n")
         return PdfCanvas(stream, page.resources, page.document)
     }
 

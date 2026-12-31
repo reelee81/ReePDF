@@ -84,18 +84,6 @@ class PdfRecentValuesTest {
     }
 
     @Test
-    fun whatIsKnownIsGivenWithoutReadingItAndStays() {
-        val values = PdfRecentValues<String?>(2) { it?.length ?: 0 }
-
-        assertNull(values.known(1))
-        values.ask(1, 2)
-        assertEquals("x", values.known(1))
-        values.ask(3, 1)
-        assertEquals("the other one went", listOf(3), read)
-        assertNull(values.known(2))
-    }
-
-    @Test
     fun theRoomNeverGrowsBeyondEveryNumber() {
         val values = PdfRecentValues<Int>(1_000_000_000) { it }
         var count = 0
@@ -155,13 +143,11 @@ class PdfRecentValuesTest {
         )
         PdfObjectSource.open(file).use { source ->
             val objects = PdfSourceObjects(source)
-            val small = objects.start(4, 1_000_000)
-            assertEquals(4_001, small.size)
+            val small = objects.content(4, 1_000_000)
+            assertEquals(4_001, small?.size)
             assertSame(small, objects.content(4, 4_001))
             assertNull("over the limit", objects.content(4, 4_000))
-            val part = objects.start(5, 1)
-            assertEquals("one block of it", 64 * 1024, part.size)
-            assertNull(objects.content(5, 64 * 1024 - 1))
+            assertNull("cut at the limit", objects.content(5, 64 * 1024))
             val whole = objects.content(5, 100_000)
             assertEquals("the rest is read then", 80_001, whole?.size)
             assertSame(whole, objects.content(5, 80_001))
@@ -170,6 +156,7 @@ class PdfRecentValuesTest {
             assertNull("too long", objects.content(5, 70_000))
             assertEquals("what did not fit is read again", 80_001, objects.content(5, 90_000)?.size)
             assertNotSame("more than four megabytes are not kept", objects.content(6, 5_000_000), objects.content(6, 5_000_000))
+            assertEquals("the same in passing", listOf(4_001, null), listOf(4_001, 4_000).map { objects.contentInPassing(4, it)?.size })
         }
     }
 }

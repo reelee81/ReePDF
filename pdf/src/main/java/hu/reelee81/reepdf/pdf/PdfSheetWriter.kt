@@ -27,7 +27,7 @@ internal class PdfSheetWriter(
             val form = whole?.let { collapsed(part, page, it, corners) } ?: part.copier.copyLoadedPageAsForm(corners, source, whole)
             content.add("/${nameOf(form)} Do\n")
         }
-        content.add("${OPEN_PATH_DROPPED}Q\n")
+        content.add("${OPEN_ENDS_DROPPED}Q\n")
         cells += cell
     }
 
@@ -77,11 +77,13 @@ internal class PdfSheetWriter(
 
     private fun collapsed(part: PdfSourcePart, page: PdfSourcePage, whole: PdfByteText, corners: String): Int? {
         val collapsed = PdfWrapperForms(part, page).collapse(whole) ?: return null
+        val innermost = collapsed.innermost
         head.clear()
         head.add("<</Type/XObject/Subtype/Form/BBox[$corners]")
         for ((name, key) in listOf("Resources" to PdfFormKeys.RESOURCES, "Group" to PdfFormKeys.GROUP)) {
-            collapsed.innermost[key]?.let { head.add("/$name ${part.copier.copied(it)}") }
+            innermost.dictionary[key]?.let { head.add("/$name ${part.copier.copied(it)}") }
         }
+        if (part.copier.isCopied(innermost.number) && part.listedForms.isInCircle(innermost.number)) return null
         return part.copier.writeStream(head, collapsed.content)
     }
 
@@ -105,6 +107,6 @@ internal class PdfSheetWriter(
 
     private companion object {
         const val FRAME_DECIMALS = 2
-        const val OPEN_PATH_DROPPED = "0 0 m\nn\n"
+        const val OPEN_ENDS_DROPPED = "0 0 m\nn\nBT\nET\n"
     }
 }

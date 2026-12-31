@@ -2,38 +2,116 @@ package hu.reelee81.reepdf.pdf
 
 import hu.reelee81.reepdf.core.PdfDictionary
 import hu.reelee81.reepdf.core.PdfIndirectReference
+import hu.reelee81.reepdf.core.PdfObject
+import java.util.BitSet
+import kotlin.math.max
+import kotlin.math.min
 
-internal class PdfListedForms(private val objects: PdfSourceObjects) {
-    private val lists = PdfRecentValues<List<Int>?>(MAX_KEPT_FORMS) { it?.size ?: 0 }
+internal class PdfListedForms(private val objects: PdfSourceObjects, private val mostWaiting: Int = MAX_WAITING) {
+    private class Step(val place: Int, val order: Int, val ways: IntArray) {
+        var next = 0
+        var earliest = order
+    }
 
-    fun leadBack(form: Int, chain: Set<Int>): Boolean {
-        val visited = HashSet<Int>()
-        var level = listOfNotNull(listIn(form))
-        repeat(MAX_LEVELS) {
-            val next = ArrayList<List<Int>>()
-            for (number in level.flatten()) {
-                if (number in chain) return true
-                if (!visited.add(number)) continue
-                if (visited.size > MAX_FORMS) return true
-                listIn(number)?.let(next::add)
-            }
-            if (next.isEmpty()) return false
-            level = next
+    private var marks = IntArray(FIRST_PLACES)
+    private val returning = BitSet()
+    private var count = 0
+    private var hasGivenUp = false
+
+    fun isInCircle(part: Int): Boolean {
+        settle(part * KINDS)
+        return hasGivenUp || returning[part * KINDS]
+    }
+
+    fun areInOneCircle(part: Int, other: Int): Boolean {
+        settle(part * KINDS)
+        return hasGivenUp || markOf(part * KINDS) == markOf(other * KINDS)
+    }
+
+    private fun settle(place: Int) {
+        if (!hasGivenUp && markOf(place) == 0) hasGivenUp = !Walk().isFinishedFrom(place)
+    }
+
+    private inner class Walk {
+        private val steps = ArrayList<Step>()
+        private val open = ArrayList<Int>()
+        private var waiting = 0
+
+        fun isFinishedFrom(place: Int): Boolean {
+            enter(place)
+            while (steps.isNotEmpty() && waiting <= mostWaiting) goOn(steps.last())
+            return steps.isEmpty()
         }
-        return true
+
+        private fun enter(place: Int) {
+            if (objects.value(PdfIndirectReference(place / KINDS)) !is PdfDictionary) return
+            val step = Step(place, ++count, waysFrom(place))
+            mark(place, step.order)
+            steps += step
+            open += place
+            waiting += step.ways.size
+        }
+
+        private fun goOn(step: Step) {
+            if (step.next == step.ways.size) return leave(step)
+            val place = step.ways[step.next++]
+            val mark = markOf(place)
+            if (mark == 0) enter(place) else if (mark > 0) step.earliest = min(step.earliest, mark)
+            if (place == step.place) returning.set(place)
+        }
+
+        private fun leave(step: Step) {
+            steps.removeAt(steps.size - 1)
+            waiting -= step.ways.size
+            steps.lastOrNull()?.let { it.earliest = min(it.earliest, step.earliest) }
+            if (step.earliest < step.order) return
+            val isCircle = open.last() != step.place
+            do {
+                val place = open.removeAt(open.size - 1)
+                mark(place, -step.order)
+                if (isCircle) returning.set(place)
+            } while (place != step.place)
+        }
     }
 
-    private fun listIn(form: Int): List<Int>? = lists.of(form) {
-        val resources = objects.form(PdfIndirectReference(form))?.let { objects.dictionary(it.dictionary[PdfFormKeys.RESOURCES]) }
-        resources?.let { formsIn(objects.dictionary(it[PdfFormKeys.X_OBJECT]) ?: PdfDictionary()) }
+    private fun waysFrom(place: Int): IntArray {
+        val reference = PdfIndirectReference(place / KINDS)
+        val ways = ArrayList<Int>()
+        val stream = objects.stream(reference)
+        when {
+            stream == null || place % KINDS != PART -> (objects.value(reference) as? PdfDictionary)?.let { addAll(it, place % KINDS, ways) }
+            stream.number == reference.objNumber -> add(stream.dictionary[PdfFormKeys.RESOURCES], LIST, ways)
+            else -> ways += stream.number * KINDS
+        }
+        return ways.toIntArray()
     }
 
-    private fun formsIn(list: PdfDictionary): List<Int> =
-        list.keys.asSequence().mapNotNull { objects.form(list[it])?.number }.distinct().take(MAX_FORMS + 1).toList()
+    private fun add(value: PdfObject?, kind: Int, ways: MutableList<Int>) {
+        if (value is PdfIndirectReference) ways += value.objNumber * KINDS + kind else if (value is PdfDictionary) addAll(value, kind, ways)
+    }
+
+    private fun addAll(within: PdfDictionary, kind: Int, ways: MutableList<Int>) {
+        when (kind) {
+            LIST -> for (category in HOLDING_PARTS) add(within[category], NAMES, ways)
+            NAMES -> for (name in within.keys) add(within[name], PART, ways)
+            else -> if (within[PdfFormKeys.GLYPHS] != null) add(within[PdfFormKeys.RESOURCES], LIST, ways) else PdfFormKeys.maskOf(within, objects)?.let { ways += it.number * KINDS }
+        }
+    }
+
+    private fun markOf(place: Int): Int = if (place < marks.size) marks[place] else 0
+
+    private fun mark(place: Int, mark: Int) {
+        if (place >= marks.size) marks = marks.copyOf(max(place + 1, marks.size * 2))
+        marks[place] = mark
+    }
 
     private companion object {
-        const val MAX_LEVELS = 16
-        const val MAX_FORMS = 256
-        const val MAX_KEPT_FORMS = 128 * 1024
+        const val PART = 0
+        const val LIST = 1
+        const val NAMES = 2
+        const val KINDS = 3
+        const val FIRST_PLACES = 1024
+        const val MAX_WAITING = 4 * 1024 * 1024
+        val HOLDING_PARTS = listOf(PdfFormKeys.X_OBJECT, PdfFormKeys.PATTERN, PdfFormKeys.GRAPHICS_STATE, PdfFormKeys.FONT)
     }
 }

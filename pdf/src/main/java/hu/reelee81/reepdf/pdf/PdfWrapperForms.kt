@@ -9,11 +9,10 @@ import hu.reelee81.reepdf.core.PdfTokens
 internal class PdfWrapperForms(part: PdfSourcePart, private val page: PdfSourcePage) {
     private class Wrapper(val name: PdfName, val before: ByteArray, val after: ByteArray, val paints: Boolean)
 
-    class Collapsed(val content: PdfByteText, val innermost: PdfDictionary)
+    class Collapsed(val content: PdfByteText, val innermost: PdfSourceForm)
 
     private val objects = part.objects
     private val borrowedNames = part.borrowedNames
-    private val listedForms = part.listedForms
 
     fun collapse(pageContent: PdfByteText): Collapsed? {
         if (page.isTurned || page.group != null || page.hasUserUnit || !page.hasXObjects) return null
@@ -39,7 +38,7 @@ internal class PdfWrapperForms(part: PdfSourcePart, private val page: PdfSourceP
             val hasGroup = form.dictionary[PdfFormKeys.GROUP] != null
             if (next == null) {
                 if (paints && (hasGroup || PdfFormKeys.hasDefaultColors(inner, objects))) return null
-                if (!objects.dictionary(inner[PdfFormKeys.PATTERN])?.keys.isNullOrEmpty() || listedForms.leadBack(form.number, seen)) return null
+                if (!objects.dictionary(inner[PdfFormKeys.PATTERN])?.keys.isNullOrEmpty()) return null
                 val unclosed = PdfContentRules.unclosedSaves(formContent) ?: return null
                 content.add(formContent.bytes, 0, formContent.size)
                 repeat(unclosed) { content.add("\nQ") }
@@ -47,7 +46,7 @@ internal class PdfWrapperForms(part: PdfSourcePart, private val page: PdfSourceP
                     content.add("\nQ\n")
                     content.add(ending)
                 }
-                return Collapsed(content, form.dictionary)
+                return Collapsed(content, form)
             }
             if (hasGroup) return null
             paints = paints || next.paints

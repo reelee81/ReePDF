@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: reelee81 <reelee81@gmail.com>
 Date: Tue, 29 Dec 2026 15:12:47 +0100
-Subject: [PATCH 27/29] pdf: Do not keep every object in memory after a repair.
+Subject: [PATCH 27/31] pdf: Do not keep every object in memory after a repair.
 
 The repair loads every stream dictionary, once to correct its length and
 once more to look for object streams, and every object until it finds the

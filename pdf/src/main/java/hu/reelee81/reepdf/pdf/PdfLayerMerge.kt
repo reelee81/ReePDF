@@ -8,12 +8,14 @@ import hu.reelee81.reepdf.core.PdfTokens
 import kotlin.math.max
 
 internal class PdfLayerMerge(
-    private val objects: PdfSourceObjects,
+    private val part: PdfSourcePart,
     private val copier: PdfPageCopier,
     private val privateText: PdfPrivateText,
     private val base: DoubleArray
 ) {
     private class Layer(val content: PdfByteText, val unclosed: Int)
+
+    private val objects = part.objects
 
     fun write(run: List<PdfFlatPlacement.Item>): Int {
         val layers = HashMap<Int, Layer>()
@@ -26,6 +28,7 @@ internal class PdfLayerMerge(
             is PdfFlatPlacement.PaintItem -> content.addItem(item.state, item.bytes, isPlain = item.state.operations.isEmpty() && item.state.graphics.isEmpty())
             is PdfFlatPlacement.FormItem -> add(content, item, layers.getValue(item.form.number), names)
         }
+        if (layers.keys.any { copier.isCopied(it) && part.listedForms.isInCircle(it) }) return 0
         val margin = max(max(base[2] - base[0], base[3] - base[1]), 1.0)
         val box = PdfNumberText.of(base[0] - margin, base[1] - margin, base[2] + margin, base[3] + margin).trimEnd()
         val head = PdfByteText()

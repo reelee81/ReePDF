@@ -21,7 +21,7 @@ object PdfCopySupport {
     private val RESOURCE_FREE_OPERATORS = setOf(
         "q", "Q", "cm",
         "m", "l", "c", "v", "y", "h", "re",
-        "S", "s", "f", "F", "f*", "B", "B*", "b", "b*", "n", "W", "W*",
+        "S", "s", "f", "F", "f*", "B", "B*", "b", "b*", "n", "W", "W*", "BT", "ET",
         "g", "G", "rg", "RG", "k", "K",
         "w", "J", "j", "M", "d", "i"
     )

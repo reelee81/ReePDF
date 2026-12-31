@@ -53,11 +53,13 @@ class PdfTokens(private val bytes: ByteArray, private val end: Int = bytes.size,
     }
 
     private fun skipPlain() {
-        while (position < end) {
-            val byte = bytes[position]
-            if (isDelimiter(byte) || byte == IMAGE_START && (position == 0 || isSpace(bytes[position - 1]) || isDelimiter(bytes[position - 1]))) return
-            position++
+        var at = position
+        while (at < end) {
+            val byte = bytes[at]
+            if (isDelimiter(byte) || byte == IMAGE_START && (at == 0 || kindOf(bytes[at - 1]) != REGULAR)) break
+            at++
         }
+        position = at
     }
 
     private fun isWord(start: Int, first: Char, second: Char): Boolean = position - start == 2 && charAt(start) == first && charAt(start + 1) == second
@@ -67,8 +69,9 @@ class PdfTokens(private val bytes: ByteArray, private val end: Int = bytes.size,
             '/', '(', '[', ']', '<' -> return true
             '>' -> return position - start == 2
             ')', '{', '}' -> return false
+            in '0'..'9', '+', '-', '.' -> return !plainNumberAt(start).isNaN() || numberAt(start, text(start, position)) != null
         }
-        return !plainNumberAt(start).isNaN() || text(start, position).let { it in VALUES || numberAt(start, it) != null }
+        return position - start in SHORTEST_VALUE..LONGEST_VALUE && text(start, position) in VALUES
     }
 
     private fun numberAt(start: Int, text: String): Double? {
@@ -423,7 +426,16 @@ class PdfTokens(private val bytes: ByteArray, private val end: Int = bytes.size,
         private const val CHECKED_BYTES = 5
         private val POWERS_OF_TEN = DoubleArray(16).also { powers -> powers.indices.fold(1.0) { power, index -> power.also { powers[index] = it } * 10 } }
         private const val NOTHING: Byte = 0
+        private const val REGULAR: Byte = 0
+        private const val SPACE: Byte = 1
+        private const val DELIMITER: Byte = 2
+        private val KINDS = ByteArray(256).also { kinds ->
+            for (space in intArrayOf(0, TAB, LINE_FEED, FORM_FEED, CARRIAGE_RETURN, ' '.code)) kinds[space] = SPACE
+            for (delimiter in "()<>[]{}/%") kinds[delimiter.code] = DELIMITER
+        }
         private val VALUES = setOf("true", "false", "null")
+        private const val SHORTEST_VALUE = 4
+        private const val LONGEST_VALUE = 5
         private val TEXT_FILTERS = listOf("/A85", "/ASCII85Decode")
         private const val MAX_DEPTH = 256
         private const val BACKSPACE = 8
@@ -435,14 +447,10 @@ class PdfTokens(private val bytes: ByteArray, private val end: Int = bytes.size,
         fun objectOf(text: ByteArray, size: Int = text.size): PdfObject =
             (PdfTokens(text, size, marked = true).next() as? Token.Value)?.value ?: PdfNull
 
-        private fun isSpace(byte: Byte) = when (byte.toInt()) {
-            0, 9, 10, 12, 13, 32 -> true
-            else -> false
-        }
+        private fun kindOf(byte: Byte) = KINDS[byte.toInt() and 0xFF]
 
-        internal fun isDelimiter(byte: Byte) = when (byte.toInt().toChar()) {
-            '(', ')', '<', '>', '[', ']', '{', '}', '/', '%' -> true
-            else -> false
-        }
+        private fun isSpace(byte: Byte) = kindOf(byte) == SPACE
+
+        internal fun isDelimiter(byte: Byte) = kindOf(byte) == DELIMITER
     }
 }

@@ -78,6 +78,18 @@ class PdfVisibleAppearanceCopierTest {
     }
 
     @Test
+    fun aTextLeftOpenByThePageEndsBeforeTheAnnotation() {
+        val original = makePdf { pdf ->
+            pdf.getPage(1).getContentStream(0).setData("BT 7 Tr".toByteArray(Charsets.ISO_8859_1))
+            addWidget(pdf, PdfName.Tx, "FORM VALUE")
+        }
+        PdfDocument(PdfReader(ByteArrayInputStream(import(original)))).use { result ->
+            val content = String(result.getPage(1).contentBytes, Charsets.ISO_8859_1)
+            assertTrue(content, Regex("^q\\s+BT 7 Tr\\s+BT\\s+ET\\s+Q\\s+q\\s").containsMatchIn(content))
+        }
+    }
+
+    @Test
     fun existingFormAndSignatureAppearancesSurviveXObjectCopyWithoutRasterization() {
         val original = makePdf { pdf ->
             addWidget(pdf, PdfName.Tx, "FORM VALUE")

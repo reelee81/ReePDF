@@ -2,9 +2,10 @@
 
 ReePDF uses its own build of the MuPDF Java bindings for Android instead of
 the `com.artifex.mupdf:fitz` package from <https://maven.ghostscript.com>.
-The build is MuPDF 1.28.7 with the twenty-nine patches in
+The build is MuPDF 1.28.7 with the thirty-one patches in
 [`patches/`](patches), modified for ReePDF on 2026-11-08, 2026-11-10,
-2026-11-11, 2026-11-12, 2026-11-15, 2026-11-20, 2026-12-16 and 2026-12-29,
+2026-11-11, 2026-11-12, 2026-11-15, 2026-11-20, 2026-12-16, 2026-12-29
+and 2026-12-31,
 and with ReePDF's own object reader in [`reader/`](reader), which is built
 into the same library.
 
@@ -201,6 +202,23 @@ and with a random function test; on Android (ARM) the output is unchanged.
 29. `0029` — lcms2 reads the time of a new color profile with `gmtime_r()`
     on every system but Windows. Without that the answer of `gmtime()` was
     read from a buffer that all threads share.
+30. `0030` — what a content stream has begun stays its own. The path, the text
+    object and the marked content of the page were one with those of the
+    forms, soft masks and pattern cells it draws, so these could change what
+    stood around them, on valid pages too: a text in a pattern cell moved the
+    rest of the text painted with it, a path or a text that is painted with a
+    pattern and clips as well did not clip, or stopped the drawing of the
+    page, and what a damaged form left open cut or hid what came after it.
+    All of it is now put aside while they run. A `cm` may stand before the
+    `ET` of a text that clips (rendering modes 4 to 7), and without an `ET`
+    such a text clips only together with the next one. A pattern cell is cut
+    at its box also where it is not drawn as a tile, or stands aslant.
+31. `0031` — nothing gets through from the marked content of a layer that is
+    off. A form in it was still run, and an `EMC` too many in the form showed
+    the rest of it; a Type 3 glyph that cannot be cached was drawn; and text
+    with the invisible rendering mode was extracted. Such a form is not run
+    any more, and the glyph and the text are left out like all other hidden
+    text.
 
 Everything else in MuPDF is unchanged upstream code. The Java package stays
 `com.artifex.mupdf.fitz`.
@@ -423,11 +441,13 @@ compiler of the machine, so another compiler gives another file.
 | `1.28.7-reepdf`  | `d074930204d026dd595774d95a16f68f214d8f5c12fdc89eb0902d603c599ea2` |
 | `1.28.7-reepdf2` | `5163ddd906bac4dd1f3c15365ce5ef8790b1e9d631c7655c630f6ac1e8db738a` |
 | `1.28.7-reepdf3` | `d88fea2b2539a8f2b58e1f1959c532ad57013b01ebac26bcebb971cbe5e62a92` |
+| `1.28.7-reepdf4` | `2efe5346da16b98bd9efc622defdaf32237377e91e7fc251cdbc63529b7f4d5e` |
 
 | Version          | SHA-256 of the Linux library                                       |
 |------------------|--------------------------------------------------------------------|
 | `1.28.7-reepdf2` | `68543fe7aaf28a08cacb3d03a7537b8652f13a53df214c78a7bb242b06426040` |
 | `1.28.7-reepdf3` | `6fce7b5ceeae14d88ac727b02769fe05db3bc47d15dc61b2636cc1256cc60fa8` |
+| `1.28.7-reepdf4` | `368c51f2d1aa46285b7fcefeb6fdef87efc7dedb2ac1980a7f1c91d8ed17e90f` |
 
 ## License
 

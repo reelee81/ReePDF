@@ -78,6 +78,8 @@ internal class PdfPageCopier(
 
     fun copyObject(number: Int): Int = copy(number, 1).also { copyPostponed() }
 
+    fun isCopied(number: Int): Boolean = stateOf(number) != NEW
+
     fun copied(value: PdfObject): PdfObject = value.withReferences { reference ->
         copy(reference.objNumber, 1).takeIf { it > 0 }?.let(::PdfIndirectReference) ?: PdfNull
     }.also { copyPostponed() }
@@ -101,7 +103,7 @@ internal class PdfPageCopier(
     private fun copy(number: Int, depth: Int): Int {
         val state = stateOf(number)
         return when {
-            state == NEW -> if (depth > MAX_DEPTH) postpone(number) else follow(number, depth, 0)
+            state == NEW -> follow(number, depth, 0)
             state == ACTIVE -> target.newNumber().also { setState(number, ACTIVE - it) }
             state == NOTHING -> 0
             state < ACTIVE -> ACTIVE - state
@@ -124,7 +126,7 @@ internal class PdfPageCopier(
                 if (reserved == 0) setState(number, NOTHING)
                 return 0
             }
-            if (level.loaded.bytes[0].toInt() != PdfTokens.REFERENCE) return write(number, level, depth, reserved)
+            if (level.loaded.bytes[0].toInt() != PdfTokens.REFERENCE) return if (depth > MAX_DEPTH) postpone(number) else write(number, level, depth, reserved)
             number = numberAt(level.loaded.bytes, 1)
             if (reserved == 0 && stateOf(number) != NEW) return copy(number, depth)
         }

@@ -201,7 +201,7 @@ Typical build commands:
 
 In Android Studio, simply open the project directory.
 
-MuPDF does not come from Maven: the app uses its own build of MuPDF with twenty-nine patches and a small reader for
+MuPDF does not come from Maven: the app uses its own build of MuPDF with thirty-one patches and a small reader for
 the app's own PDF writer (the `mupdf` folder). Gradle downloads the built AAR from the GitHub release `mupdf` of this
 repository automatically, and for the unit tests the same library built for Linux; on other systems the tests of the
 `:pdf` and `:operations` modules are skipped. To build it

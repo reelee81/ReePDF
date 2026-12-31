@@ -1,8 +1,11 @@
 package hu.reelee81.reepdf.pdf
 
+import com.itextpdf.kernel.pdf.PdfArray
 import com.itextpdf.kernel.pdf.PdfDictionary
 import com.itextpdf.kernel.pdf.PdfDocument
+import com.itextpdf.kernel.pdf.PdfIndirectReference
 import com.itextpdf.kernel.pdf.PdfName
+import com.itextpdf.kernel.pdf.PdfObject
 import com.itextpdf.kernel.pdf.PdfReader
 import hu.reelee81.reepdf.core.NupBox
 import java.io.ByteArrayOutputStream
@@ -61,7 +64,7 @@ class PdfSheetWriterTest {
             "[3 2] 0 d 2 w 1 J 1 j 4 M 1 i 0 0 m 9 9 l S /X0 Do", "q q /X0 Do Q", "/X0 Do /X0 Do", "0 0 m 1 1 2 2 3 3 c 4 4 5 5 v 6 6 7 7 y h B* /X0 Do"
         )
         val whole = listOf(
-            "", "1 0 0 rg 0 0 10 10 re f", "/Im0 Do", "/X0 Do BT ET", "/G0 gs /X0 Do", "/DeviceRGB cs /X0 Do", "0 0 10 10 re /X0 Do f",
+            "", "1 0 0 rg 0 0 10 10 re f", "/Im0 Do", "/X0 Do BT 0 Tc ET", "/G0 gs /X0 Do", "/DeviceRGB cs /X0 Do", "0 0 10 10 re /X0 Do f",
             "/X0 Do 5", "/Nothing Do", "/X0 Do BI /W 1 /H 1 /BPC 8 /CS /G ID x EI", "(a) g /X0 Do", "[(a)] 0 d /X0 Do"
         )
         val collapsed = listOf(
@@ -88,7 +91,7 @@ class PdfSheetWriterTest {
     fun whatChangesNothingIsLeftOutAndEveryPageStaysInItsBox() {
         val sheet = sheetOf(page("/CropBox[10 20 110 150]"), stream("q 1 0 0 1 0 0 cm 0 0 595 842 re W n q 5 5 50 50 re W n /X0 Do Q Q"), matrix = doubleArrayOf(0.5, 0.0, 0.0, 0.5, 7.0, 8.0))
 
-        assertEquals("q\n0.5 0 0 0.5 7 8 cm\n10 20 100 130 re W n\nq\n 5 5 50 50 re\nW n\n/Fm1 Do\nQ\n0 0 m\nn\nQ\n", tidy(sheet.content))
+        assertEquals("q\n0.5 0 0 0.5 7 8 cm\n10 20 100 130 re W n\nq\n 5 5 50 50 re\nW n\n/Fm1 Do\nQ\n0 0 m\nn\nBT\nET\nQ\n", tidy(sheet.content))
     }
 
     @Test
@@ -112,8 +115,9 @@ class PdfSheetWriterTest {
         val shared = sheetOf(page(), stream("q 2 0 0 2 0 0 cm /X0 Do 0 0 50 50 re W n /X0 Do /X0 Do Q /X0 Do"))
         val colored = sheetOf(page(), stream("q 1 0 0 rg 0 1 0 RG 3 w /X0 Do Q /X0 Do 2 w /X0 Do"))
 
-        assertEquals("q\n 2 0 0 2 0 0 cm\n/Fm1 Do\nq\n 0 0 50 50 re\nW n\n/Fm1 Do\n/Fm1 Do\nQ\nQ\n/Fm1 Do", inBox(shared))
-        assertEquals("q\n 1 0 0 rg\n 0 1 0 RG\n 3 w\n/Fm1 Do\nQ\n/Fm1 Do\nq\n 2 w\n/Fm1 Do\nQ", inBox(colored))
+        val ended = "q\n/Fm1 Do\nBT\nET\nQ"
+        assertEquals("q\n 2 0 0 2 0 0 cm\n$ended\nq\n 0 0 50 50 re\nW n\n$ended\n$ended\nQ\nQ\n/Fm1 Do", inBox(shared))
+        assertEquals("q\n 1 0 0 rg\n 0 1 0 RG\n 3 w\n/Fm1 Do\nBT\nET\nQ\n$ended\nq\n 2 w\n/Fm1 Do\nQ", inBox(colored))
     }
 
     @Test(timeout = 10_000)
@@ -202,28 +206,13 @@ class PdfSheetWriterTest {
         fun packed(content: String) = binary("/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Resources<</Font<<>>>>/Filter/FlateDecode", deflated(content))
         val borrowing = wrapper("/N Do", resources = "/Font<</F1<<>>>>/XObject<</N 14 0 R>>")
         val faulty = placed(listOf("/W0 Do /W1 Do", "/W2 Do", "/W1 Do"), packed("0 g ".repeat(1_100_000)), borrowing, packed("BT /F0 9 Tf ET"), packed(noise))
-        assertEquals("a wrapper taken apart before a fault was found is judged again", listOf(noise, "/W2 Do", "/N Do"), faulty.map { it.last() })
+        assertEquals("a wrapper that lends a name stays, however late the name comes", listOf("/N Do", "/W2 Do", "/N Do"), faulty.map { it.last() })
     }
 
     @Test
     fun aPartFoundOnlyByARepairIsLaidFlatToo() {
-        val file = RawPdf.write(
-            temp.newFile(), "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R 7 0 R]/Count 2>>", page(resources = "/XObject<</W 9 0 R>>"), stream("/W Do"), "null", stream("0 g", "/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Resources<<>>"),
-            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources 8 0 R/Contents 4 0 R>>", "<</XObject<</W 10 0 R>>>>", wrapper("/X0 Do"), wrapper("1 w /X0 Do")
-        )
-        val text = file.readText(Charsets.ISO_8859_1)
-        val entries = Regex("\\d{10} \\d{5} [nf] \n").findAll(text).map { it.value }.toList()
-        val table = entries.take(10).mapIndexed { number, entry -> if (number == 8) entries[4] else entry }.joinToString("")
-        file.writeText(text.replace("0 11\n" + entries.joinToString(""), "0 10\n$table").replace("/Size 11", "/Size 10"), Charsets.ISO_8859_1)
-
-        PdfObjectSource.open(file).use { assertEquals(10, it.objectCount) }
-        val sheets = PdfDocument(PdfReader(TestSheets.flat(file, temp.newFile(), IDENTITY))).use { pdf ->
-            (1..2).map { number ->
-                val forms = pdf.getPage(number).resources.pdfObject.getAsDictionary(PdfName.XObject)
-                forms.keySet().map { String(forms.getAsStream(it).bytes, Charsets.ISO_8859_1).trim() }
-            }
-        }
-        assertEquals(listOf(listOf("0 g"), listOf("0 g")), sheets)
+        val circle = "5 5 9 9 re f /X0 Do"
+        for ((found, expected) in listOf(wrapper("1 w /X0 Do") to "0 g", wrapper(circle, resources = "/XObject<</X0 10 0 R>>") to circle)) assertEquals(listOf(listOf("0 g"), listOf(expected)), sheetsAfterARepair(found))
     }
 
     @Test
@@ -295,8 +284,140 @@ class PdfSheetWriterTest {
         val deep = sheetOf(page(resources = "/XObject<</W 7 0 R>>"), stream("/W Do"), *chain)
 
         assertEquals(listOf("/W Do"), circle.forms.map { it.content })
-        assertEquals("taken apart once", 1, drawing.content.split("5 5 9 9 re f").size - 1)
+        assertEquals("a circle is not taken apart", listOf(false, true), listOf(drawing.content, drawing.forms.single().content).map { "5 5 9 9 re f" in it })
         assertEquals(21, depthOf(deep.page))
+    }
+
+    @Test
+    fun aWrapperThatLeadsBackToItselfStaysAsItIs() {
+        val wrapper = "5 5 9 9 re f /N Do"
+        fun placed(inner: String, vararg more: String) =
+            sheetOf(page(resources = "/XObject<</W 7 0 R>>"), stream("/W Do"), wrapper(wrapper, resources = "/XObject<</N 8 0 R/Self 7 0 R>>"), inner, *more).forms.single().content
+        fun text(resources: String) = wrapper("0 Tc /B Do", resources = resources)
+
+        assertEquals("its own list does not matter", "0 Tc /B Do", placed(text("/XObject<</B 6 0 R>>")))
+        for ((way, objects) in mapOf(
+            "through a form" to listOf(text("/XObject<</B 7 0 R>>")),
+            "through two" to listOf(text("/XObject<</B 9 0 R>>"), text("/XObject<</B 7 0 R>>")),
+            "through a wrapper" to listOf(wrapper("/B Do", resources = "/XObject<</B 9 0 R>>"), text("/XObject<</B 7 0 R>>")),
+            "through a pattern" to listOf(text("/Pattern<</B 9 0 R>>"), stream("/W Do", "/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 9 9]/XStep 9/YStep 9/Resources<</XObject<</W 7 0 R>>>>"))
+        )) assertEquals(way, wrapper, placed(objects.first(), *objects.drop(1).toTypedArray()))
+        val second = wrapper("/X0 Do /N Do", resources = "/XObject<</X0 6 0 R/N 8 0 R>>")
+        assertEquals("through the second form it draws", listOf("/X0 Do /N Do"), sheetOf(page(resources = "/XObject<</W 7 0 R>>"), stream("/W Do"), second, text("/XObject<</B 7 0 R>>")).forms.map { it.content })
+        val outer = sheetOf(
+            page(resources = "/XObject<</V 9 0 R>>"), stream("/V Do"), wrapper(wrapper, resources = "/XObject<</N 8 0 R>>"), text("/XObject<</B 7 0 R>>"), wrapper("3 w /W Do", resources = "/XObject<</W 7 0 R>>")
+        )
+        assertEquals("only the one in the circle", listOf(wrapper), outer.forms.map { it.content })
+    }
+
+    @Test
+    fun aWrapperThatCameAlongWithAnotherPageIsStillTakenApart() {
+        val lists = mapOf("a plain one" to "/X0 6 0 R", "one that only lists itself" to "/X0 6 0 R/Self 7 0 R", "one whose part has a circle of its own" to "/X0 10 0 R")
+        for ((way, list) in lists) for (content in listOf("/W Do", "/W Do Q")) {
+            fun placed(first: String, resources: String) = sheets(
+                "[3 0 R 8 0 R]", page(resources = resources), stream(first), wrapper("3 w /X0 Do", resources = "/XObject<<$list>>"),
+                page(resources = "/XObject<</W 7 0 R>>", contents = "9 0 R"), stream(content), wrapper("BT 0 Tc ET", resources = "/XObject<</Own 10 0 R>>")
+            ).last().forms.map { it.content }
+
+            val after = placed("BT 0 Tc ET /W Do", "/XObject<</W 7 0 R>>")
+            assertEquals("$way: $content", placed("0 g", "/ProcSet[/PDF]"), after)
+            assertFalse("$way: $content", "3 w /X0 Do" in after)
+        }
+    }
+
+    @Test
+    fun aCircleIsFoundHoweverFarAwayItCloses() {
+        val drawn = "5 5 9 9 re f /N Do"
+        for ((content, own) in listOf("/W Do" to drawn, "/W Do Q" to "BT 0 Tc ET $drawn", "/W Do" to "BT 0 Tc ET $drawn")) for (length in 97..102) {
+            val chain = Array(length) { wrapper("BT 0 Tc ET /N Do", resources = "/XObject<</N ${9 + it} 0 R>>") }
+            val sheet = sheetOf(page(resources = "/XObject<</W 7 0 R>>"), stream(content), wrapper(own, "/Marker 1", resources = "/XObject<</N 8 0 R>>"), *chain, "7 0 R")
+            assertEquals("$content, $own, $length", listOf(if (content == "/W Do") own else content), sheet.forms.map { it.content })
+            assertEquals("written once: $content, $own, $length", 2, sheet.text.split("/Marker").size)
+        }
+    }
+
+    @Test
+    fun aCircleThroughLayersThatBecomeOneIsFoundToo() {
+        fun placed(first: String) = sheetOf(
+            page(resources = "/XObject<</W 7 0 R>>"), stream("/W Do"), wrapper("5 5 9 9 re f /A Do /B Do", resources = "/XObject<</A 8 0 R/B 9 0 R>>"),
+            wrapper("/N Do", layer(), resources = "/XObject<</N $first 0 R>>"), wrapper("2 w", layer(), resources = "/Font<<>>")
+        ).forms.map { it.content }
+
+        assertEquals("one of them draws the wrapper", listOf("5 5 9 9 re f /A Do /B Do"), placed("7"))
+        assertEquals("none of them does", listOf(true), placed("6").map { "/NUE1" in it })
+    }
+
+    @Test
+    fun aLayerThatLeadsBackToItselfIsNotMadeOneWithTheNext() {
+        fun placed(own: String, inner: String, vararg pages: String) = sheets(
+            "[3 0 R 7 0 R]", page(resources = "/XObject<</A 8 0 R/B 9 0 R>>"), stream(pages.first()), page(resources = "/XObject<</A 8 0 R/B 9 0 R>>", contents = "11 0 R"),
+            wrapper("5 5 9 9 re f /N Do", layer(), resources = "/XObject<</N 10 0 R$own>>"), wrapper("2 w", layer(), resources = "/Font<<>>"), wrapper("0 Tc /B Do", resources = "/XObject<</B $inner 0 R>>"), stream(pages.last())
+        ).map { it.forms.size }
+
+        assertEquals("drawn by its own part", listOf(2, 2), placed("", "8", "/A Do /B Do", "/B Do /A Do"))
+        assertEquals("only in its list", listOf(1, 1), placed("/Unused 8 0 R", "6", "/A Do /B Do", "/B Do /A Do"))
+        assertEquals("one came along with another page", listOf(1, 1), placed("", "6", "/A Do", "/A Do /B Do"))
+    }
+
+    @Test
+    fun aCircleTakesTheRoomOfTheOthersOnlyOnItsFirstPage() {
+        val steps = 20
+        val last = "1 w /N Do 0 0 m 1 1 l S"
+        fun placed(first: String, second: String): List<List<String>> {
+            val both = page(resources = "/XObject<</W 7 0 R/N 10 0 R>>")
+            return sheets(
+                "[3 0 R 9 0 R]", both, stream("/W Do /N Do"), wrapper(first, resources = "/XObject<</V 8 0 R>>"), wrapper(second, resources = "/XObject<</W 7 0 R>>"), both,
+                *Array(steps) { wrapper(if (it == steps - 1) last else "/N Do", resources = "/XObject<</N ${if (it == steps - 1) 6 else 11 + it} 0 R>>") }
+            ).map { sheet -> sheet.forms.map { it.content.trimEnd() } }
+        }
+
+        assertEquals("the parts", listOf(listOf("/V Do /V Do", last), listOf("/V Do /V Do", "0 g")), placed("/V Do /V Do", "/W Do /W Do"))
+        assertEquals("the bytes", listOf(listOf("/V Do", "/N Do"), listOf("/V Do", "0 g")), placed("/V Do".padEnd(15_000), "/W Do".padEnd(15_000)))
+    }
+
+    @Test
+    fun whatAWrapperTakesAlongIsNotOpenedForIt() {
+        val fonts = 60
+        val widths = "500 ".repeat(2_000)
+        for (content in listOf("/W Do", "/W Do Q")) {
+            val file = source(
+                page(resources = "/XObject<</W 7 0 R>>"), stream(content), wrapper("/N Do", resources = "/XObject<</N 8 0 R>>"),
+                wrapper("0 Tc", resources = (0 until fonts).joinToString("", "/Font<<", ">>") { "/F$it ${9 + it} 0 R" }), *Array(fonts) { "<</Type/Font/Subtype/Type1/BaseFont/F$it/Widths[$widths]>>" }
+            )
+            val taken = TestMemory.allocatedBy { TestSheets.flat(file, temp.newFile(), IDENTITY) }
+            assertTrue("$content: $taken", taken < 2_000_000)
+        }
+    }
+
+    @Test(timeout = 20_000)
+    fun twoLargeWrappersThatPlaceEachOtherAreReadOnceOnAPage() {
+        fun wrapper(next: Int) = stream("${"0 0 m 1 1 l S\n".repeat(20_000)}/W$next Do", "/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Resources<</XObject<</W4 4 0 R/W5 5 0 R>>>>")
+
+        assertEquals(listOf("q /W4 Do Q Q"), lastSheet(60, { "/Resources<</XObject<</W4 4 0 R>>>>/Contents 3 0 R" }, stream("q /W4 Do Q Q"), wrapper(5), wrapper(4)))
+    }
+
+    @Test
+    fun whatAFormLeavesOpenEndsBeforeTheNextOne() {
+        fun placed(content: String) = inBox(sheetOf(page(), stream(content)))
+
+        assertEquals("the page ends it after the last one", "/Fm1 Do", placed("/X0 Do"))
+        assertEquals("q\n/Fm1 Do\nBT\nET\nQ\n/Fm1 Do", placed("/X0 Do /X0 Do"))
+        assertEquals("before a line too, but not after it", "q\n/Fm1 Do\nBT\nET\nQ\n5 5 m 9 9 l S", placed("/X0 Do 5 5 m 9 9 l S").replace("\n 5", "\n5").replace("m\n ", "m ").replace("l\n ", "l "))
+        assertEquals("q\n3 w\n/Fm1 Do\nBT\nET\nQ\nq\n3 w\n/Fm1 Do\nQ", placed("3 w /X0 Do /X0 Do").replace("\n ", "\n"))
+    }
+
+    @Test
+    fun anEmptyTextIsLeftOutAndDoesNotGrow() {
+        val expected = sheetOf(page(), stream("/X0 Do /X0 Do")).content
+        for (content in listOf("q /X0 Do BT ET Q /X0 Do", "BT ET /X0 Do BT ET BT ET /X0 Do 0 0 m n BT ET", "BT /X0 Do ET ET /X0 Do BT")) {
+            assertEquals(content, expected, sheetOf(page(), stream(content)).content)
+        }
+        for (text in listOf("BT 0 Tc ET", "BT /F0 9 Tf ET", "BT 5 5 Td ET", "BT () Tj ET")) {
+            assertEquals(text, listOf("/X0 Do $text"), sheetOf(page(), stream("/X0 Do $text")).forms.map { it.content })
+        }
+        val lines = "0 0 m 1 1 l S\n".repeat(600)
+        val wrapped = sheetOf(page(resources = "/XObject<</W 7 0 R>>"), stream("$lines/W Do BT ET"), wrapper("q 2 w /X0 Do BT ET Q", resources = "/XObject<</X0 6 0 R>>"))
+        assertTrue("wrappers with it become one form", "0 g" in wrapped.forms.single().content)
     }
 
     @Test
@@ -305,18 +426,18 @@ class PdfSheetWriterTest {
             .joinToString("") { (category, name) -> "/$category<</$name<</Kept true>>>>" }
         val other = "/Font<</F1<<>>>>/ExtGState<</G1<<>>>>/ColorSpace<</C1<<>>>>/Pattern<</P1<<>>>>/Shading<</S1<<>>>>/Properties<</M1<<>>>>/XObject<</X2 6 0 R>>"
         val borrowing = listOf(
-            "BT /F0 9 Tf (a) Tj ET", "/G0 gs", "/C0 cs 1 sc", "/C0 CS 1 SC", "/P0 scn", "1 /P0 SCN", "/S0 sh", "/OC /M0 BDC EMC", "/Mark /M0 DP", "/X1 Do BT ET",
+            "BT /F0 9 Tf (a) Tj ET", "/G0 gs", "/C0 cs 1 sc", "/C0 CS 1 SC", "/P0 scn", "1 /P0 SCN", "/S0 sh", "/OC /M0 BDC EMC", "/Mark /M0 DP", "/X1 Do BT 0 Tc ET",
             "BI /W 1 /H 1 /BPC 8 /CS /C0 ID x EI", "BT ] /F0 9 Tf ET", "BT 1 2 /F0 9 Tf ET", ">> /OC /M0 BDC EMC"
         )
         val free = listOf(
-            "0 g", "/DeviceRGB cs 1 0 0 sc", "1 0 0 scn", "/Span <</A 1>> BDC EMC", "/Mark BMC EMC", "q 5 5 m 9 9 l S Q", "/G9 gs", "/X9 Do BT ET", "BI /W 1 /H 1 /BPC 8 /CS /G ID x EI"
+            "0 g", "/DeviceRGB cs 1 0 0 sc", "1 0 0 scn", "/Span <</A 1>> BDC EMC", "/Mark BMC EMC", "q 5 5 m 9 9 l S Q", "/G9 gs", "/X9 Do BT 0 Tc ET", "BI /W 1 /H 1 /BPC 8 /CS /G ID x EI"
         )
         fun onPage(vararg forms: String) = sheetOf(page(resources = "$offered/XObject<</N 7 0 R/X1 6 0 R>>"), stream("/N Do"), *forms).forms.single()
         fun inWrapper(form: String) =
             sheetOf(page(resources = "/XObject<</W 7 0 R>>"), stream("/W Do"), wrapper("/N Do", resources = "$offered/XObject<</N 8 0 R/X1 6 0 R>>"), form).forms.single()
         fun behindWrapper(form: String) =
             sheetOf(page(resources = "$offered/XObject<</W 7 0 R/X1 6 0 R>>"), stream("/W Do"), wrapper("/N Do", resources = "/XObject<</N 8 0 R>>"), form).forms.single()
-        fun between(resources: String) = wrapper("BT ET /D Do", resources = resources)
+        fun between(resources: String) = wrapper("BT 0 Tc ET /D Do", resources = resources)
 
         for (content in borrowing) {
             for (form in listOf(bareForm(content), wrapper(content, resources = "/ProcSet[/PDF]"), wrapper(content, resources = other))) {
@@ -327,7 +448,7 @@ class PdfSheetWriterTest {
             }
             val knowing = wrapper(content, resources = "$offered/XObject<</X1 6 0 R>>")
             for (form in listOf(onPage(knowing), inWrapper(knowing), behindWrapper(knowing))) assertEquals(content, form.content)
-            assertEquals("BT ET /D Do", onPage(between("$offered/XObject<</D 8 0 R/X1 6 0 R>>"), bareForm(content)).content)
+            assertEquals("BT 0 Tc ET /D Do", onPage(between("$offered/XObject<</D 8 0 R/X1 6 0 R>>"), bareForm(content)).content)
         }
         for (content in free) {
             for (form in listOf(bareForm(content), wrapper(content, resources = "/ProcSet[/PDF]"))) {
@@ -340,23 +461,23 @@ class PdfSheetWriterTest {
     fun theSearchForBorrowedNamesEnds() {
         fun placed(vararg forms: String) = sheetOf(page(resources = "/Font<</F0<<>>>>/XObject<</N 7 0 R>>"), stream("/N Do"), *forms).forms.single().content
         fun calling(vararg next: Int) =
-            wrapper(next.indices.joinToString("", "BT ET") { " /D$it Do" }, resources = next.withIndex().joinToString("", "/XObject<<", ">>") { (index, number) -> "/D$index $number 0 R" })
-        val last = wrapper("BT ET", resources = "/Font<<>>")
+            wrapper(next.indices.joinToString("", "BT 0 Tc ET") { " /D$it Do" }, resources = next.withIndex().joinToString("", "/XObject<<", ">>") { (index, number) -> "/D$index $number 0 R" })
+        val last = wrapper("BT 0 Tc ET", resources = "/Font<<>>")
         fun chain(length: Int) = placed(*Array(length - 1) { calling(it + 8) }, last)
         fun many(count: Int) = placed(calling(*IntArray(count) { it + 8 }), *Array(count) { last })
 
-        assertEquals("BT ET /D0 Do", placed(calling(8), calling(7)))
-        assertEquals("BT ET /D0 Do", chain(128))
+        assertEquals("BT 0 Tc ET /D0 Do", placed(calling(8), calling(7)))
+        assertEquals("BT 0 Tc ET /D0 Do", chain(128))
         assertEquals("/N Do", chain(129))
         assertEquals("/N Do", chain(3_000))
-        assertTrue("every part is judged once, however many there are", many(3_000).startsWith("BT ET /D0 Do /D1 Do"))
-        assertEquals("BT ET /D0 Do /D1 Do", placed(*Array(60) { calling(it + 8, it + 8) }, last))
+        assertTrue("every part is judged once, however many there are", many(3_000).startsWith("BT 0 Tc ET /D0 Do /D1 Do"))
+        assertEquals("BT 0 Tc ET /D0 Do /D1 Do", placed(*Array(60) { calling(it + 8, it + 8) }, last))
         val circle = sheetOf(
-            page(resources = "/Font<</F0<<>>>>/XObject<</N 7 0 R/P 9 0 R>>"), stream("/N Do /P Do"), wrapper("BT ET /A Do /C Do", resources = "/XObject<</A 8 0 R/C 9 0 R>>"),
-            wrapper("BT ET /B Do", resources = "/XObject<</B 7 0 R>>"), *Array(20) { calling(it + 10) }, last
+            page(resources = "/Font<</F0<<>>>>/XObject<</N 7 0 R/P 9 0 R>>"), stream("/N Do /P Do"), wrapper("BT 0 Tc ET /A Do /C Do", resources = "/XObject<</A 8 0 R/C 9 0 R>>"),
+            wrapper("BT 0 Tc ET /B Do", resources = "/XObject<</B 7 0 R>>"), *Array(20) { calling(it + 10) }, last
         )
-        assertEquals("a part met in a circle is judged by itself", listOf("BT ET /A Do /C Do", "BT ET /D0 Do"), circle.forms.map { it.content })
-        assertEquals("BT ET /D0 Do /D1 Do", placed(calling(8, 9), calling(9), last))
+        assertEquals("a part met in a circle is judged by itself", listOf("BT 0 Tc ET /A Do /C Do", "BT 0 Tc ET /D0 Do"), circle.forms.map { it.content })
+        assertEquals("BT 0 Tc ET /D0 Do /D1 Do", placed(calling(8, 9), calling(9), last))
         fun named(count: Int, resources: String = "/Font<<>>") = wrapper((1..count).joinToString(" ") { "/G$it gs" }, resources = resources)
         assertTrue(placed(named(10_000)).startsWith("/G1 gs /G2 gs"))
         assertEquals("/N Do", placed(named(10_001)))
@@ -373,17 +494,17 @@ class PdfSheetWriterTest {
     fun aBorrowedNameIsFoundOnEveryWay() {
         val font = "/Font<</F0<<>>>>"
         val borrower = bareForm("BT /F0 9 Tf ET")
-        val harmless = wrapper("BT ET", resources = "/Font<<>>")
+        val harmless = wrapper("BT 0 Tc ET", resources = "/Font<<>>")
         fun placed(content: String, forms: String, vararg inner: String) =
             sheetOf(page(resources = "/Font<</F0<<>>/F9<<>>>>/XObject<</N 7 0 R>>"), stream("/N Do"), wrapper(content, resources = "/XObject<<$forms>>"), *inner).forms.single().content
-        fun calling(resources: String) = wrapper("BT ET /D Do", resources = "/XObject<</D 10 0 R>>$resources")
-        fun twoWays(first: String, second: String) = placed("BT ET /A Do /B Do", "/A 8 0 R/B 9 0 R", first, second, borrower)
+        fun calling(resources: String) = wrapper("BT 0 Tc ET /D Do", resources = "/XObject<</D 10 0 R>>$resources")
+        fun twoWays(first: String, second: String) = placed("BT 0 Tc ET /A Do /B Do", "/A 8 0 R/B 9 0 R", first, second, borrower)
 
-        assertEquals("BT ET /A Do /B Do", twoWays(calling(font), calling(font)))
+        assertEquals("BT 0 Tc ET /A Do /B Do", twoWays(calling(font), calling(font)))
         assertEquals("/N Do", twoWays(calling(font), calling("")))
         assertEquals("/N Do", twoWays(calling(""), calling(font)))
-        assertEquals("the nearest one borrows", "/N Do", placed("BT ET /A Do", "/A 8 0 R/D 9 0 R", calling(""), harmless, borrower))
-        assertEquals("only the farther one borrows", "BT ET /A Do", placed("BT ET /A Do", "/A 8 0 R/D 9 0 R", calling(""), borrower, harmless))
+        assertEquals("the nearest one borrows", "/N Do", placed("BT 0 Tc ET /A Do", "/A 8 0 R/D 9 0 R", calling(""), harmless, borrower))
+        assertEquals("only the farther one borrows", "BT 0 Tc ET /A Do", placed("BT 0 Tc ET /A Do", "/A 8 0 R/D 9 0 R", calling(""), borrower, harmless))
         assertEquals(4_400_000, sheetOf(page(resources = "/XObject<</N 7 0 R>>"), stream("/N Do"), wrapper("0 g ".repeat(1_100_000), resources = "/Font<<>>")).forms.single().content.length)
     }
 
@@ -421,7 +542,7 @@ class PdfSheetWriterTest {
     }
 
     @Test
-    fun afterTwoMegabytesOnlyTheSmallPartsAreSearched() {
+    fun everyPartIsSearchedWhereverItStands() {
         val text = "BT /F0 9 Tf ET"
         val noise = "%" + String(CharArray(60_000) { '0' + Random(it).nextInt(10) }) + "\n"
         fun form(content: String, resources: String = "/Resources<</Font<<>>>>") = binary("/Type/XObject/Subtype/Form/BBox[0 0 200 200]$resources/Filter/FlateDecode", deflated(content))
@@ -442,48 +563,45 @@ class PdfSheetWriterTest {
 
         assertTrue("16 KB is not enough for it", deflated(noise).size > 16 * 1024)
         assertTrue(isFoundInTheLast(large))
-        assertTrue(isFoundInTheLast(half, large))
-        assertFalse("the two megabytes are gone", isFoundInTheLast(half, half, large))
-        assertFalse("one part may use them up", isFoundInTheLast(long, large))
-        assertTrue("the same part of several pages is read once", isFoundInTheLast(half, large, order = listOf(0, 0, 0, 1)))
-        assertTrue("a small one", isFoundInTheLast(long, form(text.padStart(64 * 1024))))
-        assertFalse("a small one up to 64 KB", isFoundInTheLast(long, form(text.padStart(64 * 1024 + text.length))))
+        assertTrue("behind many others", isFoundInTheLast(long, half, half, long, large))
+        assertFalse("where the parts are whole", isFoundInTheLast(long, half, form(noise + text, "/Resources<</Font<</F0<<>>>>>>")))
         assertTrue("one without resources", isFoundInTheLast(long, form(noise + text, "")))
-        assertTrue("a file with a fault in it is read to its end", isFoundInTheLast(long, form(text), large))
-        assertTrue("what was judged before the fault is judged again", isFoundInTheLast(long, large, form(text), order = listOf(0, 1, 2, 1)))
-        assertFalse(isFoundInTheLast(long, large, form("0 g"), order = listOf(0, 1, 2, 1)))
-        assertFalse("up to four megabytes of one part", isFoundInTheLast(long, form(text), form("0 g ".repeat(1_100_000) + text)))
+        assertTrue("at the end of a long one", isFoundInTheLast(form("0 g ".repeat(1_100_000) + text)))
+        assertTrue("the same part on several pages", isFoundInTheLast(long, large, form("0 g"), order = listOf(0, 1, 2, 1)))
+        assertFalse(isFoundInTheLast(long, large, form("0 g"), order = listOf(0, 1, 1, 2)))
+        val limit = 16 * 1024 * 1024
+        assertEquals("a part of more than 16 MB stays with its page", listOf(false, true), listOf(limit - 1, limit).map { isFoundInTheLast(form("0 g".padEnd(it))) })
     }
 
     @Test
     fun partsWithoutAListOfTheirOwnAreJudgedWhereTheyAreUsed() {
-        fun placed(resources: String, vararg forms: String, content: String = "BT ET /A0 Do") =
+        fun placed(resources: String, vararg forms: String, content: String = "BT 0 Tc ET /A0 Do") =
             sheetOf(page(resources = "/Font<</F0<<>>/F9<<>>>>/XObject<</N 7 0 R>>"), stream("/N Do"), wrapper(content, resources = resources), *forms).forms.single().content
         fun calling(vararg names: String) = bareForm(names.joinToString(" ") { "/$it Do" })
         val ways = 40
         val list = (0..ways).joinToString("", "/XObject<<", ">>") { "/A$it ${8 + 2 * it} 0 R/B$it ${9 + 2 * it} 0 R" }
         fun fan(last: String) = Array(2 * ways) { calling("A${it / 2 + 1}", "B${it / 2 + 1}") } + arrayOf(last, last)
 
-        assertEquals("what they use is around them", "BT ET /A0 Do", placed("/XObject<</A0 8 0 R/A1 9 0 R>>/Font<</F0<<>>>>", calling("A1"), bareForm("BT /F0 9 Tf ET")))
+        assertEquals("what they use is around them", "BT 0 Tc ET /A0 Do", placed("/XObject<</A0 8 0 R/A1 9 0 R>>/Font<</F0<<>>>>", calling("A1"), bareForm("BT /F0 9 Tf ET")))
         assertEquals("/N Do", placed("/XObject<</A0 8 0 R/A1 9 0 R>>/Font<</F1<<>>>>", calling("A1"), bareForm("BT /F0 9 Tf ET")))
-        val twoPlaces = arrayOf(wrapper("BT ET /A1 Do", resources = "/Font<</F0<<>>>>"), wrapper("BT ET /D Do /A2 Do", resources = "/XObject<</D 8 0 R/A2 10 0 R>>"), bareForm("BT /F0 9 Tf ET"))
-        for ((content, expected) in listOf("BT ET /A0 Do" to "BT ET /A0 Do", "BT ET /A1 Do" to "/N Do", "BT ET /A0 Do /A1 Do" to "/N Do")) {
+        val twoPlaces = arrayOf(wrapper("BT 0 Tc ET /A1 Do", resources = "/Font<</F0<<>>>>"), wrapper("BT 0 Tc ET /D Do /A2 Do", resources = "/XObject<</D 8 0 R/A2 10 0 R>>"), bareForm("BT /F0 9 Tf ET"))
+        for ((content, expected) in listOf("BT 0 Tc ET /A0 Do" to "BT 0 Tc ET /A0 Do", "BT 0 Tc ET /A1 Do" to "/N Do", "BT 0 Tc ET /A0 Do /A1 Do" to "/N Do")) {
             assertEquals("the same part in two places", expected, placed("/XObject<</A0 8 0 R/A1 9 0 R>>", *twoPlaces, content = content))
         }
         assertEquals("in a circle", "/N Do", placed("/XObject<</A0 8 0 R/A1 9 0 R>>", calling("A1"), bareForm("/A0 Do BT /F0 9 Tf ET")))
         val listed = wrapper("BT /F0 9 Tf ET", resources = "/ProcSet[/PDF]")
-        assertEquals("one with a list that lacks it too", "BT ET /A0 Do", placed("/XObject<</A0 8 0 R>>/Font<</F0<<>>>>", listed))
+        assertEquals("one with a list that lacks it too", "BT 0 Tc ET /A0 Do", placed("/XObject<</A0 8 0 R>>/Font<</F0<<>>>>", listed))
         assertEquals("/N Do", placed("/XObject<</A0 8 0 R>>/Font<</F1<<>>>>", listed))
         val missingElsewhere = wrapper("BT /F7 9 Tf ET /A1 Do", resources = "/Font<</F0<<>>>>")
-        assertEquals("the second way to it matters too", "/N Do", placed("/XObject<</A0 8 0 R/A1 9 0 R>>", missingElsewhere, bareForm("BT /F0 9 Tf ET"), content = "BT ET /A0 Do /A1 Do"))
-        assertEquals("/N Do", placed("/XObject<</A0 8 0 R/A1 9 0 R>>", bareForm("/F0 gs"), wrapper("BT /F0 9 Tf ET", resources = "/ProcSet[/PDF]"), content = "BT ET /A1 Do /A0 Do"))
+        assertEquals("the second way to it matters too", "/N Do", placed("/XObject<</A0 8 0 R/A1 9 0 R>>", missingElsewhere, bareForm("BT /F0 9 Tf ET"), content = "BT 0 Tc ET /A0 Do /A1 Do"))
+        assertEquals("/N Do", placed("/XObject<</A0 8 0 R/A1 9 0 R>>", bareForm("/F0 gs"), wrapper("BT /F0 9 Tf ET", resources = "/ProcSet[/PDF]"), content = "BT 0 Tc ET /A1 Do /A0 Do"))
         fun users(count: Int) = placed(
-            (0 until count).joinToString("", "/XObject<<", "/X0 6 0 R>>") { "/A$it ${8 + it} 0 R" }, *Array(count) { bareForm("/X0 Do % $it") }, content = (0 until count).joinToString(" ", "BT ET ") { "/A$it Do" }
+            (0 until count).joinToString("", "/XObject<<", "/X0 6 0 R>>") { "/A$it ${8 + it} 0 R" }, *Array(count) { bareForm("/X0 Do % $it") }, content = (0 until count).joinToString(" ", "BT 0 Tc ET ") { "/A$it Do" }
         )
-        assertTrue("one after the other, not one in the other", users(999).startsWith("BT ET /A0 Do /A1 Do"))
+        assertTrue("one after the other, not one in the other", users(999).startsWith("BT 0 Tc ET /A0 Do /A1 Do"))
         assertEquals("/N Do", users(1_000))
         assertEquals("too many ways to follow", "/N Do", placed(list, *fan(bareForm("0 g"))))
-        assertEquals("BT ET /A0 Do", placed(list, *fan(bareForm("0 g")).copyOfRange(2 * ways - 12, 2 * ways + 2)))
+        assertEquals("BT 0 Tc ET /A0 Do", placed(list, *fan(bareForm("0 g")).copyOfRange(2 * ways - 12, 2 * ways + 2)))
     }
 
     @Test
@@ -510,10 +628,10 @@ class PdfSheetWriterTest {
         ).forms.single().content)
     }
 
-    @Test(timeout = 20_000)
+    @Test(timeout = 5_000)
     fun theFormsAreReadOnceAndOnlyWhereItMatters() {
         val count = 1_000
-        val large = deflated("0 g ".repeat(750_000))
+        val large = deflated("0 g ".repeat(1_500_000))
         fun placed(content: String, forms: Int): String {
             val names = (0 until forms).joinToString("", "/XObject<<", ">>") { "/N$it ${5 + it} 0 R" }
             val pages = (0 until count).map { "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources 3 0 R/Contents ${5 + forms + it} 0 R>>" }
@@ -532,7 +650,7 @@ class PdfSheetWriterTest {
         }
 
         assertEquals("one form on every page", "0 g 0 g 0 g", placed("/N Do", 1))
-        assertEquals("a form of its own under the text of every page", "/N999 Do BT", placed("/N Do BT ET", count))
+        assertEquals("a form of its own under the text of every page", "/N999 Do BT", placed("/N Do BT 0 Tc ET", count))
     }
 
     @Test(timeout = 20_000)
@@ -559,7 +677,7 @@ class PdfSheetWriterTest {
         val using = binary("/Filter/FlateDecode", deflated("/a0 Do" + " ".repeat(60_000)))
         assertEquals("letters that need the form", "BT /T1 9 Tf ET % 999", placed(using, "BT /T1 9 Tf ET", "/XObject<</a0 4 0 R>>/Font<</T1<</CharProcs<<$list>>>>>>"))
         val uses = (0 until parts).joinToString(" ") { "/a$it Do" }
-        assertEquals("symbols", "BT ET $uses % 999", placed(symbol, "BT ET $uses", "/XObject<<$list>>"))
+        assertEquals("symbols", "BT 0 Tc ET $uses % 999", placed(symbol, "BT 0 Tc ET $uses", "/XObject<<$list>>"))
     }
 
     @Test(timeout = 20_000)
@@ -569,14 +687,23 @@ class PdfSheetWriterTest {
         val drawing = stream("0 g", "/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Resources<</Font<<$fonts>>>>")
         fun irregular(listed: String, count: Int, pages: Int): String {
             val names = (0 until count).joinToString("") { "/N$it ${5 + it} 0 R" }
-            val wrappers = Array(pages) { stream("BT ET % $it", "/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Resources 4 0 R") }
+            val wrappers = Array(pages) { stream("BT 0 Tc ET % $it", "/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Resources 4 0 R") }
             return lastSheet(pages, { "/Resources<</XObject<</W ${5 + count + it} 0 R>>>>/Contents 3 0 R" }, stream("q /W Do Q Q"), "<</XObject<<$names>>>>", *Array(count) { listed }, *wrappers).single()
         }
 
-        for ((listed, count, pages) in listOf(Triple(picture, 25_000, 300), Triple(drawing, 250, 600))) {
+        val listing = stream("BT 0 Tc ET", "/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Resources 4 0 R")
+        for ((listed, count, pages) in listOf(Triple(picture, 25_000, 300), Triple(drawing, 250, 600), Triple(listing, 2_000, 300))) {
             val content = irregular(listed, count, pages)
-            assertTrue(content, content.startsWith("q") && "BT ET % ${pages - 1}" in content && "/W Do" !in content)
+            assertTrue(content, content.startsWith("q") && "BT 0 Tc ET % ${pages - 1}" in content && "/W Do" !in content)
         }
+        val listings = 2_000
+        fun takenApart(resources: String): List<String> {
+            val names = (0 until listings).joinToString("", "<<", ">>") { "/N$it ${6 + it} 0 R" }
+            val form = stream("BT 0 Tc ET", "/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Resources $resources")
+            val wrappers = Array(300) { stream("/N7 Do % $it", "/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Resources<</XObject<</N7 13 0 R>>>>") }
+            return lastSheet(300, { "/Resources<</XObject<</W ${6 + listings + it} 0 R>>>>/Contents 3 0 R" }, stream("/W Do"), names, "<</XObject 4 0 R>>", *Array(listings) { form }, *wrappers)
+        }
+        for (resources in listOf("5 0 R", "<</XObject 4 0 R>>")) assertEquals("the forms of every wrapper list each other", listOf("BT 0 Tc ET"), takenApart(resources))
         val (count, colors) = 500 to (0 until 50_000).joinToString("") { "/C$it/DeviceGray" }
         val wrappers = Array(count) { stream("/X0 Do % $it", "/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Resources 4 0 R") }
         val list = "<</ColorSpace<<$colors>>/XObject<</X0 5 0 R${(0 until count).joinToString("") { "/W$it ${6 + it} 0 R" }}>>>>"
@@ -617,11 +744,11 @@ class PdfSheetWriterTest {
     @Test
     fun thePartsOfOurOwnSheetsAreTakenAsTheyAre() {
         fun forms(entries: String, contents: String = "4 0 R") = sheetOf(
-            page(entries, "/XObject<</A 7 0 R/B 6 0 R>>", contents), stream("/A Do /B Do"), wrapper("BT ET /B Do", resources = "/Font<<>>"), stream("1 w")
+            page(entries, "/XObject<</A 7 0 R/B 6 0 R>>", contents), stream("/A Do /B Do"), wrapper("BT 0 Tc ET /B Do", resources = "/Font<<>>"), stream("1 w")
         ).forms.map { it.content }
         fun record(length: Int) = "/PieceInfo ${piece("/Base<</Streams 1/Length $length>>")}"
 
-        assertEquals(listOf("BT ET /B Do", "0 g"), forms(record(11)))
+        assertEquals(listOf("BT 0 Tc ET /B Do", "0 g"), forms(record(11)))
         assertEquals("another program has changed it", listOf("/A Do /B Do"), forms(record(12)))
         assertEquals("another program has added to it", listOf("/A Do /B Do\n1 w"), forms(record(11), "[4 0 R 8 0 R]"))
         assertEquals(listOf("/A Do /B Do"), forms("/PieceInfo ${piece("/OwnRotate 90")}"))
@@ -630,7 +757,7 @@ class PdfSheetWriterTest {
     @Test
     fun whatEndsInTheMiddleOfSomethingIsNotJoinedWithTheNext() {
         val unfinished = listOf(
-            "(a", "<41 42", "[1 2", "<</A 1", "5", "/N", "BI /W 1 /H 1 /BPC 8 /CS /G ID x", "5 5 9 9 re", "0 0 9 9 re W", "0 0 9 9 re W*", "BT 1 Tr", "BT ET BT",
+            "(a", "<41 42", "[1 2", "<</A 1", "5", "/N", "BI /W 1 /H 1 /BPC 8 /CS /G ID x", "5 5 9 9 re", "0 0 9 9 re W", "0 0 9 9 re W*", "BT 1 Tr", "BT 0 Tc ET BT",
             "q 0 0 m 9 9 l Q", "0 0 9 9 re 1 w", "q 0 0 9 9 re W Q"
         )
         fun layers(first: String) = sheetOf(
@@ -640,7 +767,7 @@ class PdfSheetWriterTest {
         fun wrapped(inner: String) =
             sheetOf(page(resources = "/XObject<</W 7 0 R>>"), stream("${"0 0 m 1 1 l S\n".repeat(600)}/W Do 3 w"), wrapper("0 g $inner", resources = "/Font<<>>")).forms.single().content
 
-        for (whole in listOf("", "1 w", "BT ET", "0 0 9 9 re W n", "0 0 m 1 w 9 9 l S", "0 0 9 9 re W 1 w n", "BI /W 1 /H 1 /BPC 8 /CS /G ID x EI Q q")) {
+        for (whole in listOf("", "1 w", "BT 0 Tc ET", "0 0 9 9 re W n", "0 0 m 1 w 9 9 l S", "0 0 9 9 re W 1 w n", "BI /W 1 /H 1 /BPC 8 /CS /G ID x EI Q q")) {
             assertEquals(whole, if ("Q" in whole) 3 else 2, layers(whole))
             assertEquals(whole, "Q" in whole, "/W Do" in wrapped(whole))
         }
@@ -692,7 +819,7 @@ class PdfSheetWriterTest {
         assertNotNull(collapsed(content = "q\n".repeat(600) + "/W Do" + " Q".repeat(600)).dictionary)
         assertTrue("a font nobody needs", "/W Do" !in collapsed(offered = "/Font<</F9<<>>>>").content)
         fun deeper(last: String) = sheetOf(
-            page(resources = "/XObject<</W 7 0 R>>"), stream("$many/W Do"), wrapper("BT ET /I Do", resources = "/XObject<</I 8 0 R>>"),
+            page(resources = "/XObject<</W 7 0 R>>"), stream("$many/W Do"), wrapper("BT 0 Tc ET /I Do", resources = "/XObject<</I 8 0 R>>"),
             wrapper("/I Do", resources = "/XObject<</I 9 0 R>>"), wrapper("/I Do", resources = "/XObject<</I $last>>")
         ).forms.single().content
         assertTrue("forms inside forms", "/W Do" !in deeper("6 0 R"))
@@ -728,11 +855,11 @@ class PdfSheetWriterTest {
     @Test
     fun aWholePageTakesOnlyWhatIsDrawn() {
         val entries = "/Metadata 7 0 R/PieceInfo<</A<</Private 1>>>>/LastModified(D:2026)/Thumb 7 0 R/Tabs/S/TrimBox[1 1 2 2]/Matrix[5 0 0 5 0 0]"
-        val form = sheetOf(page(entries, resources = "/Font<</F0 7 0 R>>"), stream("BT ET"), "<</Type/Font>>").forms.single()
+        val form = sheetOf(page(entries, resources = "/Font<</F0 7 0 R>>"), stream("BT 0 Tc ET"), "<</Type/Font>>").forms.single()
 
         val keys = setOf("Type", "Subtype", "BBox", "Resources", "Filter", "Length")
         assertEquals(keys, form.dictionary.keySet().map { it.value }.toSet())
-        val bare = sheetOf("<</Type/Page/Parent 2 0 R/MediaBox[0.0001 20 110 220]/Contents 4 0 R>>", stream("BT ET"))
+        val bare = sheetOf("<</Type/Page/Parent 2 0 R/MediaBox[0.0001 20 110 220]/Contents 4 0 R>>", stream("BT 0 Tc ET"))
         assertEquals(keys, bare.forms.single().dictionary.keySet().map { it.value }.toSet())
         assertEquals("[0.00010 20.0 110.0 220.0 ]", "${bare.forms.single().dictionary.getAsArray(PdfName.BBox)}")
         assertEquals(PdfName.Font, form.dictionary.getAsDictionary(PdfName.Resources).getAsDictionary(PdfName.Font).getAsDictionary(PdfName("F0")).getAsName(PdfName.Type))
@@ -749,13 +876,13 @@ class PdfSheetWriterTest {
 
         assertTrue(content.take(40), content.startsWith("1 0 0 rg\n2 0 0 rg\n3 0 0 rg\n"))
         assertTrue(content.takeLast(40), content.endsWith("\n0 0 1 rg\n1 g\n0 g\n"))
-        assertEquals("BT ET", sheetOf(page(contents = "7 0 R"), stream("unused"), "[8 0 R]", stream("BT ET")).forms.single().content)
+        assertEquals("BT 0 Tc ET", sheetOf(page(contents = "7 0 R"), stream("unused"), "[8 0 R]", stream("BT 0 Tc ET")).forms.single().content)
         for (contents in listOf("99 0 R", "7 0 R", "null", "(a)")) assertEquals(contents, "", sheetOf(page(contents = contents), stream("unused"), "<<>>").forms.single().content)
     }
 
     @Test
     fun aLargePageIsWrittenBlockByBlockAndStillSharedByItsContent() {
-        val large = "BT ET " + "0 0 m 9 9 l S\n".repeat(310_000)
+        val large = "BT 0 Tc ET " + "0 0 m 9 9 l S\n".repeat(310_000)
         val file = temp.newFile()
         RawPdf.write(
             file, "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>",
@@ -772,7 +899,7 @@ class PdfSheetWriterTest {
 
     @Test
     fun aSheetRecordsWhereItsPagesStand() {
-        val out = TestSheets.flat(source(page("/CropBox[10 20 110 150]"), stream("BT ET")), temp.newFile(), doubleArrayOf(0.123456789, 0.0, 0.0, 0.5, 7.0, 8.0))
+        val out = TestSheets.flat(source(page("/CropBox[10 20 110 150]"), stream("BT 0 Tc ET")), temp.newFile(), doubleArrayOf(0.123456789, 0.0, 0.0, 0.5, 7.0, 8.0))
 
         PdfDocument(PdfReader(out)).use { pdf ->
             val page = pdf.getPage(1)
@@ -794,7 +921,7 @@ class PdfSheetWriterTest {
     fun theListOfLayersStaysOutOfTheSheets() {
         val file = RawPdf.write(
             temp.newFile(), "<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[6 0 R]/D<</Order[6 0 R]>>>>>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>",
-            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<</Properties<</M0 6 0 R>>>>/Contents 4 0 R>>", stream("/OC /M0 BDC BT ET EMC"), "null",
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<</Properties<</M0 6 0 R>>>>/Contents 4 0 R>>", stream("/OC /M0 BDC BT 0 Tc ET EMC"), "null",
             "<</Type/OCG/Name(a)>>"
         )
         val text = TestSheets.flat(file, temp.newFile(), IDENTITY).readText(Charsets.ISO_8859_1)
@@ -819,8 +946,8 @@ class PdfSheetWriterTest {
         fun marks(content: String) = sheetOf(page("/PieceInfo ${piece("/LayerForm 7 0 R")}", "/XObject<</X0 6 0 R/L 7 0 R>>"), stream(content), wrapper("0 0 1 rg", resources = "/Font<<>>")).text.split("/Layer true").size - 1
         assertEquals("what the page does not draw is not brought along", 0, marks("/X0 Do"))
         assertEquals(1, marks("/X0 Do /L Do"))
-        assertEquals("a page placed as a whole", 1, marks("BT ET /X0 Do /L Do"))
-        val another = sheetOf(page("/PieceInfo ${piece("/LayerForm 7 0 R")}"), stream("BT ET /X0 Do"), wrapper("0 0 1 rg", resources = "/Font<<>>"))
+        assertEquals("a page placed as a whole", 1, marks("BT 0 Tc ET /X0 Do /L Do"))
+        val another = sheetOf(page("/PieceInfo ${piece("/LayerForm 7 0 R")}"), stream("BT 0 Tc ET /X0 Do"), wrapper("0 0 1 rg", resources = "/Font<<>>"))
         assertEquals("the layer of another page", 0, another.text.split("/Layer true").size - 1)
     }
 
@@ -885,8 +1012,8 @@ class PdfSheetWriterTest {
         val expected = mapOf(
             "q\n2 0 0 2 1 1 cm 0 0 9 9 re W n 0 g 3 w 5 5 m 6 6 l S\nQ\nq\n4 w 7 7 m S\nQ" to
                 "${outer}2 0 0 2 1 1 cm\n 0 0 9 9 re\nW n\n 0 g\n 3 w\n 5 5 m 6 6 l S\nQ\n$outer 1 0 0 rg\n4 w\n 7 7 m S\nQ",
-            "q 0 0 5 5 re W n BT ET Q" to "$outer 0 0 5 5 re\nW n\n 1 0 0 rg\n BT ET\nQ",
-            "q q 1 w Q BT ET Q" to "$outer 1 0 0 rg\n q 1 w Q BT ET\nQ",
+            "q 0 0 5 5 re W n BT 0 Tc ET Q" to "$outer 0 0 5 5 re\nW n\n 1 0 0 rg\n BT 0 Tc ET\nQ",
+            "q q 1 w Q BT 0 Tc ET Q" to "$outer 1 0 0 rg\n q 1 w Q BT 0 Tc ET\nQ",
             "q 1 w Q 2 w" to "$outer 1 0 0 rg\nq 1 w Q 2 w\nQ",
             "q 0 0 5 5 re Q q 1 1 m S Q" to "$outer 1 0 0 rg\nq 0 0 5 5 re Q q 1 1 m S Q\nQ",
             "q 1 w" to "$outer 1 0 0 rg\nq 1 w\nQ\nQ"
@@ -924,6 +1051,7 @@ class PdfSheetWriterTest {
         val out = TestSheets.flat(source(*objects, pages = pages), temp.newFile(), matrix, isWholeSheet = isWholeSheet)
         RawPdf.assertStrict(out)
         val pdf = PdfDocument(PdfReader(out)).also(opened::add)
+        assertEquals("written, but nobody uses it", emptyList<Int>(), unusedIn(pdf))
         return (1..pdf.numberOfPages).map { number ->
             val page = pdf.getPage(number).pdfObject
             val forms = page.getAsDictionary(PdfName.Resources).getAsDictionary(PdfName.XObject)
@@ -932,8 +1060,41 @@ class PdfSheetWriterTest {
         }
     }
 
+    private fun sheetsAfterARepair(found: String): List<List<String>> {
+        val file = RawPdf.write(
+            temp.newFile(), "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R 7 0 R]/Count 2>>", page(resources = "/XObject<</W 9 0 R>>"), stream("/W Do"), "null", stream("0 g", "/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Resources<<>>"),
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources 8 0 R/Contents 4 0 R>>", "<</XObject<</W 10 0 R>>>>", wrapper("/X0 Do"), found
+        )
+        val text = file.readText(Charsets.ISO_8859_1)
+        val entries = Regex("\\d{10} \\d{5} [nf] \n").findAll(text).map { it.value }.toList()
+        val table = entries.take(10).mapIndexed { number, entry -> if (number == 8) entries[4] else entry }.joinToString("")
+        file.writeText(text.replace("0 11\n" + entries.joinToString(""), "0 10\n$table").replace("/Size 11", "/Size 10"), Charsets.ISO_8859_1)
+
+        PdfObjectSource.open(file).use { assertEquals(10, it.objectCount) }
+        return PdfDocument(PdfReader(TestSheets.flat(file, temp.newFile(), IDENTITY))).use { pdf ->
+            (1..2).map { number ->
+                val forms = pdf.getPage(number).resources.pdfObject.getAsDictionary(PdfName.XObject)
+                forms.keySet().map { String(forms.getAsStream(it).bytes, Charsets.ISO_8859_1).trim() }
+            }
+        }
+    }
+
+    private fun unusedIn(pdf: PdfDocument): List<Int> {
+        val used = HashSet<Int>()
+        val waiting = ArrayDeque<PdfObject?>(listOf(pdf.trailer))
+        while (waiting.isNotEmpty()) when (val value = waiting.removeFirst()) {
+            is PdfIndirectReference -> if (used.add(value.objNumber)) waiting += value.refersTo
+            is PdfDictionary -> for (key in value.keySet()) waiting += value.get(key, false)
+            is PdfArray -> repeat(value.size()) { waiting += value.get(it, false) }
+        }
+        return (1 until pdf.numberOfPdfObjects).filter { number ->
+            val written = pdf.getPdfObject(number)
+            written != null && number !in used && (written as? PdfDictionary)?.getAsName(PdfName.Type) != PdfName.XRef
+        }
+    }
+
     private fun inBox(sheet: Sheet): String =
-        tidy(sheet.content).removePrefix("q\n1 0 0 1 0 0 cm\n0 0 200 200 re W n\n").removeSuffix("\n0 0 m\nn\nQ\n").trimStart()
+        tidy(sheet.content).removePrefix("q\n1 0 0 1 0 0 cm\n0 0 200 200 re W n\n").removeSuffix("\n0 0 m\nn\nBT\nET\nQ\n").trimStart()
 
     private fun tidy(content: String): String = content.replace(Regex("\n{2,}"), "\n")
 
