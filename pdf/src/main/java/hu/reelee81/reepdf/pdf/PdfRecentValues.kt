@@ -13,14 +13,12 @@ internal class PdfRecentValues<V>(private val least: Int, private val largest: I
     private var size = 0
     private var room = 0
 
-    fun of(number: Int, isValid: (V) -> Boolean = { true }, read: () -> V): V {
-        values[number]?.let { if (isValid(it.value)) return it.value }
+    fun of(number: Int, read: () -> V): V {
+        values[number]?.let { return it.value }
         return read().also { keep(number, it) }
     }
 
-    fun known(number: Int): V? = values[number]?.value
-
-    fun keep(number: Int, value: V) {
+    private fun keep(number: Int, value: V) {
         remove(number)
         val valueSize = max(sizeOf(value), 1)
         val kept = Kept(value, valueSize, min(valueSize, largest))

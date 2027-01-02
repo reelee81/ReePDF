@@ -107,7 +107,7 @@ internal class PdfIdentityMaps private constructor(private val codes: List<Int>)
             val ordering = (objects.value(descendant?.get(SYSTEM)) as? PdfDictionary)?.get(ORDERING)
             if (objects.name(descendant?.get(SUBTYPE)) != "CIDFontType2" || (objects.value(ordering) as? PdfString)?.bytes?.decodeToString() != "Identity") return null
             val encoding = objects.stream(font[ENCODING]) ?: return null
-            return objects.content(encoding.number, MAX_BYTES)?.let { Reading(it).codes() }?.let(::PdfIdentityMaps)
+            return objects.content(encoding, MAX_BYTES)?.let { Reading(it).codes() }?.let(::PdfIdentityMaps)
         }
 
         private fun entries(name: String, ordering: String): PdfDictionary {

@@ -25,13 +25,13 @@ internal class PdfPageCopier(
 
     private class Postponed(val number: Int, val reserved: Int)
 
+    private val optional by lazy { if (changes != null) changes.optional else PdfOptionalContent.of(PdfSourceObjects(source)) }
     private val levels = ArrayList<Level>()
     private val postponed = ArrayDeque<Postponed>()
     private val small by lazy { PdfObjectSource.Loaded() }
     private val streams = BitSet()
     private val formsWithoutAList = BitSet()
     private var latestLists: Pair<PdfDictionary, PdfDictionary>? = null
-    private val variants = HashMap<Any, Int>()
     private var states = IntArray(source.objectCount)
     private var isPage = false
 
@@ -58,7 +58,7 @@ internal class PdfPageCopier(
         source.loadPage(index, level.loaded)
         val text = level.loaded.bytes
         if (text[0] != LESS) return null
-        val isListNeeded = changes != null && (changes.mayHide || traitsOf(level.loaded) and INSIDE != 0)
+        val isListNeeded = changes != null && traitsOf(level.loaded) and INSIDE != 0
         val end = level.loaded.textSize - 2
         level.text.clear()
         level.text.add("<<")
@@ -126,40 +126,22 @@ internal class PdfPageCopier(
     fun writeStream(head: PdfByteText, content: PdfByteText, isShared: Boolean = true): Int =
         writeData(head, content.bytes, 0, content.size, 0, sharing.takeIf { isShared }, compresses = true)
 
-    fun writeChanged(change: PdfSourceChanges.Change, depth: Int): PdfObject = PdfIndirectReference(-writeVariant(change, depth) { 0 })
+    fun layer(layer: PdfObject): PdfObject = PdfIndirectReference(-layerFor(layer))
 
-    fun variantOf(key: Any, depth: Int, make: () -> PdfSourceChanges.Change?): PdfObject? {
-        val known = variants[key]
-        val written = when {
-            known == null -> {
-                ensureActive()
-                variants[key] = ACTIVE
-                val result = make()?.let { change -> writeVariant(change, depth) { ACTIVE - variants.getValue(key) } } ?: NEW
-                result.also { variants[key] = it }
-            }
-            known == ACTIVE -> target.newNumber().also { variants[key] = ACTIVE - it }
-            known < ACTIVE -> ACTIVE - known
-            else -> known
-        }
-        return if (written > 0) PdfIndirectReference(-written) else null
-    }
+    private fun layerFor(layer: PdfObject): Int = target.layer(optional?.isHidden(layer) == true)
 
-    private inline fun writeVariant(change: PdfSourceChanges.Change, depth: Int, given: () -> Int): Int {
-        val head = headOf(change.dictionary, if (change.content == null) emptySet() else PdfSourceChanges.STREAM_KEYS, depth)
+    fun writeNew(entries: PdfDictionary, depth: Int, content: PdfByteText? = null): PdfObject {
+        val head = headOf(entries, emptySet(), depth)
         val level = level(depth)
         level.text.clear()
         level.text.add(head)
-        val number = given()
-        return writeChange(change, level, number, sharing?.takeIf { number == 0 && LAYER_IN_USE !in "${change.dictionary[PIECE_INFO]}" })
+        if (content != null) return PdfIndirectReference(-writeStream(level.text, content))
+        level.text.add(">>")
+        return PdfIndirectReference(-writeOther(level, 0, sharing))
     }
 
     private fun headOf(entries: PdfDictionary, leftOut: Set<PdfName>, depth: Int): String =
         "<<" + textOf(entries.copy(leftOut).withReferences { referred(it, depth) } as PdfDictionary)
-
-    private fun writeChange(change: PdfSourceChanges.Change, level: Level, given: Int, table: PdfContentTable?): Int {
-        val content = change.content ?: return level.text.add(">>").let { writeOther(level, given, table) }
-        return writeData(level.text, content.bytes, 0, content.size, given, table, compresses = true)
-    }
 
     fun copyObject(number: Int): Int = copy(number, 1).also { copyPostponed() }
 
@@ -167,7 +149,7 @@ internal class PdfPageCopier(
 
     fun resourcesWith(parts: PdfDictionary, others: PdfDictionary): PdfDictionary {
         val lists = latestLists?.takeIf { (source) -> source === others }?.second ?: PdfDictionary().also { lists ->
-            for (key in others.keys - PdfFormKeys.X_OBJECT) others[key]?.let { lists.put(key, if (it is PdfDictionary) writeChanged(PdfSourceChanges.Change(it), 1) else it) }
+            for (key in others.keys - PdfFormKeys.X_OBJECT) others[key]?.let { lists.put(key, if (it is PdfDictionary) writeNew(it, 1) else it) }
             latestLists = others to lists
         }
         return lists.copy().also { it.put(PdfFormKeys.X_OBJECT, parts) }
@@ -177,7 +159,7 @@ internal class PdfPageCopier(
 
     fun copyMarked(number: Int, marks: String) {
         val level = level(1)
-        if (load { source.loadObject(number, level.loaded) }) write(number, level, 1, 0, marks)
+        if (load { source.loadObject(number, level.loaded) }) write(number, level, 1, 0, traitsOf(level.loaded), marks)
         copyPostponed()
     }
 
@@ -212,10 +194,14 @@ internal class PdfPageCopier(
                 if (reserved == 0) setState(number, NOTHING)
                 return 0
             }
-            if (level.loaded.bytes[0].toInt() != PdfTokens.REFERENCE) return when {
-                isStreamWanted && !level.loaded.isStream -> 0
-                depth > MAX_DEPTH -> postpone(number)
-                else -> write(number, level, depth, reserved)
+            if (level.loaded.bytes[0].toInt() != PdfTokens.REFERENCE) {
+                if (isStreamWanted && !level.loaded.isStream) return 0
+                val traits = traitsOf(level.loaded)
+                return when {
+                    !isStreamWanted && isLayer(number, level.loaded, traits) -> layerFor(PdfIndirectReference(number)).also { setState(number, it) }
+                    depth > MAX_DEPTH -> postpone(number)
+                    else -> write(number, level, depth, reserved, traits)
+                }
             }
             number = numberAt(level.loaded.bytes, 1)
             if (reserved == 0 && stateOf(number) != NEW) return copy(number, depth, isStreamWanted)
@@ -223,9 +209,8 @@ internal class PdfPageCopier(
         return 0
     }
 
-    private fun write(number: Int, level: Level, depth: Int, reserved: Int, marks: String? = null): Int {
+    private fun write(number: Int, level: Level, depth: Int, reserved: Int, traits: Int, marks: String? = null): Int {
         val loaded = level.loaded
-        val traits = traitsOf(loaded)
         val filter = if (loaded.isStream) filterOf(loaded, traits) else null
         val isUnreadable = filter?.isLocked == true && !load { source.openStream(number, isDecoded = true) }
         if (isUnreadable || traits and (PAGE_NODE or NULL) != 0) {
@@ -233,19 +218,16 @@ internal class PdfPageCopier(
             return 0
         }
         if (reserved == 0) setState(number, ACTIVE)
-        val change = if (marks == null && isAsked(traits, loaded.isStream)) {
-            changes?.of(number, loaded.toObject() as PdfDictionary, loaded.isStream, this, depth + 1)
-        } else null
-        val dataFilter = filter.takeIf { change?.content == null }
-        if (change == null) {
+        val changed = if (marks == null && traits and (INSIDE or SIMPLE_FONT) == INSIDE) changes?.of(loaded.toObject() as PdfDictionary, this, depth + 1) else null
+        if (changed == null) {
             val leftOut = if (filter == null) 0 else if (filter === PdfStreamFilter.KEPT) LENGTH else LENGTH or FILTER or PARAMETERS
             describe(level, depth, traits, if (marks == null) leftOut else leftOut or PRIVATE)
         } else {
-            val head = headOf(change.dictionary, if (filter == null) emptySet() else if (dataFilter === PdfStreamFilter.KEPT) LENGTH_KEY else PdfSourceChanges.STREAM_KEYS, depth + 1)
+            val head = headOf(changed, if (filter == null) emptySet() else if (filter === PdfStreamFilter.KEPT) LENGTH_KEY else STREAM_KEYS, depth + 1)
             level.text.clear()
             level.text.add(head)
         }
-        dataFilter?.entries?.let { entries -> level.text.add(textOf(entries.withReferences { referred(it, depth + 1) } as PdfDictionary)) }
+        filter?.entries?.let { entries -> level.text.add(textOf(entries.withReferences { referred(it, depth + 1) } as PdfDictionary)) }
         if (marks != null) level.text.add(marks)
 
         val state = stateOf(number)
@@ -253,18 +235,16 @@ internal class PdfPageCopier(
         val isPageArray = isPage && depth == 1 && !loaded.isStream && traits and DICTIONARY == 0
         val table = sharing?.takeIf { given == 0 && marks == null && !isPageArray && isShareable(traits, loaded.isStream) }
         if (filter != null) streams.set(number)
-        val written = if (dataFilter != null) {
-            val compresses = !dataFilter.isPacked && traits and METADATA == 0
-            if (dataFilter.isLocked || loaded.isLarge) {
-                val length = if (dataFilter.isLocked) UNKNOWN_LENGTH else loaded.length
-                writeBlocks(level.text, length, given, table, compresses, table?.takeIf { isSourceKept }?.let { readingAgain(number, dataFilter.isLocked, it) }) { use ->
-                    forEachBlock(number, dataFilter.isLocked, use)
+        val written = if (filter != null) {
+            val compresses = !filter.isPacked && traits and METADATA == 0
+            if (filter.isLocked || loaded.isLarge) {
+                val length = if (filter.isLocked) UNKNOWN_LENGTH else loaded.length
+                writeBlocks(level.text, length, given, table, compresses, table?.takeIf { isSourceKept }?.let { readingAgain(number, filter.isLocked, it) }) { use ->
+                    forEachBlock(number, filter.isLocked, use)
                 }
             } else {
                 writeData(level.text, loaded.bytes, loaded.textSize, loaded.dataSize, given, table, compresses)
             }
-        } else if (change != null) {
-            writeChange(change, level, given, table)
         } else {
             if (traits and DICTIONARY != 0) level.text.add(">>")
             writeOther(level, given, table)
@@ -350,10 +330,11 @@ internal class PdfPageCopier(
         false
     }
 
-    private fun isAsked(traits: Int, isStream: Boolean): Boolean {
-        if (changes == null) return false
-        if (traits and (INSIDE or SIMPLE_FONT) == INSIDE) return true
-        return (traits and LISTS != 0 || isStream && traits and RESOURCES != 0) && changes.mayHide
+    private fun isLayer(number: Int, loaded: PdfObjectSource.Loaded, traits: Int): Boolean = when {
+        loaded.isStream && loaded.length > 0 -> false
+        traits and LAYER != 0 -> true
+        changes == null || traits and (DICTIONARY or TYPED) != DICTIONARY -> false
+        else -> optional?.isUntyped(number) == true || traits and INSIDE != 0 && changes.isLayer(loaded.toObject() as PdfDictionary)
     }
 
     private fun isShareable(traits: Int, isStream: Boolean): Boolean =
@@ -492,7 +473,7 @@ internal class PdfPageCopier(
         else -> {
             var result = 0
             for (type in UNSHAREABLE_TYPES) if (isNameAt(text, from, type)) result = UNSHAREABLE_TYPE
-            result
+            if (LAYER_TYPES.any { isNameAt(text, from, it) }) LAYER else result
         }
     }
 
@@ -546,19 +527,19 @@ internal class PdfPageCopier(
         const val ANNOTATIONS = 1 shl 19
         const val PAGE_ONLY = 1 shl 20
         const val GROUP = 1 shl 21
-        const val LISTS = 1 shl 22
-        const val INSIDE = 1 shl 23
-        const val SIMPLE_FONT = 1 shl 24
-        const val FORM = 1 shl 25
+        const val INSIDE = 1 shl 22
+        const val SIMPLE_FONT = 1 shl 23
+        const val FORM = 1 shl 24
+        const val LAYER = 1 shl 25
         const val PAGE_KEYS_LEFT_OUT = TYPED or PARENT or ANNOTATIONS or PAGE_ONLY
 
         val KEYS = listOf(
             "Type", "Subtype", "S", "Filter", "DecodeParms", "Length", "PieceInfo", "P", "Kids", "FT", "Rect",
-            "MediaBox", "Resources", "Parent", "Annots", "StructParents", "B", "Group", "XObject"
+            "MediaBox", "Resources", "Parent", "Annots", "StructParents", "B", "Group"
         ).map(::latin).toTypedArray()
         val KEY_TRAITS = intArrayOf(
             TYPED, KIND, ACTION, FILTER, PARAMETERS, LENGTH, PRIVATE, OWNED, OWNED, OWNED, OWNED,
-            BOXED, RESOURCES, PARENT or OWNED, ANNOTATIONS or OWNED, PAGE_ONLY, PAGE_ONLY, GROUP, LISTS
+            BOXED, RESOURCES, PARENT or OWNED, ANNOTATIONS or OWNED, PAGE_ONLY, PAGE_ONLY, GROUP
         )
         const val TYPE_VALUE = 8
         const val LONGEST_TYPE = 32
@@ -570,9 +551,10 @@ internal class PdfPageCopier(
         val PAGES = latin("Pages")
         val CATALOG = latin("Catalog")
         val METADATA_TYPE = latin("Metadata")
-        val UNSHAREABLE_TYPES = listOf("OCG", "OCMD", "Annot", "StructElem", "StructTreeRoot", "Outlines", "Sig").map(::latin).toTypedArray()
+        val UNSHAREABLE_TYPES = listOf("Annot", "StructElem", "StructTreeRoot", "Outlines", "Sig").map(::latin).toTypedArray()
+        val LAYER_TYPES = PdfSourceChanges.LAYER_TYPES.map(::latin).toTypedArray()
         val SIMPLE_FONTS = listOf("TrueType", "Type1", "MMType1").map(::latin).toTypedArray()
-        val TELLING_NAMES = listOf("OCG", "OCMD", "Usage", "CharProcs").map(::latin).toTypedArray()
+        val TELLING_NAMES = (PdfSourceChanges.LAYER_TYPES + "Usage").map(::latin).toTypedArray()
         val REFERRING_KEYS = listOf("/Encoding ", "/Type ").map(::latin).toTypedArray()
         val LINK = latin("Link")
         val FORM_KIND = latin("Form")
@@ -582,9 +564,9 @@ internal class PdfPageCopier(
         val RESOURCE_LIST = latin("Resources")
         const val LAYER_IN_USE = "/Private <</${PdfPrivateNames.LAYER} true>>"
         val LAYER_BYTES = latin(LAYER_IN_USE)
-        val PIECE_INFO = PdfName("PieceInfo")
         val CONTENTS = PdfName("Contents")
-        val LENGTH_KEY = setOf(PdfFormKeys.LENGTH)
+        val LENGTH_KEY = setOf(PdfName("Length"))
+        val STREAM_KEYS = LENGTH_KEY + listOf("Filter", "DecodeParms").map(::PdfName)
 
         val NULL_TEXT = latin("null")
         const val SPACE = ' '.code.toByte()

@@ -32,10 +32,9 @@ internal class PdfImportSource private constructor(private val source: PdfObject
             return false
         }
         val page = PdfImportedPage(taken, objects)
-        val change = changes.ofPage(taken[PdfFormKeys.RESOURCES], { streamsOf(page.contents) }, copier)
-        val contents = change.content?.let { listOf(copier.writeStream(PdfByteText().apply { add("<<") }, it)) } ?: copyContents(page.contents, copier)
+        val contents = copyContents(page.contents, copier)
         val entries = page.entries { modified }
-        change.resources?.let { entries.put(PdfFormKeys.RESOURCES, it) }
+        (taken[PdfFormKeys.RESOURCES] as? PdfDictionary)?.let { entries.put(PdfFormKeys.RESOURCES, changes.of(it, copier, depth = 1) ?: it) }
         copier.writeTakenPage(entries, contents)
         turns += page.quarterTurns
         return true
@@ -48,9 +47,6 @@ internal class PdfImportSource private constructor(private val source: PdfObject
         val items = objects.value(contents) as? PdfArray ?: return emptyList()
         return items.filterIsInstance<PdfIndirectReference>().map { copier.copyStream(it.objNumber) }.filter { it > 0 }
     }
-
-    private fun streamsOf(contents: PdfObject?): List<Int> =
-        objects.stream(contents)?.let { listOf(it.number) } ?: (objects.value(contents) as? PdfArray)?.mapNotNull { objects.stream(it)?.number }.orEmpty()
 
     private fun declaredPages(): Int = objects.number((objects.catalogEntry(PAGES) as? PdfDictionary)?.get(COUNT))?.intValue() ?: 0
 

@@ -5,8 +5,14 @@ import hu.reelee81.reepdf.core.PdfDictionary
 import hu.reelee81.reepdf.core.PdfIndirectReference
 import hu.reelee81.reepdf.core.PdfName
 import hu.reelee81.reepdf.core.PdfObject
+import hu.reelee81.reepdf.core.PdfString
+import java.util.BitSet
 
-internal class PdfOptionalContent private constructor(private val objects: PdfSourceObjects, private val listed: Map<Int, Int>, private val judged: PdfKnownAnswers) {
+internal class PdfOptionalContent private constructor(
+    private val objects: PdfSourceObjects, private val listed: Map<Int, Int>, private val judged: PdfKnownAnswers, private val untyped: BitSet
+) {
+    fun isUntyped(layer: Int): Boolean = untyped[layer]
+
     fun isHidden(content: PdfObject?): Boolean = when (content) {
         null -> false
         is PdfIndirectReference -> judged.of(content.objNumber) { viewsOf(content) == NOWHERE }
@@ -58,6 +64,7 @@ internal class PdfOptionalContent private constructor(private val objects: PdfSo
         private const val ON = "ON"
         private const val OFF = "OFF"
         private val TYPE = PdfName("Type")
+        private val NAME = PdfName("Name")
         private val LAYERS = PdfName("OCGs")
         private val EXPRESSION = PdfName("VE")
         private val POLICY = PdfName("P")
@@ -81,6 +88,7 @@ internal class PdfOptionalContent private constructor(private val objects: PdfSo
             val onPaper = automatedFor(PRINT, configuration, objects)
 
             val judged = PdfKnownAnswers()
+            val untyped = BitSet()
             val listed = layers.references().associateWith { number ->
                 val reference = PdfIndirectReference(number)
                 val layer = objects.value(reference) as? PdfDictionary ?: return@associateWith EVERYWHERE
@@ -88,10 +96,14 @@ internal class PdfOptionalContent private constructor(private val objects: PdfSo
                 val paper = stateOf(layer, PRINT, objects)
                 val states = listOf(screen.takeIf { number in onScreen }, paper.takeIf { number in onPaper }, screen, paper ?: screen)
                 val views = if (isForViewing(layer[INTENT], objects)) viewsIn(states, isOn = number !in off && (!isOffAtFirst || number in on)) else EVERYWHERE
-                if (objects.placeOf(reference) == number && objects.name(layer[TYPE]) != MEMBERSHIP) judged.keep(number, views == NOWHERE)
+                if (objects.placeOf(reference) == number) {
+                    val type = objects.name(layer[TYPE])
+                    if (type != MEMBERSHIP) judged.keep(number, views == NOWHERE)
+                    if (type == null && objects.value(layer[NAME]) is PdfString) untyped.set(number)
+                }
                 views
             }
-            return PdfOptionalContent(objects, listed, judged)
+            return PdfOptionalContent(objects, listed, judged, untyped)
         }
 
         private fun viewsIn(states: List<String?>, isOn: Boolean): Int = states.foldIndexed(NOWHERE) { view, views, state ->

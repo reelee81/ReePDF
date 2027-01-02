@@ -31,8 +31,8 @@ android {
         applicationId = "hu.reelee81.reepdf"
         minSdk = 26
         targetSdk = 37
-        versionCode = 373
-        versionName = "3.73"
+        versionCode = 374
+        versionName = "3.74"
     }
 
     buildTypes {

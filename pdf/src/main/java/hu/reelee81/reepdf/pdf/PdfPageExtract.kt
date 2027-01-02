@@ -10,8 +10,8 @@ object PdfPageExtract {
         PdfIo.document(source.absolutePath).use { src ->
             PdfDocument(PdfIo.copyingWriter(out.absolutePath)).use { dest ->
                 dest.setFlushUnusedObjects(true)
-                src.copyPagesTo(pageNumber, pageNumber, dest)
-                runCatching { PdfCopySupport.flushCopiedObjects(dest, src) }
+                PdfIo.copyingOurs(dest) { src.copyPagesTo(pageNumber, pageNumber, dest) }
+                runCatching { dest.flushCopiedObjects(src) }
                 runCatching { dest.lastPage?.flush() }
             }
         }

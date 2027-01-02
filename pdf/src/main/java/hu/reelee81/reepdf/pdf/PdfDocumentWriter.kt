@@ -30,6 +30,7 @@ internal class PdfDocumentWriter(
     private var pageCount = 0
     private var group = 0
     private val root = newNumber()
+    private val layers = IntArray(LAYER_NAMES.size)
 
     private var compresses = false
     private var encrypts = false
@@ -46,6 +47,12 @@ internal class PdfDocumentWriter(
         numbers++
         if (numbers shr PLACE_BITS >= places.size) places += LongArray(1 shl PLACE_BITS)
         return numbers
+    }
+
+    fun layer(isHidden: Boolean): Int {
+        val kind = if (isHidden) HIDDEN else VISIBLE
+        if (layers[kind] == 0) layers[kind] = newNumber().also { writeObject(it, textOf("<</Type/OCG/Name${PdfTexts.of(LAYER_NAMES[kind])}>>")) }
+        return layers[kind]
     }
 
     fun writeObject(number: Int, text: PdfByteText) {
@@ -125,7 +132,7 @@ internal class PdfDocumentWriter(
         writeObject(root, textOf("<</Type/Pages/Count $pageCount/Kids[", groups))
         if (memberCount > 0) writeMembers()
 
-        val catalog = writeDirect("<</Type/Catalog/Pages $root 0 R>>")
+        val catalog = writeDirect("<</Type/Catalog/Pages $root 0 R${layerList()}>>")
         val info = producer?.let {
             val now = PdfTexts.now()
             val maker = if (cipher == null) "/Producer${PdfTexts.of(it)}" else ""
@@ -144,6 +151,12 @@ internal class PdfDocumentWriter(
     override fun close() {
         compressor.end()
         output.close()
+    }
+
+    private fun layerList(): String {
+        val listed = layers.filter { it > 0 }.ifEmpty { return "" }.joinToString(" ") { "$it 0 R" }
+        val off = if (layers[HIDDEN] > 0) "/OFF[${layers[HIDDEN]} 0 R]" else ""
+        return "/OCProperties<</OCGs[$listed]/D<<$off>>>>"
     }
 
     private fun begin(number: Int) {
@@ -258,6 +271,9 @@ internal class PdfDocumentWriter(
 
     private companion object {
         const val UNKNOWN = -1
+        const val VISIBLE = 0
+        const val HIDDEN = 1
+        val LAYER_NAMES = arrayOf("Visible", "Hidden")
         const val GROUP_PAGES = 100
         const val MEMBERS = 200
         const val MEMBER_BYTES = 1024 * 1024

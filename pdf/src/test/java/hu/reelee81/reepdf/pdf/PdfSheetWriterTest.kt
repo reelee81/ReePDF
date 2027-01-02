@@ -323,16 +323,17 @@ class PdfSheetWriterTest {
     }
 
     @Test
-    fun theListOfLayersStaysOutOfTheSheets() {
+    fun aSheetListsOnlyTheLayerItUses() {
         val file = RawPdf.write(
             temp.newFile(), "<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[6 0 R]/D<</Order[6 0 R]>>>>>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>",
             "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<</Properties<</M0 6 0 R>>>>/Contents 4 0 R>>", stream("/OC /M0 BDC BT 0 Tc ET EMC"), "null",
             "<</Type/OCG/Name(a)>>"
         )
-        val text = TestSheets.flat(file, temp.newFile(), IDENTITY).readText(Charsets.ISO_8859_1)
-
-        assertTrue("/Type /OCG" in text)
-        assertTrue("/OCProperties" !in text)
+        PdfDocument(PdfReader(TestSheets.flat(file, temp.newFile(), IDENTITY))).use { pdf ->
+            val layers = pdf.catalog.pdfObject.getAsDictionary(PdfName.OCProperties)
+            assertEquals(listOf("Visible"), layers.getAsArray(PdfName.OCGs).map { "${(it as PdfDictionary).getAsString(PdfName.Name)}" })
+            assertEquals("none of them is off, and none stands in the panel of a reader", 0, layers.getAsDictionary(PdfName.D).size())
+        }
     }
 
     private fun sheetOf(vararg objects: String, matrix: DoubleArray = IDENTITY, isWholeSheet: Boolean = true): Sheet =

@@ -74,15 +74,17 @@ class PdfSourceParts private constructor(val dir: File, private val files: List<
             while (from <= to1) {
                 val to = PdfIo.document(openPart(files[part])).use { src ->
                     val end = PdfPageCost.batchEnd(src, from, to1, batch, budget)
-                    if (onCopied == null) {
-                        src.copyPagesTo(from, end, dest)
-                    } else {
-                        PdfIo.withoutSharing(dest) {
+                    PdfIo.copyingOurs(dest) {
+                        if (onCopied == null) {
                             src.copyPagesTo(from, end, dest)
-                            onCopied(layout.start(part) + from - 1, layout.start(part) + end - 1, dest)
+                        } else {
+                            PdfIo.withoutSharing(dest) {
+                                src.copyPagesTo(from, end, dest)
+                                onCopied(layout.start(part) + from - 1, layout.start(part) + end - 1, dest)
+                            }
                         }
                     }
-                    runCatching { PdfCopySupport.flushCopiedObjects(dest, src) }
+                    runCatching { dest.flushCopiedObjects(src) }
                     end
                 }
                 flushLast(dest, to - from + 1)
@@ -238,7 +240,7 @@ class PdfSourceParts private constructor(val dir: File, private val files: List<
                         val file = checkNotNull(inputs.replacements[piece.key]) { "No replacement for ${piece.key}" }
                         PdfIo.document(file.absolutePath).use { repl ->
                             repl.copyPagesTo(1, 1, dest)
-                            runCatching { PdfCopySupport.flushCopiedObjects(dest, repl) }
+                            runCatching { dest.flushCopiedObjects(repl) }
                         }
                         flushLast(dest, 1)
                         progress.advance(1)

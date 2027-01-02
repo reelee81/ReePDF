@@ -479,6 +479,7 @@ class PdfOptionalContentFilterTest(private val importsAlone: Boolean) {
     private fun visibleLines(pdfBytes: ByteArray): List<String> = visibleText(pdfBytes).lines().filter { it.isNotEmpty() }
 
     private fun visibleText(pdfBytes: ByteArray): String {
+        if (importsAlone) return drawnText(File(temporary.root, "drawn.pdf").apply { writeBytes(pdfBytes) })
         val builder = StringBuilder()
         PdfDocument(PdfReader(ByteArrayInputStream(pdfBytes))).use { pdf ->
             val listener = object : IEventListener {
@@ -491,6 +492,17 @@ class PdfOptionalContentFilterTest(private val importsAlone: Boolean) {
             PdfCanvasProcessor(listener).processPageContent(pdf.getPage(1))
         }
         return builder.toString()
+    }
+
+    private fun drawnText(file: File): String {
+        val document = MuPdfStart.document(file.path)
+        val page = document.loadPage(0)
+        val text = page.toStructuredText()
+        return text.asText().also {
+            text.destroy()
+            page.destroy()
+            document.destroy()
+        }
     }
 
     private fun indexOf(haystack: ByteArray, needle: ByteArray): Int {

@@ -77,7 +77,7 @@ internal class PdfSheetWriter(
         val copies = PdfContentRules.placedParts(whole)?.associateWith { copier.copyObject(page.part(it)) } ?: return null
         if (copies.isEmpty() || copies.containsValue(0)) return null
         group = pageGroup?.let(copier::copied)
-        return PdfContentRules.renamed(whole, mapOf(PdfFormKeys.X_OBJECT to copies.mapValues { (_, number) -> PdfName(nameOf(number)) }))
+        return PdfContentRules.withOtherParts(whole, copies.mapValues { (_, number) -> PdfName(nameOf(number)) })
     }
 
     private fun nameOf(number: Int): String = names.getOrPut(number) { "${PdfPrivateNames.PART}${names.size + 1}" }

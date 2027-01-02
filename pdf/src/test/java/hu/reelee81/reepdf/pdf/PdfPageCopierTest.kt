@@ -362,12 +362,34 @@ class PdfPageCopierTest {
 
     @Test
     fun whatHasAnIdentityOfItsOwnIsNeverSharedByContent() {
-        for (entry in listOf("/Type/Annot", "/Type/OCG", "/Type/Sig", LAYER, "/P null", "/Rect[0 0 1 1]", "/FT/Tx", "/Subtype/Link", "/S/GoTo")) {
+        for (entry in listOf("/Type/Annot", "/Type/Sig", LAYER, "/P null", "/Rect[0 0 1 1]", "/FT/Tx", "/Subtype/Link", "/S/GoTo")) {
             val source = raw(CATALOG, PAGES, page("/Extra[4 0 R 5 0 R 4 0 R]"), "<<$entry>>", "<<$entry>>")
             opened(copied(source)) { pdf ->
                 val numbers = pdf.getPage(1).pdfObject.getAsArray(PdfName("Extra")).let { array -> (0..2).map { array.getAsDictionary(it).indirectReference.objNumber } }
                 assertNotEquals(entry, numbers[0], numbers[1])
                 assertEquals(entry, numbers[0], numbers[2])
+            }
+        }
+    }
+
+    @Test
+    fun aLayerBecomesOneOfTwoOfOursHoweverDeepItIsMet() {
+        for (levels in listOf(1, 98, 99, 100, 101, 250)) for (mode in listOf(Mode.WORK, Mode.PACKED)) {
+            val (off, on) = levels + 4 to levels + 5
+            val chain = Array(levels) { if (it == levels - 1) "<</Off $off 0 R/On $on 0 R/Member<</Type/OCMD>>>>" else "<</Next ${it + 5} 0 R>>" }
+            val catalog = "<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[$off 0 R $on 0 R]/D<</OFF[$off 0 R]>>>>>>"
+            val source = raw(catalog, PAGES, page("/Extra 4 0 R/Same $off 0 R/Contents ${on + 1} 0 R"), *chain, "<</Type/OCG/Name(a)/Usage<<>>>>", "<</Type/OCMD/OCGs $off 0 R/P/AllOff>>", RawPdf.stream("0 g", "/Type/OCG"))
+            opened(copied(source, mode)) { pdf ->
+                val page = pdf.getPage(1).pdfObject
+                val last = generateSequence(page.getAsDictionary(PdfName("Extra"))) { it.getAsDictionary(PdfName("Next")) }.last()
+                val layers = pdf.catalog.pdfObject.getAsDictionary(PdfName.OCProperties)
+                val (hidden, shown) = listOf("Off", "On").map { last.getAsDictionary(PdfName(it)) }
+                assertEquals("$levels levels", listOf("Hidden", "Visible"), listOf(hidden, shown).map { "${it.getAsString(PdfName.Name)}" })
+                assertEquals("nothing else is left to decide from", setOf(PdfName.Type, PdfName.Name), hidden.keySet() + shown.keySet())
+                assertEquals("$levels levels", listOf(hidden), layersOf(layers.getAsDictionary(PdfName.D).getAsArray(PdfName.OFF)))
+                assertEquals("$levels levels", setOf(hidden, shown), layersOf(layers.getAsArray(PdfName.OCGs)).toSet())
+                assertEquals("met twice", hidden, page.getAsDictionary(PdfName("Same")))
+                assertEquals("the content of a page is never a layer", "0 g", String(pdf.getPage(1).contentBytes).trim())
             }
         }
     }
@@ -572,6 +594,8 @@ class PdfPageCopierTest {
     }
 
     private enum class Mode { WORK, PACKED, LOCKED }
+
+    private fun layersOf(list: PdfArray): List<PdfDictionary> = (0 until list.size()).map(list::getAsDictionary)
 
     private fun raw(vararg objects: String) = RawPdf.write(File(temp.root, "source.pdf"), *objects)
 

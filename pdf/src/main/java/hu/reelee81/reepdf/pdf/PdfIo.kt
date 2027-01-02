@@ -38,6 +38,16 @@ object PdfIo {
         }
     }
 
+    fun <T> copyingOurs(document: PdfDocument, block: () -> T): T {
+        val writer = document.writer as? PdfCopyingWriter ?: return block()
+        writer.isSourceOurs = true
+        try {
+            return block()
+        } finally {
+            writer.isSourceOurs = false
+        }
+    }
+
     fun reader(path: String, password: ByteArray? = null): PdfReader =
         PdfReader(
             path,

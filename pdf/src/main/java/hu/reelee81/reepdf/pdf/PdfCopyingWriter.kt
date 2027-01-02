@@ -1,11 +1,13 @@
 package hu.reelee81.reepdf.pdf
 
 import com.itextpdf.kernel.pdf.PdfArray
+import com.itextpdf.kernel.pdf.PdfDictionary
 import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfIndirectReference
 import com.itextpdf.kernel.pdf.PdfName
 import com.itextpdf.kernel.pdf.PdfObject
 import com.itextpdf.kernel.pdf.PdfStream
+import com.itextpdf.kernel.pdf.PdfString
 import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.WriterProperties
 import com.itextpdf.kernel.utils.ICopyFilter
@@ -13,7 +15,10 @@ import java.io.ByteArrayOutputStream
 import java.util.WeakHashMap
 
 internal open class PdfCopyingWriter(path: String, properties: WriterProperties) : PdfWriter(path, properties) {
+    var isSourceOurs = false
+
     private var depth = 0
+    private val layers = HashMap<Boolean, PdfDictionary>()
     private val written = WeakHashMap<PdfIndirectReference, PdfIndirectReference?>()
 
     final override fun copyObject(
@@ -22,6 +27,7 @@ internal open class PdfCopyingWriter(path: String, properties: WriterProperties)
         allowDuplicating: Boolean,
         copyFilter: ICopyFilter
     ): PdfObject {
+        if (isSourceOurs) layerFor(obj, documentTo)?.let { return it }
         depth++
         try {
             val copy = makeCopy(obj, documentTo, allowDuplicating, copyFilter)
@@ -59,6 +65,29 @@ internal open class PdfCopyingWriter(path: String, properties: WriterProperties)
         return copy
     }
 
+    private fun layerFor(obj: PdfObject, documentTo: PdfDocument): PdfObject? {
+        val source = (if (obj is PdfIndirectReference) obj.refersTo else obj) as? PdfDictionary
+        if (source?.getAsName(PdfName.Type) !in LAYER_TYPES) return null
+        val off = configurationOf(source?.indirectReference?.document)?.getAsArray(PdfName.OFF)
+        val isHidden = off?.contains(source) == true
+        return layers.getOrPut(isHidden) {
+            val layer = PdfDictionary()
+            layer.put(PdfName.Type, PdfName.OCG)
+            layer.put(PdfName.Name, PdfString(if (isHidden) "Hidden" else "Visible"))
+            layer.makeIndirect(documentTo)
+            val catalog = documentTo.catalog.pdfObject
+            val properties = catalog.getAsDictionary(PdfName.OCProperties) ?: PdfDictionary().also { catalog.put(PdfName.OCProperties, it) }
+            val listed = properties.getAsArray(PdfName.OCGs) ?: PdfArray().also { properties.put(PdfName.OCGs, it) }
+            listed.add(layer)
+            val configuration = properties.getAsDictionary(PdfName.D) ?: PdfDictionary().also { properties.put(PdfName.D, it) }
+            if (isHidden) configuration.put(PdfName.OFF, PdfArray(layer))
+            layer
+        }
+    }
+
+    private fun configurationOf(document: PdfDocument?): PdfDictionary? =
+        document?.catalog?.pdfObject?.getAsDictionary(PdfName.OCProperties)?.getAsDictionary(PdfName.D)
+
     private fun takeFilterInside(stream: PdfStream) {
         val filter = stream.get(PdfName.Filter) ?: return
         stream.put(PdfName.Filter, if (filter is PdfArray) PdfArray(filter.map { it.clone() }) else filter.clone())
@@ -73,5 +102,6 @@ internal open class PdfCopyingWriter(path: String, properties: WriterProperties)
 
     companion object {
         const val MAX_KEPT_IMAGE_BYTES = 256 * 1024
+        private val LAYER_TYPES = setOf(PdfName.OCG, PdfName.OCMD)
     }
 }
