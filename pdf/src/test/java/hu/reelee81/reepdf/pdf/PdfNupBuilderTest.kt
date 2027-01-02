@@ -17,7 +17,6 @@ import hu.reelee81.reepdf.core.NupBox
 import hu.reelee81.reepdf.core.NupConfig
 import hu.reelee81.reepdf.core.PageSizes
 import hu.reelee81.reepdf.core.PdfCropRect
-import hu.reelee81.reepdf.core.WorkFiles
 import java.io.File
 import java.util.concurrent.CancellationException
 import kotlin.random.Random
@@ -209,12 +208,7 @@ class PdfNupBuilderTest {
             val output = temp.newFile()
             part(folder, 1, first, whole, whole)
             layout(folder, output, config(rows = 2, cols = 2, marginMm = 10))
-            val document = MuPdfStart.document(output.path)
-            val picture = document.loadPage(0).toPixmap(Matrix(0.5f), ColorSpace.DeviceRGB, false)
-            return picture.samples.also {
-                picture.destroy()
-                document.destroy()
-            }
+            return picture(output)
         }
         val picture = "1 0 0 1 20 30 cm 1 0 1 rg 0 0 150 40 re f"
 
@@ -224,40 +218,17 @@ class PdfNupBuilderTest {
     }
 
     @Test
-    fun whatTheFirstLayoutFoundOutIsNotReadAgain() {
-        val folder = temp.newFolder()
-        val output = temp.newFile()
-        val content = "0 g ".repeat(500_000)
-        val page = "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</XObject<</X0 5 0 R>>/Font<</F0<<>>>>>>/Contents 4 0 R>>"
-        val form = RawPdf.stream(content, "/Type/XObject/Subtype/Form/BBox[0 0 595 842]/Resources<<>>")
-        RawPdf.write(File(folder, "0001.pdf"), "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", page, RawPdf.stream("/X0 Do"), form)
-
-        val (first, second) = List(2) { TestMemory.allocatedBy { layout(folder, output, config(rows = 1, cols = 1, marginMm = 0)) } }
-        assertTrue("$second after $first", second < first - content.length)
-    }
-
-    @Test
-    fun aPartThatWasReplacedIsJudgedAnew() {
-        val folder = temp.newFolder()
-        val output = temp.newFile()
-        val borrower = "0 0 1 rg BT /F0 90 Tf 40 300 Td (Text) Tj ET"
-        fun form(content: String) = RawPdf.stream(content, "/Type/XObject/Subtype/Form/BBox[0 0 595 842]/Resources<</ProcSet[/PDF]>>")
-        fun built(content: String): String {
-            val page = "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</XObject<</X0 5 0 R>>/Font<</F0<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>/Contents 4 0 R>>"
-            val written = RawPdf.write(temp.newFile(), "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", page, RawPdf.stream("/X0 Do"), form(content))
-            assertTrue(written.setLastModified(1_000_000))
-            WorkFiles.replace(written, File(folder, "0001.pdf"))
-            repeat(2) { layout(folder, output, config(rows = 1, cols = 1, marginMm = 0)) }
-            return PdfDocument(PdfReader(output)).use { pdf ->
-                val placed = pdf.getPage(1).resources.pdfObject.getAsDictionary(PdfName.XObject)
-                String(placed.getAsStream(placed.keySet().single()).bytes, Charsets.ISO_8859_1).trim()
-            }
+    fun aPageThatDrawsAPartNobodyHasShowsNothingOfItsNeighbors() {
+        val own = "0 0 1 rg 20 20 60 60 re f"
+        fun drawn(first: String): ByteArray {
+            val folder = temp.newFolder()
+            val output = temp.newFile()
+            part(folder, 1, first, "1 0 0 rg 0 0 200 100 re f", "0 1 0 rg 0 0 200 100 re f")
+            layout(folder, output, config(rows = 2, cols = 2, marginMm = 10))
+            return picture(output)
         }
 
-        val own = borrower.replace("/F0", "%F0")
-        assertEquals("taken off its page", own, built(own))
-        assertEquals("stays on it", "/X0 Do", built(borrower))
-        assertEquals("taken off again", own, built(own))
+        for (prefix in listOf("Fm", "Im", "X", "TPL")) assertArrayEquals(prefix, drawn(own), drawn("$own ${(0..4).joinToString(" ") { "/$prefix$it Do" }}"))
     }
 
     @Test
@@ -364,16 +335,34 @@ class PdfNupBuilderTest {
 
     @Test
     fun whatSeveralPagesUseIsWrittenOnce() {
-        val folder = temp.newFolder()
-        val output = temp.newFile()
-        for (number in 1..2) part(folder, number, "0 Tc /F Do", "0 Tc /F Do 1 w")
+        for ((data, copies) in mapOf("<</Other 1>>" to 1, "<</Layer true>>" to 2)) {
+            val folder = temp.newFolder()
+            val output = temp.newFile()
+            for (number in 1..2) part(folder, number, "0 Tc /F Do", "0 Tc /F Do 1 w", data = data)
 
-        layout(folder, output, config(rows = 1, cols = 1))
+            layout(folder, output, config(rows = 1, cols = 1))
 
-        val text = output.readText(Charsets.ISO_8859_1)
-        assertEquals("the same font of two parts", 1, text.split("/Helvetica").size - 1)
-        assertEquals("a form with private data, once for each part", 2, text.split("/Mine").size - 1)
-        assertEquals(4, cells(output).size)
+            val text = output.readText(Charsets.ISO_8859_1)
+            assertEquals("the same font of two parts", 1, text.split("/Helvetica").size - 1)
+            assertEquals("a form with the private data $data", copies, text.split("/Mine").size - 1)
+            assertEquals(4, cells(output).size)
+        }
+    }
+
+    @Test
+    fun aSheetImportedFourTimesAndLaidOutAgainAndAgainTakesNothingTwice() {
+        var folder = temp.newFolder()
+        part(folder, 1, *Array(4) { "0 Tc /F Do % $it" })
+        for (round in 1..5) {
+            val output = temp.newFile()
+            layout(folder, output, config(rows = 2, cols = 2, marginMm = 5))
+
+            val forms = PdfDocument(PdfReader(output)).use { pdf -> (1 until pdf.numberOfPdfObjects).count { (pdf.getPdfObject(it) as? PdfStream)?.getAsName(PdfName.Subtype) == PdfName.Form } }
+            assertEquals("round $round: the four pages and the form they share", 5, forms)
+            assertEquals("round $round", 2, depthOf(output))
+            assertEquals("round $round", generateSequence(4) { it * 4 }.elementAt(round - 1), contents(output).single().split(" Do").size - 1)
+            folder = temp.newFolder().also { next -> for (number in 1..4) output.copyTo(File(next, "000$number.pdf")) }
+        }
     }
 
     @Test
@@ -510,7 +499,7 @@ class PdfNupBuilderTest {
         PdfNupBuilder.build(PdfSourceParts.open(folder), output, config, IntArray(0), IntArray(0), emptyMap(), { progress }, warn)
     }
 
-    private fun part(folder: File, number: Int, vararg contents: String) {
+    private fun part(folder: File, number: Int, vararg contents: String, data: String = "1") {
         val pages = contents.indices.map { 5 + 2 * it }
         val objects = contents.zip(pages).flatMap { (content, page) ->
             listOf(
@@ -521,9 +510,18 @@ class PdfNupBuilderTest {
         RawPdf.write(
             File(folder, "000$number.pdf"), "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[${pages.joinToString(" ") { "$it 0 R" }}]/Count ${pages.size}>>",
             "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
-            RawPdf.stream("1 w", "/Type/XObject/Subtype/Form/BBox[0 0 9 9]/Resources<<>>/PieceInfo<</Mine<</LastModified(D:20260101)/Private 1>>>>/LastModified(D:20260101)"),
+            RawPdf.stream("1 w", "/Type/XObject/Subtype/Form/BBox[0 0 9 9]/Resources<<>>/PieceInfo<</Mine<</LastModified(D:20260101)/Private $data>>>>/LastModified(D:20260101)"),
             *objects.toTypedArray()
         )
+    }
+
+    private fun picture(output: File): ByteArray {
+        val document = MuPdfStart.document(output.path)
+        val picture = document.loadPage(0).toPixmap(Matrix(0.5f), ColorSpace.DeviceRGB, false)
+        return picture.samples.also {
+            picture.destroy()
+            document.destroy()
+        }
     }
 
     private fun openFiles(folder: File): List<String> = File("/proc/self/fd").listFiles().orEmpty().map { it.canonicalPath }.filter { folder.path in it }

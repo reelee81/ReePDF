@@ -43,6 +43,20 @@ upstream_fixes=(
     "0029 thirdparty/lcms2/src/cmsplugin.c #define HAVE_GMTIME_R 1"
     "0030 source/pdf/pdf-op-run.c put_contents_aside"
     "0031 source/pdf/pdf-op-run.c dostroke = dofill = doinvisible = 0;"
+    "0032 source/fitz/stream-open.c errno == EINVAL || errno == EOVERFLOW"
+    "0033 source/pdf/pdf-parse.c is_beyond_dict"
+    "0034 source/fitz/store.c touched here any more. */"
+    "0035 source/fitz/store.c that of the items in its list"
+    "0036 source/fitz/draw-unpack.c pthread_once"
+    "0037 source/pdf/pdf-cmap-load.c pthread_once"
+    "0038 include/mupdf/fitz/stream.h what the buffer still holds comes first"
+    "0039 source/fitz/filter-basic.c find_end_of_data"
+    "0040 source/pdf/pdf-repair.c go_back"
+    "0041 source/fitz/font.c share_font"
+    "0042 source/fitz/stream-open.c buffer still holds is not read again"
+    "0043 source/pdf/pdf-repair.c skip_attached_file"
+    "0044 source/pdf/pdf-repair.c count_index_in_order"
+    "0045 source/pdf/pdf-store.c lead elsewhere in another document"
 )
 
 current=$(sed -n 's/^version=//p' "$here/build.sh")

@@ -2,6 +2,7 @@ package hu.reelee81.reepdf.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class PdfObjectTest {
@@ -41,5 +42,20 @@ class PdfObjectTest {
 
         assertEquals("<</A 3/B 2>>", "$dictionary")
         assertEquals(3, (dictionary[PdfName("A")] as PdfNumber).intValue())
+    }
+
+    @Test
+    fun aCopyLeavesTheOriginalAlone() {
+        val inner = PdfDictionary()
+        val dictionary = PdfDictionary()
+        for ((name, value) in listOf("A" to PdfNumber(1), "B" to inner, "C" to PdfNull)) dictionary.put(PdfName(name), value)
+
+        val whole = dictionary.copy()
+        val without = dictionary.copy(leftOut = setOf(PdfName("A"), PdfName("Missing")))
+        whole.put(PdfName("D"), PdfNumber(4))
+        without.put(PdfName("C"), PdfNumber(3))
+
+        assertEquals(listOf("<</A 1/B <<>>/C null>>", "<</A 1/B <<>>/C null/D 4>>", "<</B <<>>/C 3>>"), listOf(dictionary, whole, without).map { "$it" })
+        assertSame("what stands in it is the same", inner, whole[PdfName("B")])
     }
 }

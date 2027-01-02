@@ -38,8 +38,11 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
-class PdfImportRotationTest {
+@RunWith(Parameterized::class)
+class PdfImportRotationTest(private val importsAlone: Boolean) {
     @get:Rule
     val temp = TemporaryFolder()
 
@@ -50,6 +53,8 @@ class PdfImportRotationTest {
     private val oneByTwo = NupConfig(1, 2, 0, isLandscape = true, drawFrame = false, scaleIndividually = false, fitIndividually = false)
     private val twoByTwo = NupConfig(2, 2, 0, isLandscape = false, drawFrame = false, scaleIndividually = false, fitIndividually = false)
     private val twoByTwoScaled = NupConfig(2, 2, 0, isLandscape = false, drawFrame = false, scaleIndividually = true, fitIndividually = false)
+
+    private val helpless = PdfImportOperation.Repair { _, _, _, _, _, _ -> null }
 
     @Before
     fun setUp() {
@@ -219,7 +224,7 @@ class PdfImportRotationTest {
             listOf(PdfImportOperation.Source(rotated, null, null), PdfImportOperation.Source(broken, null, IOException("open failed"))),
             rotation = rotation,
             position = position,
-            repair = { _, _, _, _, _, _ -> null }
+            repair = helpless
         )
 
         val failure = runCatching { runBlocking { operation.execute {} } }.exceptionOrNull()
@@ -534,7 +539,7 @@ class PdfImportRotationTest {
         position: IntArray = IntArray(0),
         selected: List<Int> = emptyList(),
         imageToPdf: (image: File, ensureActive: () -> Unit) -> File = { _, _ -> error("no image expected") },
-        repair: PdfImportOperation.Repair = PdfImportOperation.Repair { _, _, _, _, _, _ -> error("no repair expected") }
+        repair: PdfImportOperation.Repair? = null
     ) = PdfImportOperation(
         files = PdfLayoutChangeOperation.Files(
             work,
@@ -555,7 +560,8 @@ class PdfImportRotationTest {
         ),
         progress = PdfLayoutChangeOperation.Progress({ 0L }, tickMs = 500L, idleMs = 1_000L),
         imageToPdf = imageToPdf,
-        repair = repair
+        repair = repair ?: PdfImportOperation.Repair { _, _, _, _, _, _ -> error("no repair expected") },
+        noPages = if (importsAlone && (repair == null || repair === helpless)) "no pages" else null
     )
 
     private object NoProgress : PdfProgress {
@@ -563,7 +569,11 @@ class PdfImportRotationTest {
         override fun idle() = Unit
     }
 
-    private companion object {
-        const val TOLERANCE = 0.05f
+    companion object {
+        private const val TOLERANCE = 0.05f
+
+        @JvmStatic
+        @Parameterized.Parameters(name = "alone: {0}")
+        fun ways() = listOf(false, true)
     }
 }

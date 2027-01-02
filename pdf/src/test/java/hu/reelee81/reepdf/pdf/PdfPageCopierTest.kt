@@ -11,8 +11,10 @@ import com.itextpdf.kernel.pdf.PdfStream
 import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.ReaderProperties
 import com.itextpdf.kernel.pdf.WriterProperties
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CancellationException
+import java.util.zip.DeflaterOutputStream
 import kotlin.random.Random
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -99,22 +101,6 @@ class PdfPageCopierTest {
             assertEquals("[null null null null null null null null]", textOf(pdf.getPage(1).pdfObject.get(PdfName("Extra"))))
             assertEquals(1, pdf.numberOfPages)
             assertFalse((1 until pdf.numberOfPdfObjects).any { (pdf.getPdfObject(it) as? PdfDictionary)?.containsKey(PdfName("Marker")) == true })
-        }
-    }
-
-    @Test
-    fun whatCameAlongIsKnownToBeCopied() {
-        val source = raw(CATALOG, PAGES, page(), "<</Next 5 0 R/Page 3 0 R>>", "<</Next 4 0 R/Missing 7 0 R>>", "<</Next 4 0 R>>")
-
-        written(Mode.WORK) { target, sharing ->
-            PdfObjectSource.open(source).use { objects ->
-                val copier = PdfPageCopier(objects, target, sharing)
-                fun copied() = listOf(4, 5, 6, 99).filter(copier::isCopied)
-                assertEquals(emptyList<Int>(), copied())
-                copier.copyObject(4)
-                assertEquals(listOf(4, 5), copied())
-                copier.copyPage(0)
-            }
         }
     }
 
@@ -231,7 +217,7 @@ class PdfPageCopierTest {
 
     @Test
     fun twoWaysToOneObjectLeadToOneCopy() {
-        val source = raw(CATALOG, PAGES, page("/Extra[4 0 R 5 0 R 6 0 R]"), "6 0 R", "4 0 R", "<</PieceInfo<<>>/Name/End>>")
+        val source = raw(CATALOG, PAGES, page("/Extra[4 0 R 5 0 R 6 0 R]"), "6 0 R", "4 0 R", "<<$LAYER/Name/End>>")
 
         for (mode in Mode.entries) opened(copied(source, mode)) { pdf ->
             val found = pdf.getPage(1).pdfObject.getAsArray(PdfName("Extra")).let { array -> (0..2).map { array.getAsDictionary(it).indirectReference.objNumber } }
@@ -244,7 +230,7 @@ class PdfPageCopierTest {
         for (depth in listOf(99, 100, 101, 200)) for (early in listOf("", "/Early ${depth + 6} 0 R")) {
             val source = raw(
                 CATALOG, PAGES, page("/Extra 4 0 R$early"), *Array(depth - 1) { "<</Next ${it + 5} 0 R>>" }, "[${depth + 4} 0 R ${depth + 6} 0 R ${depth + 5} 0 R]",
-                "${depth + 5} 0 R", "${depth + 6} 0 R", "<</PieceInfo<<>>/Again ${depth + 4} 0 R>>"
+                "${depth + 5} 0 R", "${depth + 6} 0 R", "<<$LAYER/Again ${depth + 4} 0 R>>"
             )
 
             for (mode in Mode.entries) opened(copied(source, mode)) { pdf ->
@@ -376,13 +362,28 @@ class PdfPageCopierTest {
 
     @Test
     fun whatHasAnIdentityOfItsOwnIsNeverSharedByContent() {
-        for (entry in listOf("/Type/Annot", "/Type/OCG", "/Type/Sig", "/PieceInfo<</X 1>>", "/P null", "/Rect[0 0 1 1]", "/FT/Tx", "/Subtype/Link", "/S/GoTo")) {
+        for (entry in listOf("/Type/Annot", "/Type/OCG", "/Type/Sig", LAYER, "/P null", "/Rect[0 0 1 1]", "/FT/Tx", "/Subtype/Link", "/S/GoTo")) {
             val source = raw(CATALOG, PAGES, page("/Extra[4 0 R 5 0 R 4 0 R]"), "<<$entry>>", "<<$entry>>")
             opened(copied(source)) { pdf ->
                 val numbers = pdf.getPage(1).pdfObject.getAsArray(PdfName("Extra")).let { array -> (0..2).map { array.getAsDictionary(it).indirectReference.objNumber } }
                 assertNotEquals(entry, numbers[0], numbers[1])
                 assertEquals(entry, numbers[0], numbers[2])
             }
+        }
+    }
+
+    @Test
+    fun onlyALayerThatCanStillBeEditedStaysApart() {
+        fun ours(data: String) = "/PieceInfo<</hureelee81reepdf<</LastModified(D:20260101)/Private<<$data>>>>>>"
+        val copies = mapOf(
+            "" to 1, "/PieceInfo<</Other<</Private/Footer>>>>" to 1, LAYER to 2, "$LAYER/Last 1" to 2, "/PieceInfo<</Other<</Private 1>>/hureelee81reepdf<</Private<</Layer true>>>>>>" to 2,
+            ours("/Layer true/Source 3/Gen(a)") to 1, ours("/Layer true/Merged true") to 1, ours("/Layer false") to 1, "/PieceInfo 6 0 R" to 1, "/PieceInfo null" to 1, "/PieceInfo 5" to 1, "/Other<</Private<</Layer true>>>>" to 1
+        )
+        for ((info, count) in copies) for (part in listOf(RawPdf.stream("0 g", info), "<<$info>>")) {
+            val numbers = opened(copied(raw(CATALOG, PAGES, page("/Extra[4 0 R 5 0 R]"), part, part, "<</hureelee81reepdf<</Private<</Layer true>>>>>>"))) { pdf ->
+                pdf.getPage(1).pdfObject.getAsArray(PdfName("Extra")).let { array -> (0..1).map { array.get(it).indirectReference.objNumber } }
+            }
+            assertEquals(part, count, numbers.distinct().size)
         }
     }
 
@@ -395,12 +396,59 @@ class PdfPageCopierTest {
             val source = raw(
                 CATALOG, PAGES, page("/Extra[4 0 R 5 0 R 6 0 R]"), RawPdf.stream(content, FILTER), RawPdf.stream(last, FILTER), RawPdf.stream(content, FILTER)
             )
-            for (mode in Mode.entries) opened(copied(source, mode)) { pdf ->
+            for (mode in Mode.entries) for (isSourceKept in listOf(false, true)) opened(copied(source, mode, isSourceKept = isSourceKept)) { pdf ->
                 val streams = pdf.getPage(1).pdfObject.getAsArray(PdfName("Extra")).let { array -> (0..2).map { array.getAsStream(it) } }
                 for ((stream, expected) in streams.zip(listOf(content, last, content))) assertContent("$mode $size", expected, stream)
                 assertEquals("$mode $size", mode == Mode.WORK, streams[0].indirectReference == streams[2].indirectReference)
             }
         }
+    }
+
+    @Test
+    fun whatIsEqualAmongLargeStreamsIsWrittenOnceInAnyOrder() {
+        val noise = String(Random(7).nextBytes(70_000), Charsets.ISO_8859_1).replace("endstream", "end-stream")
+        val kinds = listOf(RawPdf.stream(noise, FILTER), RawPdf.stream(noise.reversed(), FILTER), RawPdf.stream(noise, "$FILTER/Width 9"))
+        val orders = (0 until 81).map { order -> List(4) { order / intArrayOf(1, 3, 9, 27)[it] % 3 } }
+        for (order in orders) for (sources in 1..2) {
+            val files = order.chunked(4 / sources).mapIndexed { index, half ->
+                val extra = half.indices.joinToString(" ", "[", "]") { "${4 + it} 0 R" }
+                RawPdf.write(File(temp.root, "half$index.pdf"), CATALOG, PAGES, page("/Extra$extra"), *half.map(kinds::get).toTypedArray())
+            }
+            opened(joined(files, isSourceKept = true)) { pdf ->
+                val streams = (1..sources).flatMap { page -> pdf.getPage(page).pdfObject.getAsArray(PdfName("Extra")).let { array -> List(array.size()) { array.getAsStream(it) } } }
+                for ((stream, kind) in streams.zip(order)) {
+                    assertContent("$order $sources", if (kind == 1) noise.reversed() else noise, stream)
+                    assertEquals("$order $sources", kind == 2, stream.containsKey(PdfName("Width")))
+                }
+                assertEquals("$order $sources", order.toSet().size, streams.map { it.indirectReference.objNumber }.toSet().size)
+                assertEquals("$order $sources", emptyList<Int>(), TestPdfs.unusedIn(pdf))
+            }
+        }
+    }
+
+    @Test
+    fun theKeyOfALargeStreamIsMadeOnlyForTheNextOneLikeIt() {
+        var blocks = 0
+        fun entriesAfter(isSourceKept: Boolean, vararg streams: String): Int {
+            var entries = 0
+            blocks = 0
+            written(Mode.WORK) { target, sharing ->
+                PdfObjectSource.open(raw(CATALOG, PAGES, page("/Extra${streams.indices.joinToString(" ", "[", "]") { "${4 + it} 0 R" }}"), *streams)).use {
+                    PdfPageCopier(it, target, sharing, { blocks++ }, isSourceKept).copyPage(0)
+                }
+                entries = checkNotNull(sharing).entries
+            }
+            return entries
+        }
+
+        val (one, other) = listOf("x", "y").map { RawPdf.stream(it.repeat(70_000), FILTER) }
+        val longer = RawPdf.stream("x".repeat(70_001), FILTER)
+        assertEquals(listOf(0, 1), listOf(true, false).map { entriesAfter(it, one) })
+        assertEquals("nothing like it", listOf(0, 2), listOf(true, false).map { entriesAfter(it, one, longer) })
+        assertEquals("the same twice", listOf(1, 1), listOf(true, false).map { entriesAfter(it, one, one) })
+        assertEquals("only as long", listOf(2, 2), listOf(true, false).map { entriesAfter(it, one, other) })
+        val passes = (1..4).map { count -> entriesAfter(true, *Array(count) { one }).let { blocks - 1 } }
+        assertEquals("the first one is read again only once", listOf(1, 3, 4, 5).map { it * passes[0] }, passes)
     }
 
     @Test
@@ -416,16 +464,76 @@ class PdfPageCopierTest {
     }
 
     @Test
-    fun metadataStaysReadableAndAnUnencryptedStreamStaysSo() {
-        val source = raw(
-            CATALOG, PAGES, page("/Extra[4 0 R 5 0 R]"),
-            RawPdf.stream("<x:meta/>", "/Type/Metadata/Subtype/XML"), RawPdf.stream("open", "/Filter[/Crypt]/DecodeParms[<</Name/Identity>>]")
-        )
+    fun metadataStaysReadable() {
+        for (filter in listOf("", "/Filter/Crypt", "/Filter[/Crypt]/DecodeParms[<</Name/Identity>>]")) {
+            val source = raw(CATALOG, PAGES, page("/Extra 4 0 R"), RawPdf.stream("<x:meta/>", "/Type/Metadata/Subtype/XML$filter"))
+            assertTrue(filter, copied(source).readText(Charsets.ISO_8859_1).contains("stream\n<x:meta/>\nendstream"))
+            opened(copied(source, Mode.LOCKED)) { pdf -> assertNull(filter, pdf.getPage(1).pdfObject.getAsStream(PdfName("Extra")).get(PdfName.Filter)) }
+        }
+    }
 
-        val file = copied(source, Mode.LOCKED)
-        assertTrue(file.readText(Charsets.ISO_8859_1).contains("stream\nopen\nendstream"))
-        opened(copied(source)) { pdf ->
-            assertNull(pdf.getPage(1).pdfObject.getAsArray(PdfName("Extra")).getAsStream(0).get(PdfName.Filter))
+    @Test
+    fun noStreamKeepsACryptFilter() {
+        val packed = "7120>"
+        val plain = mapOf(
+            "/Filter/Crypt" to "", "/Filter[/Crypt]/DecodeParms[<</Name/Identity>>]" to "", "/Filter 5 0 R/DecodeParms 6 0 R" to "", "/Filter[5 0 R]/DecodeParms[6 0 R]" to "",
+            "/Filter[8 0 R]/DecodeParms 9 0 R" to "", "/Filter[/Crypt/Crypt]" to "", "/Filter 7 0 R/DecodeParms[<</Name 10 0 R>>]" to ""
+        )
+        val coded = mapOf(
+            "/Filter[/Crypt/ASCIIHexDecode]" to "", "/Filter[/Crypt/ASCIIHexDecode]/DecodeParms[<</Name/Identity>>null]" to "", "/Filter[/ASCIIHexDecode/Crypt]" to "",
+            "/Filter[8 0 R/ASCIIHexDecode]/DecodeParms[6 0 R 11 0 R]" to "[<</K 12 0 R >> ]", "/Filter[/Crypt/ASCIIHexDecode]/DecodeParms<</Name/Identity>>" to "",
+            "/Filter[/Crypt/ASCIIHexDecode]/DecodeParms[<</Name 10 0 R>>null]" to "", "/Filter[/Crypt/ASCIIHexDecode]/DecodeParms[<</Name 99 0 R>>null]" to ""
+        )
+        val others = arrayOf("/Crypt", "<</Name/Identity>>", "[/Crypt]", "5 0 R", "[6 0 R]", "/Identity", "<</K 12 0 R>>", "<</Found true>>")
+        for (mode in Mode.entries) for ((written, parameters) in plain + coded) {
+            val content = if (written in plain) "q" else packed
+            val file = copied(raw(CATALOG, PAGES, page("/Contents 4 0 R"), RawPdf.stream(content, written), *others), mode)
+            opened(file) { pdf ->
+                val stream = pdf.getPage(1).getContentStream(0)
+                assertEquals("$mode $written", if (written in plain) "q" else "q ", String(stream.bytes, Charsets.ISO_8859_1).removeSuffix("\n"))
+                assertEquals("$mode $written", if (written in plain) "/FlateDecode" else "[/ASCIIHexDecode ]", "${stream.get(PdfName.Filter)}")
+                assertEquals("$mode $written", parameters.isEmpty(), stream.get(PdfName.DecodeParms) == null)
+                if (parameters.isNotEmpty()) assertTrue(stream.getAsArray(PdfName.DecodeParms).getAsDictionary(0).getAsDictionary(PdfName("K")).getAsBool(PdfName("Found")))
+                if (mode == Mode.WORK) assertEquals(written, emptyList<Int>(), TestPdfs.unusedIn(pdf))
+            }
+        }
+    }
+
+    @Test
+    fun aStreamLockedByItsOwnFilterComesOutOpen() {
+        val large = "0 g ".repeat(50_000)
+        val locks = listOf("/Crypt" to "[<</Name/StdCF>>]", "/Crypt" to "2 0 R", "/Crypt/Crypt" to "[<</Name/Identity>><</Name/StdCF>>]", "/Crypt/Crypt" to "[3 0 R<</Name/Identity>>]")
+        for (content in listOf("q Q", large)) for ((filter, kept) in listOf("" to "/FlateDecode", "/FlateDecode" to "/FlateDecode", "/JPXDecode" to "[/JPXDecode ]")) for (lock in locks) {
+            val source = lockedByName(content, filter, lock)
+            written(Mode.WORK) { target, sharing ->
+                PdfObjectSource.open(source, password).use { PdfPageCopier(it, target, sharing).copyPage(0) }
+            }.also(RawPdf::assertStrict).let { file ->
+                opened(file) { pdf ->
+                    val stream = pdf.getPage(1).getContentStream(0)
+                    assertEquals("$lock $filter", kept, "${stream.get(PdfName.Filter)}")
+                    assertNull("$lock $filter", stream.get(PdfName.DecodeParms))
+                    assertEquals("$lock $filter", content, String(stream.getBytes(filter != "/JPXDecode"), Charsets.ISO_8859_1).trimEnd('\n'))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aStreamWhoseLockCannotBeOpenedIsMissing() {
+        for (parameters in listOf("[<</Name/Missing>>]", "[<</Name 4 0 R>>]")) {
+            val source = lockedByName("q Q", "/FlateDecode", "/Crypt" to parameters)
+            val broken = ArrayList<String?>()
+            val file = written(Mode.WORK) { target, sharing ->
+                PdfObjectSource.open(source, password).use { opened -> PdfPageCopier(opened, target, sharing, onBroken = { broken += it.message }).copyPage(0) }
+            }
+            opened(file) { pdf ->
+                assertEquals(parameters, "null", "${pdf.getPage(1).pdfObject.get(PdfName.Contents)}")
+                assertEquals(parameters, emptyList<Int>(), TestPdfs.unusedIn(pdf))
+            }
+            assertEquals(parameters, 1, broken.size)
+            assertThrows(parameters, PdfObjectSource.BrokenObjectException::class.java) {
+                written(Mode.WORK) { target, sharing -> PdfObjectSource.open(source, password).use { PdfPageCopier(it, target, sharing).copyPage(0) } }
+            }
         }
     }
 
@@ -438,15 +546,16 @@ class PdfPageCopierTest {
             repeat(2) { pdf.addNewPage().pdfObject.put(PdfName("Extra"), PdfArray(picture.makeIndirect(pdf))) }
         }
 
-        for (mode in Mode.entries) {
-            val allocated = TestMemory.allocatedBy {
-                written(mode) { target, sharing ->
-                    PdfObjectSource.open(source).use { opened ->
-                        val copier = PdfPageCopier(opened, target, sharing)
-                        for (page in opened.pages.indices) copier.copyPage(page)
-                    }
-                }
+        fun copyIn(mode: Mode) = written(mode) { target, sharing ->
+            PdfObjectSource.open(source).use { opened ->
+                val copier = PdfPageCopier(opened, target, sharing)
+                for (page in opened.pages.indices) copier.copyPage(page)
             }
+        }
+
+        for (mode in Mode.entries) {
+            copyIn(mode)
+            val allocated = TestMemory.allocatedBy { copyIn(mode) }
             assertTrue("$mode: $allocated", allocated < size / 8)
         }
     }
@@ -462,29 +571,6 @@ class PdfPageCopierTest {
         assertEquals(5, calls)
     }
 
-    @Test
-    fun theLayersOfTheCopiedPagesAreListed() {
-        val source = raw(
-            "<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[5 0 R 6 0 R 7 0 R]/D<</Name(Views)/OFF[5 0 R]/Order[5 0 R[6 0 R](Group)[(Title) 7 0 R][7 0 R]]" +
-                "/RBGroups[[5 0 R 6 0 R][7 0 R]]/Locked[6 0 R 7 0 R]>>>>>>",
-            "<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>", page("/Resources<</Properties<</A 5 0 R/B 6 0 R>>>>"), page("/Resources<</Properties<</C 7 0 R>>>>"),
-            "<</Type/OCG/Name(One)>>", "<</Type/OCG/Name(Two)>>", "<</Type/OCG/Name(Three)>>"
-        )
-
-        for (mode in Mode.entries) opened(copied(source, mode, listOf(0))) { pdf ->
-            val properties = pdf.catalog.pdfObject.getAsDictionary(PdfName.OCProperties)
-            val used = pdf.getPage(1).pdfObject.getAsDictionary(PdfName.Resources).getAsDictionary(PdfName.Properties)
-            val (one, two) = listOf("A", "B").map { used.getAsDictionary(PdfName(it)).indirectReference }
-            val configuration = properties.getAsDictionary(PdfName.D)
-            assertEquals("[$one $two]", textOf(properties.get(PdfName.OCGs)))
-            assertEquals("Views", configuration.getAsString(PdfName.Name).value)
-            assertEquals("[$one [$two] Group]", textOf(configuration.get(PdfName.Order)))
-            assertEquals("[[$one $two]]", textOf(configuration.get(PdfName.RBGroups)))
-            assertEquals("[$two]", textOf(configuration.get(PdfName.Locked)))
-            assertNull(configuration.get(PdfName.OFF))
-        }
-    }
-
     private enum class Mode { WORK, PACKED, LOCKED }
 
     private fun raw(vararg objects: String) = RawPdf.write(File(temp.root, "source.pdf"), *objects)
@@ -496,17 +582,40 @@ class PdfPageCopierTest {
         mode: Mode = Mode.WORK,
         pages: List<Int>? = null,
         ensureActive: () -> Unit = {},
+        isSourceKept: Boolean = false,
         onBroken: (PdfObjectSource.BrokenObjectException) -> Unit = { throw it }
     ): File = written(mode) { target, sharing ->
         PdfObjectSource.open(source).use { opened ->
-            val copier = PdfPageCopier(opened, target, sharing, ensureActive, onBroken)
+            val copier = PdfPageCopier(opened, target, sharing, ensureActive, isSourceKept, onBroken = onBroken)
             for (page in pages ?: opened.pages.indices) copier.copyPage(page)
-            copier.finish()
         }
     }.also(RawPdf::assertStrict)
 
-    private fun joined(sources: List<File>): File = written(Mode.WORK) { target, sharing ->
-        for (source in sources) PdfObjectSource.open(source).use { PdfPageCopier(it, target, sharing).copyPage(0) }
+    private fun lockedByName(content: String, filter: String, lock: Pair<String, String>): File {
+        val file = File(temp.root, "locked.pdf")
+        fun textOf(text: String) = PdfByteText().apply { add(text) }
+        val data = content.toByteArray().let { if (filter == "/FlateDecode") packed(it) else it }
+        PdfDocumentWriter(file, password = password).use { target ->
+            for (referred in listOf("[3 0 R]", "<</Name/StdCF>>", "/StdCF")) target.writeObject(target.newNumber(), textOf(referred))
+            val number = target.newNumber()
+            target.beginStream(number, textOf("<</Filter[${lock.first}$filter]/DecodeParms ${lock.second}"), compresses = false, encrypts = true, size = data.size)
+            target.append(data, 0, data.size)
+            target.endStream()
+            target.writePage(textOf("<</Type/Page/MediaBox[0 0 100 100]/Resources<<>>/Contents $number 0 R"))
+            target.finish()
+        }
+        return file
+    }
+
+    private fun packed(content: ByteArray): ByteArray = ByteArrayOutputStream().also { out -> DeflaterOutputStream(out).use { it.write(content) } }.toByteArray()
+
+    private fun joined(files: List<File>, isSourceKept: Boolean = false): File = written(Mode.WORK) { target, sharing ->
+        val sources = files.map(PdfObjectSource::open)
+        for (source in sources) {
+            PdfPageCopier(source, target, sharing, isSourceKept = isSourceKept).copyPage(0)
+            if (!isSourceKept) source.close()
+        }
+        sources.forEach(PdfObjectSource::close)
     }.also(RawPdf::assertStrict)
 
     private fun written(mode: Mode, copy: (PdfDocumentWriter, PdfContentTable?) -> Unit): File {
@@ -518,7 +627,7 @@ class PdfPageCopierTest {
         return out
     }
 
-    private fun opened(file: File, check: (PdfDocument) -> Unit) =
+    private fun <T> opened(file: File, check: (PdfDocument) -> T): T =
         PdfDocument(PdfReader(file.path, ReaderProperties().setPassword(password))).use(check)
 
     private fun textOf(value: PdfObject): String = "$value".replace(" ]", "]")
@@ -530,5 +639,6 @@ class PdfPageCopierTest {
         const val CATALOG = "<</Type/Catalog/Pages 2 0 R>>"
         const val PAGES = "<</Type/Pages/Kids[3 0 R]/Count 1>>"
         const val FILTER = "/Filter/DCTDecode"
+        const val LAYER = "/PieceInfo<</hureelee81reepdf<</LastModified(D:20260101)/Private<</Layer true>>>>>>"
     }
 }

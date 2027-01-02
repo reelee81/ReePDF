@@ -1,23 +1,17 @@
 package hu.reelee81.reepdf.pdf
 
-import com.itextpdf.io.source.PdfTokenizer
-import com.itextpdf.io.source.RandomAccessFileOrArray
-import com.itextpdf.io.source.RandomAccessSourceFactory
 import com.itextpdf.kernel.colors.ColorConstants
 import com.itextpdf.kernel.font.PdfFontFactory
 import com.itextpdf.kernel.geom.PageSize
 import com.itextpdf.kernel.geom.Rectangle
 import com.itextpdf.kernel.geom.Vector
-import com.itextpdf.kernel.pdf.PdfArray
 import com.itextpdf.kernel.pdf.PdfDictionary
 import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfIndirectReference
 import com.itextpdf.kernel.pdf.PdfName
 import com.itextpdf.kernel.pdf.PdfNumber
-import com.itextpdf.kernel.pdf.PdfObject
 import com.itextpdf.kernel.pdf.PdfPage
 import com.itextpdf.kernel.pdf.PdfReader
-import com.itextpdf.kernel.pdf.PdfResources
 import com.itextpdf.kernel.pdf.PdfStream
 import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas
@@ -27,9 +21,9 @@ import com.itextpdf.kernel.pdf.canvas.parser.data.IEventData
 import com.itextpdf.kernel.pdf.canvas.parser.data.PathRenderInfo
 import com.itextpdf.kernel.pdf.canvas.parser.data.TextRenderInfo
 import com.itextpdf.kernel.pdf.canvas.parser.listener.IEventListener
-import com.itextpdf.kernel.pdf.canvas.parser.util.PdfCanvasParser
 import com.itextpdf.kernel.pdf.xobject.PdfFormXObject
 import hu.reelee81.reepdf.core.NupBox
+import hu.reelee81.reepdf.core.PdfTokens
 import java.io.File
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -776,16 +770,16 @@ class PdfEditProjectionTest {
     }
 
     @Test
-    fun anEditAddsNoLevelToAPageThatAlreadyPlacesForms() {
+    fun aPageThatAlreadyPlacesFormsGetsOneLevelDeeperAtItsFirstSaveOnly() {
         var source = nestedFormSource()
         assertEquals(2, maxDepth(source))
-        assertEquals(2, maxDepth(buildNup(source, flatten = true)))
+        assertEquals(3, maxDepth(buildNup(source, flatten = true)))
 
-        for (round in 1..3) {
+        for (round in 1..6) {
             val projected = projectStroke(source, round)
             PdfDocument(PdfReader(projected)).use { pdf -> assertNull(contentForm(pdf.getPage(1))) }
             val exported = buildNup(projected, flatten = true)
-            assertEquals("edit in round $round", 2, maxDepth(exported))
+            assertEquals("edit in round $round", 3, maxDepth(exported))
             assertEquals("strokes in round $round", round, strokeCount(exported))
             val texts = textPositions(exported, 1)
             assertTrue(texts.containsKey("OUTER"))
@@ -795,7 +789,7 @@ class PdfEditProjectionTest {
     }
 
     @Test
-    fun wrapperFormsLeftByEarlierSavesAreMergedIntoTheSheet() {
+    fun wrapperFormsLeftByEarlierSavesGetOneLevelDeeperOnce() {
         var exported = buildNup(groupSource(), flatten = true)
         repeat(3) {
             val wrapped = temporary.newFile()
@@ -808,29 +802,122 @@ class PdfEditProjectionTest {
             exported = wrapped
         }
         assertEquals(4, maxDepth(exported))
-        val rebuilt = buildNup(exported, flatten = true)
-        assertEquals(1, maxDepth(rebuilt))
-        assertTrue(textPositions(rebuilt, 1).containsKey("SOURCE 1"))
+        for (round in 1..4) {
+            exported = reload(buildNup(exported, flatten = true))
+            assertEquals("round $round", 5, maxDepth(exported))
+            assertTrue(textPositions(exported, 1).containsKey("SOURCE 1"))
+        }
     }
 
     @Test
-    fun layersFromEarlierSavesAreMergedIntoOneFormNextToTheContent() {
-        var source = groupSource()
-        for (round in 1..6) {
-            val exported = buildNup(projectStroke(source, round), flatten = true)
-            assertEquals("depth in round $round", 1, maxDepth(exported))
-            assertEquals("strokes in round $round", round, strokeCount(exported))
-            assertTrue(textPositions(exported, 1).containsKey("SOURCE 1"))
-            PdfDocument(PdfReader(exported)).use { pdf ->
-                val page = pdf.getPage(1)
-                val forms = page.pdfObject.getAsDictionary(PdfName.Resources).getAsDictionary(PdfName.XObject)
-                val merged = forms.keySet().count { privateData(forms.getAsStream(it))?.getAsBool(PdfName("Merged")) == true }
-                assertEquals("forms in round $round", minOf(round + 1, 3), forms.size())
-                assertEquals("merged forms in round $round", if (round >= 3) 1 else 0, merged)
-                assertEquals("saves in round $round", if (round == 1) 2 else 3, saveDepth(page))
+    fun layersFromEarlierSavesStayNextToTheContent() {
+        for (matrix in listOf(rotatedHalf, doubleArrayOf(1.0, 0.0, 0.0, 1.0, 0.0, 0.0))) {
+            var source = groupSource()
+            for (round in 1..20) {
+                val exported = TestSheets.flat(projectStroke(source, round, matrix), temporary.newFile(), matrix)
+                assertEquals("depth in round $round", 1, maxDepth(exported))
+                assertEquals("strokes in round $round", round, strokeCount(exported))
+                assertTrue(textPositions(exported, 1).containsKey("SOURCE 1"))
+                PdfDocument(PdfReader(exported)).use { pdf ->
+                    val page = pdf.getPage(1)
+                    assertEquals("forms in round $round", round + 1, page.pdfObject.getAsDictionary(PdfName.Resources).getAsDictionary(PdfName.XObject).size())
+                    assertEquals("only a new place saves the state once more, in round $round", if (matrix === rotatedHalf) round + 2 else 3, saveDepth(page.contentBytes))
+                }
+                assertEquals("only the last one can be erased", round - 1, strokeCount(erase(exported, null)!!))
+                source = reload(exported)
             }
-            source = reload(exported)
         }
+    }
+
+    @Test
+    fun aDrawingOfAnEarlierSaveIsWrittenOnceHoweverOftenItsSheetComesBack() {
+        val sheet = TestSheets.flat(projectStroke(groupSource(), 1), temporary.newFile(), rotatedHalf)
+        val fourTimes = temporary.newFile()
+        PdfDocument(PdfWriter(fourTimes)).use { out -> repeat(4) { PdfDocument(PdfReader(sheet)).use { it.copyPagesTo(1, 1, out) } } }
+        fun layersIn(file: File): Int = PdfDocument(PdfReader(file)).use { pdf -> (1 until pdf.numberOfPdfObjects).count { (pdf.getPdfObject(it) as? PdfStream)?.let(PdfEditProjection::isEditLayer) == true } }
+
+        assertEquals("the import does not know that they are one", 4, layersIn(fourTimes))
+        assertEquals(1, layersIn(TestSheets.flat(fourTimes, temporary.newFile(), rotatedHalf)))
+        var source = fourTimes
+        for (page in 1..4) source = projectEdit(source, "EDIT $page", page)
+        val exported = TestSheets.flat(source, temporary.newFile(), rotatedHalf)
+        assertEquals("the one they share and a new one for each page", 5, layersIn(exported))
+        val cleared = erase(exported, setOf(2))!!
+        assertEquals(listOf(true, false, true, true), (1..4).map { "EDIT $it" in textPositions(cleared, it) })
+        assertEquals(1, strokeCount(cleared))
+    }
+
+    @Test
+    fun aSheetSavedAgainInItsPlaceIsTheSame() {
+        val inPlace = doubleArrayOf(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        fun contentOf(file: File) = PdfDocument(PdfReader(file)).use { String(it.getPage(1).contentBytes, Charsets.ISO_8859_1) }
+        var exported = TestSheets.flat(projectStroke(groupSource(), 1, inPlace), temporary.newFile(), inPlace)
+        val first = contentOf(exported)
+        repeat(3) {
+            exported = TestSheets.flat(reload(exported), temporary.newFile(), inPlace)
+            assertEquals(first, contentOf(exported))
+        }
+    }
+
+    @Test
+    fun aSheetKnowsHowMuchTheEditorHasAddedToIt() {
+        val sheet = reload(buildNup(makeSource(1), flatten = true))
+        var source = sheet
+        for (round in 1..3) {
+            source = projectEdit(source, "EDIT $round", 1)
+            PdfDocument(PdfReader(source)).use { pdf ->
+                val page = pdf.getPage(1)
+                val (own, added) = List(page.contentStreamCount) { page.getContentStream(it).bytes }
+                assertEquals(base(page)!!.getAsNumber(PdfName("Length")).intValue(), own.size)
+                assertEquals(added.size, privateData(page.pdfObject)!!.getAsNumber(PdfName("Added")).intValue())
+                assertTrue("a sheet leaves nothing open but a text that clips", String(added, Charsets.ISO_8859_1).startsWith("BT\nET\nq\n"))
+            }
+            assertEquals("round $round", 1, maxDepth(buildNup(source, flatten = true)) - maxDepth(makeSource(1)) - 1)
+        }
+
+        val restored = temporary.newFile()
+        assertEquals(1, projectFile(source, erase(buildNup(source), null)!!, restored))
+        PdfDocument(PdfReader(restored)).use { pdf ->
+            val page = pdf.getPage(1)
+            assertEquals(1, page.contentStreamCount)
+            assertEquals(setOf("Base"), privateData(page.pdfObject)!!.keySet().mapTo(HashSet()) { it.value })
+        }
+        assertEquals(maxDepth(buildNup(sheet, flatten = true)), maxDepth(buildNup(restored, flatten = true)))
+    }
+
+    @Test
+    fun whatAnotherFileToldOfTheEditorIsForgottenAtTheFirstEdit() {
+        val sheet = reload(buildNup(makeSource(1), flatten = true))
+        val changed = temporary.newFile()
+        PdfDocument(PdfReader(sheet), PdfWriter(changed)).use { pdf -> pdf.getPage(1).getContentStream(0).apply { setData("0.5 0 0 0.5 0 0 cm\n".toByteArray() + bytes) } }
+        for ((source, streams) in listOf(makeSource(1) to 2, nestedFormSource() to 3, sheet to 2, changed to 3)) {
+            val told = temporary.newFile()
+            PdfDocument(PdfReader(source), PdfWriter(told)).use { pdf ->
+                PdfEditProjection.writablePrivateData(pdf.getPage(1).pdfObject).apply {
+                    put(PdfName("Added"), PdfNumber(5))
+                    put(PdfName("Wrap"), PdfStream("q".toByteArray()).makeIndirect(pdf))
+                }
+            }
+            PdfDocument(PdfReader(projectEdit(told, "EDIT", 1))).use { pdf ->
+                val page = pdf.getPage(1)
+                val data = privateData(page.pdfObject)!!
+                assertEquals(streams, page.contentStreamCount)
+                assertEquals(if (source === sheet) page.getContentStream(1).bytes.size else null, data.getAsNumber(PdfName("Added"))?.intValue())
+                assertEquals("only what is not ours is saved from the edit", streams == 3, data.containsKey(PdfName("Wrap")))
+            }
+        }
+    }
+
+    @Test
+    fun whatTheEditorPutsOnAPageHasANameNobodyElseAsksFor() {
+        fun names(source: File): List<String> = PdfDocument(PdfReader(projectEdit(source, "EDIT", 1))).use { pdf ->
+            pdf.getPage(1).pdfObject.getAsDictionary(PdfName.Resources).getAsDictionary(PdfName.XObject).keySet().map { it.value }.sorted()
+        }
+        val sheet = buildNup(makeSource(1), flatten = true)
+
+        assertEquals("the content of the page and the edit", listOf("ReePDF1", "ReePDF2"), names(makeSource(1)))
+        assertEquals("an edit beside the parts of another program", listOf("Fm1", "ReePDF1"), names(nestedFormSource()))
+        assertEquals("a second part of a sheet of ours", listOf("ReePDF1", "ReePDF2"), names(reload(sheet)))
     }
 
     @Test
@@ -856,7 +943,7 @@ class PdfEditProjectionTest {
     }
 
     @Test
-    fun theEraserRemovesOnlyTheCurrentEditNextToMergedLayers() {
+    fun theEraserRemovesOnlyTheCurrentEditNextToTheEarlierOnes() {
         var source = groupSource()
         repeat(3) { source = reload(buildNup(projectStroke(source, it + 1), flatten = true)) }
         val projected = projectStroke(source, 4)
@@ -918,63 +1005,6 @@ class PdfEditProjectionTest {
         }
     }
 
-    @Test
-    fun aDissolvedWrapperKeepsItsBoundingBoxClipInValidContent() {
-        val source = temporary.newFile()
-        PdfDocument(PdfWriter(source)).use { pdf ->
-            val inner = PdfFormXObject(Rectangle(PageSize.A4))
-            PdfCanvas(inner, pdf).beginText().setFontAndSize(PdfFontFactory.createFont(), 12f)
-                .moveText(40.0, 780.0).showText("SOURCE 1").endText()
-            val wrapper = PdfFormXObject(Rectangle(20f, 30f, 400f, 500f))
-            wrapper.pdfObject.put(PdfName.Matrix, PdfArray(doubleArrayOf(0.9, 0.0, 0.0, 0.9, 5.0, 7.0)))
-            PdfCanvas(wrapper, pdf).addXObjectWithTransformationMatrix(inner, 1f, 0f, 0f, 1f, 0f, 0f)
-            PdfCanvas(pdf.addNewPage(PageSize.A4)).addXObjectWithTransformationMatrix(wrapper, 1f, 0f, 0f, 1f, 0f, 0f)
-        }
-        val flat = buildNup(source, flatten = true)
-        PdfDocument(PdfReader(flat)).use { pdf ->
-            val page = pdf.getPage(1)
-            assertFalse(PdfCopySupport.scanContent(page.contentBytes, page.resources.pdfObject).broken)
-            assertEquals(1, page.pdfObject.getAsDictionary(PdfName.Resources).getAsDictionary(PdfName.XObject).size())
-        }
-        val nested = textPositions(buildNup(source), 1)
-        val flatTexts = textPositions(flat, 1)
-        assertEquals(nested.keys, flatTexts.keys)
-        for ((text, position) in nested) assertArrayEquals(text, position, flatTexts.getValue(text), 0.01f)
-    }
-
-    @Test
-    fun aClipAndMatrixSharedByPlacedItemsAreWrittenOnceOnTheSheet() {
-        val source = temporary.newFile()
-        PdfDocument(PdfWriter(source)).use { pdf ->
-            val font = PdfFontFactory.createFont()
-            val page = pdf.addNewPage(PageSize.A4)
-            val names = (1..3).map { number ->
-                val form = PdfFormXObject(Rectangle(PageSize.A4))
-                PdfCanvas(form, pdf).beginText().setFontAndSize(font, 12f)
-                    .moveText(40.0, 700.0 - number * 50).showText("FORM $number").endText()
-                page.resources.addForm(form).value
-            }
-            val content = "q\n0.8 0 0 0.8 30 40 cm\n20 20 400 600 re W n\n" +
-                names.joinToString("") { "/$it Do\n10 10 m 300 300 l S\n" } + "Q\n"
-            page.getContentStream(0).setData(content.toByteArray(Charsets.ISO_8859_1))
-        }
-        val flat = buildNup(source, flatten = true)
-        PdfDocument(PdfReader(flat)).use { pdf ->
-            val text = String(pdf.getPage(1).contentBytes, Charsets.ISO_8859_1)
-            assertEquals(2, Regex("""W n""").findAll(text).count())
-            assertEquals(1, Regex("""0\.8 0 0 0\.8 30 40 cm""").findAll(text).count())
-        }
-        val nested = buildNup(source)
-        val expected = paths(nested)
-        val actual = paths(flat)
-        assertEquals(expected.size, actual.size)
-        for (index in expected.indices) assertArrayEquals(expected[index].second, actual[index].second, 0.01)
-        val nestedTexts = textPositions(nested, 1)
-        val flatTexts = textPositions(flat, 1)
-        assertEquals(nestedTexts.keys, flatTexts.keys)
-        for ((text, position) in nestedTexts) assertArrayEquals(text, position, flatTexts.getValue(text), 0.01f)
-    }
-
     @Test(timeout = 20_000)
     fun aPageWhoseFormsBranchIntoEachOtherFallsBackInsteadOfExploding() {
         val source = temporary.newFile()
@@ -1027,9 +1057,9 @@ class PdfEditProjectionTest {
         return file
     }
 
-    private fun projectStroke(source: File, round: Int): File {
+    private fun projectStroke(source: File, round: Int, matrix: DoubleArray = rotatedHalf): File {
         val edited = temporary.newFile()
-        PdfDocument(PdfReader(buildNup(source, flatten = true)), PdfWriter(edited)).use { pdf ->
+        PdfDocument(PdfReader(TestSheets.flat(source, temporary.newFile(), matrix)), PdfWriter(edited)).use { pdf ->
             val page = pdf.getPage(1)
             PdfCanvas(page.newContentStreamAfter(), page.resources, pdf)
                 .moveTo(100.0, 100.0 + round * 20.0).lineTo(300.0, 120.0 + round * 20.0).stroke()
@@ -1077,23 +1107,14 @@ class PdfEditProjectionTest {
         return paths
     }
 
-    private fun saveDepth(page: PdfPage): Int {
+    private fun saveDepth(content: ByteArray): Int {
+        val tokens = PdfTokens(content)
         var depth = 0
-        var deepest = 0
-        for (index in 1..page.contentStreamCount) {
-            val tokenizer = PdfTokenizer(RandomAccessFileOrArray(RandomAccessSourceFactory().createSource(page.getContentStream(index - 1).bytes)))
-            tokenizer.use {
-                val parser = PdfCanvasParser(tokenizer, PdfResources(PdfDictionary()))
-                val operands = ArrayList<PdfObject>()
-                while (parser.parse(operands).isNotEmpty()) {
-                    when (operands.last().toString()) {
-                        "q" -> deepest = maxOf(deepest, ++depth)
-                        "Q" -> depth--
-                    }
-                }
-            }
+        return generateSequence { tokens.nextOperator() }.maxOf { operator ->
+            if (operator == "q") depth++
+            if (operator == "Q") depth--
+            depth
         }
-        return deepest
     }
 
     private fun reload(file: File): File {

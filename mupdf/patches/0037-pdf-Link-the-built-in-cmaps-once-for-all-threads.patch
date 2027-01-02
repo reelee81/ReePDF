@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: reelee81 <reelee81@gmail.com>
+Date: Fri, 1 Jan 2027 00:45:00 +0100
+Subject: [PATCH 37/45] pdf: Link the built-in cmaps once for all threads.
+
+A built-in cmap that extends another one was linked to it when it was first
+loaded: the pointer was set first and the code space copied after it. All
+threads share these cmaps, so another thread could find the pointer set and
+use the cmap before it had its code space, and the text it drew came out as
+other characters. All of them are now linked at once, before the first one
+is used, by pthread_once(), like the AES tables.
+
+Modified for ReePDF on 2027-01-01.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ source/pdf/pdf-cmap-load.c | 47 ++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 45 insertions(+), 2 deletions(-)
+
+diff --git a/source/pdf/pdf-cmap-load.c b/source/pdf/pdf-cmap-load.c
+index 4cb427a..240a692 100644
+--- a/source/pdf/pdf-cmap-load.c
++++ b/source/pdf/pdf-cmap-load.c
+@@ -25,6 +25,7 @@
+ 
+ #include "cmaps/TrueType-UCS2.h"
+ 
++#include <pthread.h>
+ #include <string.h>
+ 
+ static pdf_cmap *
+@@ -295,8 +296,8 @@ static pdf_cmap *table[] = {
+ 	&cmap_V,
+ };
+ 
+-pdf_cmap *
+-pdf_load_builtin_cmap(fz_context *ctx, const char *name)
++static pdf_cmap *
++find_builtin_cmap(const char *name)
+ {
+ 	int r = nelem(table)-1;
+ 	int l = 0;
+@@ -314,6 +315,48 @@ pdf_load_builtin_cmap(fz_context *ctx, const char *name)
+ 	return NULL;
+ }
+ 
++/* Many built-in cmaps extend another one, and take its code space when they
++ * have none. All threads share them, so this is not done when one of them is
++ * loaded, but for all of them at once, before the first one is used. */
++static void
++link_builtin_cmap(pdf_cmap *cmap)
++{
++	pdf_cmap *usecmap;
++	int i;
++
++	if (!cmap->usecmap_name[0] || cmap->usecmap)
++		return;
++	usecmap = find_builtin_cmap(cmap->usecmap_name);
++	if (!usecmap)
++		return;
++	link_builtin_cmap(usecmap);
++	cmap->usecmap = usecmap;
++	if (cmap->codespace_len == 0)
++	{
++		cmap->codespace_len = usecmap->codespace_len;
++		for (i = 0; i < usecmap->codespace_len; i++)
++			cmap->codespace[i] = usecmap->codespace[i];
++	}
++}
++
++static void
++link_builtin_cmaps(void)
++{
++	int i;
++
++	for (i = 0; i < (int)nelem(table); i++)
++		link_builtin_cmap(table[i]);
++}
++
++static pthread_once_t builtin_cmaps_once = PTHREAD_ONCE_INIT;
++
++pdf_cmap *
++pdf_load_builtin_cmap(fz_context *ctx, const char *name)
++{
++	pthread_once(&builtin_cmaps_once, link_builtin_cmaps);
++	return find_builtin_cmap(name);
++}
++
+ #endif
+ 
+ pdf_cmap *

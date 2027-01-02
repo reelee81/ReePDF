@@ -31,11 +31,15 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
-class PdfOptionalContentFilterTest {
+@RunWith(Parameterized::class)
+class PdfOptionalContentFilterTest(private val importsAlone: Boolean) {
     @get:Rule
     val temporary = TemporaryFolder()
 
@@ -431,6 +435,7 @@ class PdfOptionalContentFilterTest {
         }
 
     private fun annotate(pdf: PdfDocument, subtype: PdfName, y: Float, appearance: PdfFormXObject, layer: IPdfOCG? = null) {
+        assumeFalse("the new way does not draw annotations yet", importsAlone)
         val annotation = PdfDictionary().apply {
             put(PdfName.Type, PdfName.Annot)
             put(PdfName.Subtype, subtype)
@@ -460,8 +465,9 @@ class PdfOptionalContentFilterTest {
         val folder = temporary.newFolder()
         val incoming = File(folder, "incoming.pdf").apply { writeBytes(original) }
         val parts = PdfSourceParts.empty(File(folder, "source_temp"))
-        val inputs = PdfSourceParts.Inputs(incoming = listOf(PdfSourceParts.Incoming(incoming, null)), copierDir = folder)
         val plan = SourcePartPlan.append(parts.layout, listOf(SourcePartPlan.Piece.Incoming(0, 0, 0)))
+        if (importsAlone) return PdfImportSource.open(incoming, null, "no pages").use { parts.add(plan, it, NoProgress) }.file(0).readBytes()
+        val inputs = PdfSourceParts.Inputs(incoming = listOf(PdfSourceParts.Incoming(incoming, null)), copierDir = folder)
         return parts.write(plan, 1, NoProgress, inputs).file(0).readBytes()
     }
 
@@ -493,5 +499,11 @@ class PdfOptionalContentFilterTest {
             return start
         }
         return -1
+    }
+
+    companion object {
+        @JvmStatic
+        @Parameterized.Parameters(name = "alone: {0}")
+        fun ways() = listOf(false, true)
     }
 }

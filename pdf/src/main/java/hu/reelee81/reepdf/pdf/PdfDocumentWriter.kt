@@ -12,8 +12,6 @@ internal class PdfDocumentWriter(
     password: ByteArray? = null,
     private val producer: String? = null
 ) : Closeable {
-    val layers = PdfLayerList()
-
     private var cipher = password?.let(::PdfCipher)
     private val output = PdfFileOutput(file)
     private val compressor = Deflater(Deflater.BEST_SPEED)
@@ -127,7 +125,7 @@ internal class PdfDocumentWriter(
         writeObject(root, textOf("<</Type/Pages/Count $pageCount/Kids[", groups))
         if (memberCount > 0) writeMembers()
 
-        val catalog = writeDirect("<</Type/Catalog/Pages $root 0 R${layers.entry()}>>")
+        val catalog = writeDirect("<</Type/Catalog/Pages $root 0 R>>")
         val info = producer?.let {
             val now = PdfTexts.now()
             val maker = if (cipher == null) "/Producer${PdfTexts.of(it)}" else ""

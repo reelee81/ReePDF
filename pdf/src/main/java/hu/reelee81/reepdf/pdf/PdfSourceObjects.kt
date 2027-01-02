@@ -1,10 +1,10 @@
 package hu.reelee81.reepdf.pdf
 
 import hu.reelee81.reepdf.core.PdfArray
-import hu.reelee81.reepdf.core.PdfBoolean
 import hu.reelee81.reepdf.core.PdfDictionary
 import hu.reelee81.reepdf.core.PdfIndirectReference
 import hu.reelee81.reepdf.core.PdfName
+import hu.reelee81.reepdf.core.PdfNull
 import hu.reelee81.reepdf.core.PdfNumber
 import hu.reelee81.reepdf.core.PdfObject
 import java.util.BitSet
@@ -13,7 +13,10 @@ internal class PdfSourceForm(val number: Int, private val objects: PdfSourceObje
     val dictionary: PdfDictionary get() = read ?: (objects.stream(PdfIndirectReference(number))?.read ?: PdfDictionary()).also { read = it }
 }
 
-internal class PdfSourceObjects(private val source: PdfObjectSource) {
+internal class PdfSourceObjects(
+    private val source: PdfObjectSource,
+    private val onBroken: (PdfObjectSource.BrokenObjectException) -> Unit = { throw it }
+) {
     private class Entry(val number: Int, val value: PdfObject, val isStream: Boolean, val size: Int)
 
     private class Content(val number: Int, val text: PdfByteText, val isWhole: Boolean)
@@ -25,14 +28,24 @@ internal class PdfSourceObjects(private val source: PdfObjectSource) {
     private var latest: Content? = null
     private var passing = PdfByteText()
 
+    val count: Int get() = source.objectCount
+
+    fun catalogEntry(name: PdfName): PdfObject? = value(dictionary(PdfIndirectReference(source.catalog))?.get(name))
+
     fun value(of: PdfObject?): PdfObject? = if (of is PdfIndirectReference) entry(of)?.value else of
 
     fun dictionary(of: PdfObject?): PdfDictionary? =
         (if (of is PdfIndirectReference) entry(of)?.takeUnless { it.isStream }?.value else of) as? PdfDictionary
 
-    fun name(of: PdfObject?): String? = (value(of) as? PdfName)?.value
+    fun dictionaries(of: PdfObject?): List<PdfObject> = when (val value = value(of)) {
+        is PdfDictionary -> listOfNotNull(of)
+        is PdfArray -> value.filter { value(it) is PdfDictionary }
+        else -> emptyList()
+    }
 
-    fun isTrue(of: PdfObject?): Boolean = (value(of) as? PdfBoolean)?.value == true
+    fun placeOf(of: PdfObject?): Int = (of as? PdfIndirectReference)?.let(::entry)?.number ?: 0
+
+    fun name(of: PdfObject?): String? = (value(of) as? PdfName)?.value
 
     fun number(of: PdfObject?): PdfNumber? = value(of) as? PdfNumber
 
@@ -65,6 +78,8 @@ internal class PdfSourceObjects(private val source: PdfObjectSource) {
     fun privateData(dictionary: PdfDictionary): PdfDictionary? =
         dictionary(dictionary[PIECE_INFO])?.let { dictionary(it[APP]) }?.let { dictionary(it[PRIVATE]) }
 
+    fun wholeContent(streams: List<Int>): PdfByteText = PdfByteText().also { PdfPageContent(source, streams).readInto(it, Int.MAX_VALUE) }
+
     fun content(number: Int, limit: Int): PdfByteText? =
         contentIn(PdfByteText(), number, limit)?.also { if (it === passing) passing = PdfByteText() }
 
@@ -88,9 +103,12 @@ internal class PdfSourceObjects(private val source: PdfObjectSource) {
         return null
     }
 
-    private fun load(number: Int): Entry {
+    private fun load(number: Int): Entry = try {
         source.loadObject(number, loaded)
-        return Entry(number, loaded.toObject(), loaded.isStream, loaded.textSize)
+        Entry(number, loaded.toObject(), loaded.isStream, loaded.textSize)
+    } catch (e: PdfObjectSource.BrokenObjectException) {
+        onBroken(e)
+        Entry(number, PdfNull, isStream = false, size = 0)
     }
 
     private companion object {

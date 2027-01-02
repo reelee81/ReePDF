@@ -165,22 +165,25 @@ class PdfSharingFlowTest {
 
     @Test
     fun noOperationTakesALargeImageIntoMemory() {
-        val picture = Random(9).nextBytes(3000 * 2000)
-        import(List(2) { label() })
-        val label = label(annotated = true, picture = picture)
-        assertTrue(label.length() > picture.size)
-        fun check(name: String, operation: () -> Unit) {
-            val allocated = TestMemory.allocatedBy(operation)
-            assertTrue("$name: $allocated bytes", allocated < picture.size / 2)
+        fun takenWith(picture: ByteArray?): Map<String, Long> {
+            val label = label(annotated = true, picture = picture)
+            assertTrue(label.length() > (picture?.size ?: 0))
+            lateinit var source: PdfSourceParts
+            val imported = TestMemory.allocatedBy { source = import(List(2) { label }) }
+            val laidOut = TestMemory.allocatedBy { build(source, 2, single) }
+            val edited = save(PdfMarkSave.Plan(added = mapOf(0 to listOf(pen("first")))))
+            return mapOf(
+                "import" to imported,
+                "layout" to laidOut,
+                "edit" to TestMemory.allocatedBy { project(edited) },
+                "save" to TestMemory.allocatedBy { runBlocking { export(password = null).execute {} } },
+                "extracted page" to TestMemory.allocatedBy { PdfPageExtract.write(nup(), 2, File(dir, "page.pdf")) }
+            )
         }
 
-        lateinit var source: PdfSourceParts
-        check("import") { source = import(List(2) { label }) }
-        check("layout") { build(source, 2, single) }
-        val edited = save(PdfMarkSave.Plan(added = mapOf(0 to listOf(pen("first")))))
-        check("edit") { project(edited) }
-        check("save") { runBlocking { export(password = null).execute {} } }
-        check("extracted page") { PdfPageExtract.write(nup(), 2, File(dir, "page.pdf")) }
+        takenWith(picture = null)
+        val picture = Random(9).nextBytes(3000 * 2000)
+        for ((name, allocated) in takenWith(picture)) assertTrue("$name: $allocated bytes", allocated < picture.size / 2)
     }
 
     @Test

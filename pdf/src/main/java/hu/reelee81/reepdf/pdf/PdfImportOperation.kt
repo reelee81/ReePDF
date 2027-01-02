@@ -25,6 +25,7 @@ class PdfImportOperation(
     private val progress: PdfLayoutChangeOperation.Progress,
     private val imageToPdf: (image: File, ensureActive: () -> Unit) -> File,
     private val repair: Repair = Repair(PdfMuPdfRepair::withRepairedParts),
+    private val noPages: String? = null,
     private val warn: (message: String, error: Throwable) -> Unit = { _, _ -> }
 ) {
     class Source(
@@ -103,28 +104,35 @@ class PdfImportOperation(
                     val warnings = ArrayList<PdfImportWarning>()
                     val ownRotations = ArrayList<OwnRotations>()
                     val knownPages = input.sources.map { if (it.isImage) 1 else it.pages }
+                    val adding = noPages?.let { PdfImportParts(files, it, tracker, ensureActive) }
+                    fun add(pdf: File, password: ByteArray?, laterPages: Int, loss: Loss): Boolean {
+                        val added = adding?.add(pdf, password, laterPages) ?: return false
+                        loss.skippedPages = added.lostPages
+                        loss.earlierRevision = added.isEarlier
+                        return ownRotations.add(OwnRotations(added.first, added.quarterTurns))
+                    }
                     for ((index, source) in input.sources.withIndex()) {
                         val loss = Loss()
                         val laterPages = knownPages.drop(index + 1).sum()
                         if (source.isImage) {
                             val imagePdf = imageToPdf(source.file, ensureActive)
                             try {
-                                append(listOf(imagePdf), null, laterPages, tracker, loss, ownRotations)
+                                if (!add(imagePdf, null, laterPages, loss)) append(listOf(imagePdf), null, laterPages, tracker, loss, ownRotations)
                             } finally {
                                 runCatching { imagePdf.delete() }
                             }
-                        } else {
+                        } else if (!add(source.file, source.password, laterPages, loss)) {
                             appendOrRepair(source, laterPages, tracker, ensureActive, loss, ownRotations)
                         }
                         loss.warningFor(source.name)?.let(warnings::add)
                         runCatching { source.file.delete() }
 
-                        val grownTotal = sourcePageCount()
+                        val grownTotal = adding?.parts?.total ?: sourcePageCount()
                         rotation = SourcePageArrays.rotationsGrown(rotation, grownTotal)
                         position = SourcePageArrays.positionsSized(position, grownTotal, input.defaultPosition)
                     }
 
-                    val source = PdfSourceParts.open(files.sourceDir)
+                    val source = adding?.parts ?: PdfSourceParts.open(files.sourceDir)
                     val total = source.total
                     rotation = SourcePageArrays.rotationsSized(rotation, total)
                     for (own in ownRotations) rotation = SourcePageArrays.withOwnRotations(rotation, own.first, own.quarterTurns)

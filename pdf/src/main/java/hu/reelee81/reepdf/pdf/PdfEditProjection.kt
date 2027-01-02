@@ -8,6 +8,7 @@ import com.itextpdf.kernel.pdf.PdfDate
 import com.itextpdf.kernel.pdf.PdfDictionary
 import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfName
+import com.itextpdf.kernel.pdf.PdfNumber
 import com.itextpdf.kernel.pdf.PdfObject
 import com.itextpdf.kernel.pdf.PdfOutputStream
 import com.itextpdf.kernel.pdf.PdfPage
@@ -49,8 +50,9 @@ object PdfEditProjection {
     private val PIECE_NAME = PdfName(PdfPrivateNames.APP)
     private val BASE = PdfName(PdfPrivateNames.BASE)
     private val LAYER_FORM = PdfName(PdfPrivateNames.LAYER_FORM)
-    private val CONTENT_FORM = PdfName("ContentForm")
-    private val WRAP = PdfName("Wrap")
+    private val CONTENT_FORM = PdfName(PdfPrivateNames.CONTENT_FORM)
+    private val WRAP = PdfName(PdfPrivateNames.WRAP)
+    private val ADDED = PdfName(PdfPrivateNames.ADDED)
     private val LAYER = PdfName(PdfPrivateNames.LAYER)
     private val SOURCE = PdfName(PdfPrivateNames.SOURCE)
     private val GENERATION = PdfName(PdfPrivateNames.GENERATION)
@@ -387,6 +389,7 @@ object PdfEditProjection {
         privateData(page.pdfObject)?.apply {
             remove(LAYER_FORM)
             remove(WRAP)
+            remove(ADDED)
         }
         val xObjects = page.pdfObject.getAsDictionary(PdfName.Resources)?.getAsDictionary(PdfName.XObject) ?: return
         val names = xObjects.keySet().filter { name ->
@@ -533,14 +536,16 @@ object PdfEditProjection {
             unsharePrivateData(target.pdfObject)
             privateData(target.pdfObject)?.apply {
                 remove(WRAP)
+                remove(ADDED)
                 remove(CONTENT_FORM)
             }
             val single = if (target.contentStreamCount == 1) target.getContentStream(0).bytes else null
             val content = single ?: pageContent(target)
             val previous = target.resources.pdfObject
             val keepsContent = PdfCopySupport.onlyPlacesForms(content, previous)
-            if (keepsContent) {
-                val wrap = target.newContentStreamBefore()
+            val isOurs = keepsContent && isOwnSheet(target)
+            val wrap = if (keepsContent && !isOurs) target.newContentStreamBefore() else null
+            if (wrap != null) {
                 wrap.setData("q\n".toByteArray(Charsets.ISO_8859_1))
                 writablePrivateData(target.pdfObject).put(WRAP, wrap)
             }
@@ -566,7 +571,9 @@ object PdfEditProjection {
                 }
             }
             val ownResources = if (original != null) PdfDictionary() else kept
-            ownResources.put(PdfName.XObject, PdfDictionary(ownResources.getAsDictionary(PdfName.XObject) ?: PdfDictionary()))
+            val parts = PdfDictionary(ownResources.getAsDictionary(PdfName.XObject) ?: PdfDictionary())
+            for (part in listOfNotNull(original?.pdfObject, form)) parts.put(unusedName(parts), part)
+            ownResources.put(PdfName.XObject, parts)
             ownResources.makeIndirect(destination)
             target.pdfObject.put(PdfName.Resources, ownResources)
             if (original != null) {
@@ -579,13 +586,21 @@ object PdfEditProjection {
                     .restoreState()
             }
             val call = target.newContentStreamAfter()
-            if (keepsContent) call.outputStream.writeString("BT\nET\nQ\n")
+            if (keepsContent) call.outputStream.writeString("BT\nET\n")
+            if (wrap != null) call.outputStream.writeString("Q\n")
             PdfCanvas(call, PdfResources(ownResources), destination)
                 .saveState()
                 .addXObjectWithTransformationMatrix(PdfFormXObject(form), 1f, 0f, 0f, 1f, 0f, 0f)
                 .restoreState()
+            if (isOurs) writablePrivateData(target.pdfObject).put(ADDED, PdfNumber(call.bytes.size))
         }
     }
+
+    private fun isOwnSheet(page: PdfPage): Boolean =
+        pageBase(page)?.getAsNumber(LENGTH)?.intValue() == (0 until page.contentStreamCount).sumOf { page.getContentStream(it).bytes.size }
+
+    private fun unusedName(parts: PdfDictionary): PdfName =
+        generateSequence(1) { it + 1 }.map { PdfName("${PdfPrivateNames.PART}$it") }.first { !parts.containsKey(it) }
 
     private fun pageContent(page: PdfPage): ByteArray {
         val content = ByteArrayOutputStream()

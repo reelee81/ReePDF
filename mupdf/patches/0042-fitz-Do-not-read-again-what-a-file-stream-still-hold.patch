@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: reelee81 <reelee81@gmail.com>
+Date: Fri, 1 Jan 2027 11:00:00 +0100
+Subject: [PATCH 42/45] fitz: Do not read again what a file stream still holds.
+
+Every seek in a file dropped the buffer of 4 KB, also where the new place was
+inside it. Reading an object of a PDF seeks twice, to the object and to the
+data of its stream, mostly only a few bytes farther, so a file of many small
+objects was read several times over: a document of 1000 pages and 27 000
+objects took 111 000 reads, and takes 13 000 now.
+
+A seek to what the buffer still holds now only moves the pointer. After an
+error of the system the buffer is not used again, because nobody knows what
+has been read into it.
+
+Modified for ReePDF on 2027-01-01.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ source/fitz/stream-open.c | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/source/fitz/stream-open.c b/source/fitz/stream-open.c
+index 740db7c..37ffa68 100644
+--- a/source/fitz/stream-open.c
++++ b/source/fitz/stream-open.c
+@@ -127,7 +127,11 @@ static int next_file(fz_context *ctx, fz_stream *stm, size_t n)
+ 	/* n is only a hint, that we can safely ignore */
+ 	n = fread(state->buffer, 1, sizeof(state->buffer), state->file);
+ 	if (n < sizeof(state->buffer) && ferror(state->file))
++	{
++		/* Neither the buffer nor the place in the file is known any more. */
++		stm->rp = stm->wp = NULL;
+ 		fz_throw(ctx, FZ_ERROR_SYSTEM, "read error: %s", strerror(errno));
++	}
+ 	stm->rp = state->buffer;
+ 	stm->wp = state->buffer + n;
+ 	stm->pos += (int64_t)n;
+@@ -140,10 +144,20 @@ static int next_file(fz_context *ctx, fz_stream *stm, size_t n)
+ static void seek_file(fz_context *ctx, fz_stream *stm, int64_t offset, int whence)
+ {
+ 	fz_file_stream *state = stm->state;
++	int64_t n;
++
++	/* What the buffer still holds is not read again: small objects stand close to
++	 * each other, and the data of a stream right behind its dictionary. */
++	if (whence == 0 && stm->wp && offset <= stm->pos && offset >= stm->pos - (stm->wp - state->buffer))
++	{
++		clearerr(state->file);
++		stm->rp = stm->wp - (stm->pos - offset);
++		return;
++	}
+ #ifdef _WIN32
+-	int64_t n = _fseeki64(state->file, offset, whence);
++	n = _fseeki64(state->file, offset, whence);
+ #else
+-	int64_t n = fseeko(state->file, offset, whence);
++	n = fseeko(state->file, offset, whence);
+ #endif
+ 	if (n < 0)
+ 	{

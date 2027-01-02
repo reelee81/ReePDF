@@ -12,5 +12,6 @@ class NativePdf(
     val rejectsPassword: (file: File, password: ByteArray?) -> Boolean = PdfMuPdfRepair::rejectsPassword,
     val repair: PdfImportOperation.Repair = PdfImportOperation.Repair(PdfMuPdfRepair::withRepairedParts),
     val imageSize: (image: File) -> MainImageSize = { MuPdfImageSize.of(it).let { (width, height) -> MainImageSize(width, height) } },
+    val importsAlone: Boolean = false,
     val signedPages: (warn: (message: String, error: Throwable) -> Unit) -> SignedPageRenderer = ::MuPdfSignedPageRenderer
 )

@@ -1,8 +1,5 @@
 package hu.reelee81.reepdf.pdf
 
-import hu.reelee81.reepdf.core.PdfDictionary
-import hu.reelee81.reepdf.core.PdfIndirectReference
-import hu.reelee81.reepdf.core.PdfName
 import hu.reelee81.reepdf.core.PdfObject
 import hu.reelee81.reepdf.core.PdfTokens
 import hu.reelee81.reepdf.mupdf.ObjectReader
@@ -33,6 +30,8 @@ internal class PdfObjectSource private constructor(private val reader: Long) : C
 
     val objectCount: Int get() = ObjectReader.objectCount(reader)
 
+    val catalog: Int get() = ObjectReader.catalog(reader)
+
     val block by lazy { ByteArray(BLOCK_BYTES) }
 
     private val sizes = LongArray(3)
@@ -49,13 +48,6 @@ internal class PdfObjectSource private constructor(private val reader: Long) : C
         val count = ObjectReader.readStream(reader, block)
         if (count < 0) check(reader, -count)
         return count
-    }
-
-    fun catalogEntry(name: PdfName): PdfObject? {
-        val loaded = Loaded()
-        fun load(number: Int): PdfObject = loaded.also { loadObject(number, it) }.toObject()
-        val entry = (load(ObjectReader.catalog(reader)) as? PdfDictionary)?.get(name)
-        return if (entry is PdfIndirectReference) load(entry.objNumber) else entry
     }
 
     override fun close() {

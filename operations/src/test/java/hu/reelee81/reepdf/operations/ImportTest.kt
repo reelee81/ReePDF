@@ -26,13 +26,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
-class ImportTest {
+@RunWith(Parameterized::class)
+class ImportTest(private val importsAlone: Boolean) {
     @get:Rule
     val temp = TemporaryFolder()
 
     private val files = HashMap<String, ExternalFile>()
-    private val bench by lazy { Bench(temp.root, files) }
+    private val bench by lazy { Bench(temp.root, files, Bench.withoutMuPdf(importsAlone = importsAlone)) }
 
     @After
     fun tearDown() = bench.close()
@@ -118,7 +121,7 @@ class ImportTest {
     @Test
     fun aJpegThatTheDrawingEngineCannotOpenIsRefused() {
         files["photo"] = image("photo.jpg", "photo.jpg")
-        Bench(temp.newFolder(), files, Bench.withoutMuPdf(imageSize = { MainImageSize(0, 0) })).use { blind ->
+        Bench(temp.newFolder(), files, Bench.withoutMuPdf(imageSize = { MainImageSize(0, 0) }, importsAlone = importsAlone)).use { blind ->
             blind.import("photo")
 
             assertEquals(listOf(failed("IMAGE_UNREADABLE")), blind.told)
@@ -244,15 +247,17 @@ class ImportTest {
         files["one"] = file("one.pdf", 200)
         files["encrypted"] = locked(password = "")
         files["damaged"] = FakeFile("damaged.pdf", content = "damaged".toByteArray())
-        val native = Bench.withoutMuPdf({ _, _ -> throw OutOfMemoryError() }) { _, _, _, _, _, _ -> throw OutOfMemoryError() }
+        files["photo"] = image("photo.jpg", "photo.jpg")
+        val (first, second) = if (importsAlone) listOf("photo", "photo") else listOf("encrypted", "damaged")
+        val native = Bench.withoutMuPdf({ _, _ -> throw OutOfMemoryError() }, { throw OutOfMemoryError() }, importsAlone = importsAlone) { _, _, _, _, _, _ -> throw OutOfMemoryError() }
         Bench(temp.newFolder(), files, native).use { small ->
             small.import("one")
             val cache = small.cache()
 
-            small.import("encrypted")
+            small.import(first)
             assertEquals(listOf(failed("OUT_OF_MEMORY")), small.told)
-            assertEquals(listOf(PdfOperationKind.IMPORT), small.kinds)
-            small.import("damaged")
+            if (!importsAlone) assertEquals(listOf(PdfOperationKind.IMPORT), small.kinds)
+            small.import(second)
 
             assertEquals(List(2) { failed("OUT_OF_MEMORY") }, small.told)
             assertEquals(listOf(200), small.sources())
@@ -344,8 +349,12 @@ class ImportTest {
             .putInt(40).putInt(width).putInt(height).putShort(1).putShort(24).putInt(0).putInt(pixels).array()
     }
 
-    private companion object {
-        const val BITMAP_HEADER = 54
+    companion object {
+        private const val BITMAP_HEADER = 54
+
+        @JvmStatic
+        @Parameterized.Parameters(name = "alone: {0}")
+        fun ways() = listOf(false, true)
     }
 
     private class Cut : InputStream() {

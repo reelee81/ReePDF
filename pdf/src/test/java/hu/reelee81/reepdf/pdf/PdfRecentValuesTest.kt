@@ -159,4 +159,27 @@ class PdfRecentValuesTest {
             assertEquals("the same in passing", listOf(4_001, null), listOf(4_001, 4_000).map { objects.contentInPassing(4, it)?.size })
         }
     }
+
+    @Test
+    fun aValueThatNoLongerHoldsIsReadAgainAndReplaced() {
+        val values = PdfRecentValues(10, sizeOf = String::length)
+        val read = ArrayList<String>()
+        fun of(valid: String, next: String) = values.of(1, { it == valid }) { next.also(read::add) }
+        assertEquals(listOf("one", "one", "two", "two"), listOf(of("one", "one"), of("one", "never"), of("two", "two"), of("two", "never")))
+        assertEquals(listOf("one", "two"), read)
+        for (number in 2..3) values.of(number) { "1234" }
+        assertEquals("the room of the replaced value is free", "1234", values.of(2) { "never" })
+    }
+
+    @Test
+    fun aValueCanBeKeptAndAskedForWithoutBeingRead() {
+        val values = PdfRecentValues(10, sizeOf = String::length)
+        assertNull(values.known(1))
+        for (number in 1..3) values.keep(number, "123")
+        assertEquals("the first one is asked for again", "123", values.known(1))
+        values.keep(4, "1234")
+        assertEquals(listOf("123", null, "123", "1234"), (1..4).map(values::known))
+        values.keep(3, "1")
+        assertEquals("a new value takes the place of the old one", listOf("1", "never"), listOf(values.of(3) { "never" }, values.of(2) { "never" }))
+    }
 }

@@ -99,7 +99,7 @@ class PdfPageSizesTest {
         val folder = temp.newFolder()
         RawPdf.write(
             File(folder, "0001.pdf"), "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R 4 0 R 5 0 R]/Count 3>>",
-            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 200]>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]/Bad<<5>>>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 500 600]>>"
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 200]>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]/Bad<<5 6>>>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 500 600]>>"
         )
         val progress = RecordingProgress()
 

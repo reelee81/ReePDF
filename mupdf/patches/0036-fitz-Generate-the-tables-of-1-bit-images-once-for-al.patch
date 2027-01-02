@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: reelee81 <reelee81@gmail.com>
+Date: Fri, 1 Jan 2027 00:44:00 +0100
+Subject: [PATCH 36/45] fitz: Generate the tables of 1-bit images once for all
+ threads.
+
+The tables that unpack 1-bit images are generated at their first use, and a
+plain flag told that they are there. Two threads that need them first at the
+same time could work with half filled tables, and an image drawn so stays in
+the store. pthread_once() does this right. On Windows the same needs
+InitOnceExecuteOnce(), like the AES tables.
+
+Modified for ReePDF on 2027-01-01.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ source/fitz/draw-unpack.c | 17 +++++++----------
+ 1 file changed, 7 insertions(+), 10 deletions(-)
+
+diff --git a/source/fitz/draw-unpack.c b/source/fitz/draw-unpack.c
+index aa287e6..b46c6ac 100644
+--- a/source/fitz/draw-unpack.c
++++ b/source/fitz/draw-unpack.c
+@@ -23,6 +23,7 @@
+ #include "mupdf/fitz.h"
+ #include "draw-imp.h"
+ 
++#include <pthread.h>
+ #include <string.h>
+ 
+ /* Unpack image samples and optionally pad pixels with opaque alpha */
+@@ -62,15 +63,9 @@ static const unsigned char mask[9] = { 0x00, 0x80, 0xc0, 0xe0, 0xf0, 0xf8, 0xfc,
+ static void
+ init_get1_tables(void)
+ {
+-	static int once = 0;
+ 	unsigned char bits[1];
+ 	int i, k, x;
+ 
+-	/* TODO: mutex lock here */
+-
+-	if (once)
+-		return;
+-
+ 	for (i = 0; i < 256; i++)
+ 	{
+ 		bits[0] = i;
+@@ -87,10 +82,12 @@ init_get1_tables(void)
+ 			get1_tab_255p[i][k * 2 + 1] = 255;
+ 		}
+ 	}
+-
+-	once = 1;
+ }
+ 
++/* Every thread uses the same tables, and two of them can need them first at
++ * the same time. */
++static pthread_once_t get1_tables_once = PTHREAD_ONCE_INIT;
++
+ static void
+ fz_unpack_mono_line_unscaled(unsigned char *dp, unsigned char *sp, int w, int n, int depth, int scale, int pad, int skip)
+ {
+@@ -228,7 +225,7 @@ fz_unpack_tile(fz_context *ctx, fz_pixmap *dst, unsigned char *src, int n, int d
+ 	}
+ 
+ 	if (depth == 1)
+-		init_get1_tables();
++		pthread_once(&get1_tables_once, init_get1_tables);
+ 
+ 	if (scale == 0)
+ 	{
+@@ -471,7 +468,7 @@ fz_unpack_stream(fz_context *ctx, fz_stream *src, int depth, int w, int h, int n
+ 	src_stride = (size_t)u64;
+ 
+ 	if (depth == 1)
+-		init_get1_tables();
++		pthread_once(&get1_tables_once, init_get1_tables);
+ 
+ 	if (!indexed)
+ 		switch (depth)

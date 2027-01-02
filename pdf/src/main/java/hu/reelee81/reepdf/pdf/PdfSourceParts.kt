@@ -101,24 +101,38 @@ class PdfSourceParts private constructor(val dir: File, private val files: List<
         budget: Long = PdfBatchBudget.bytes(),
         onCopied: ((first: Int, last: Int, dest: PdfDocument) -> Unit)? = null
     ): PdfSourceParts {
-        val pageCounts = plan.pageCounts(layout)
-        val targets = targetsOf(plan)
-        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Could not create ${dir.name}")
-        val written = ArrayList<Pair<File, File>>()
         val rearranges = onCopied == null && plan.parts.all { part ->
             part !is SourcePartPlan.Part.Write || part.pieces.all { it is SourcePartPlan.Piece.Pages || it is SourcePartPlan.Piece.EmptyPage }
         }
+        return replaceParts(plan, progress) { pieces, work ->
+            if (rearranges) {
+                copyPart(pieces, work, progress, inputs.emptyPage)
+            } else {
+                writePart(pieces, work, batchSize, progress, inputs, openPart, budget, onCopied)
+                pieces.sumOf { it.pages }
+            }
+        }
+    }
+
+    internal fun add(plan: SourcePartPlan, incoming: PdfImportSource, progress: PdfProgress): PdfSourceParts =
+        replaceParts(plan, progress) { pieces, work -> copyPart(pieces, work, progress, incoming = incoming) }
+
+    private inline fun replaceParts(
+        plan: SourcePartPlan,
+        progress: PdfProgress,
+        write: (pieces: List<SourcePartPlan.Piece>, work: File) -> Int
+    ): PdfSourceParts {
+        val pageCounts = plan.pageCounts(layout).toMutableList()
+        val targets = targetsOf(plan)
+        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Could not create ${dir.name}")
+        val written = ArrayList<Pair<File, File>>()
         try {
             for ((index, part) in plan.parts.withIndex()) {
                 if (part !is SourcePartPlan.Part.Write) continue
                 val target = targets[index]
                 val work = File(dir, "${target.name}$WORK_SUFFIX")
                 written += work to target
-                if (rearranges) {
-                    rearrangePart(part.pieces, work, progress, inputs.emptyPage)
-                } else {
-                    writePart(part.pieces, work, batchSize, progress, inputs, openPart, budget, onCopied)
-                }
+                pageCounts[index] = write(part.pieces, work)
             }
         } catch (e: Throwable) {
             for ((work, _) in written) runCatching { work.delete() }
@@ -126,44 +140,61 @@ class PdfSourceParts private constructor(val dir: File, private val files: List<
         }
         progress.idle()
 
-        for ((work, target) in written) WorkFiles.replace(work, target)
-        val kept = targets.toSet()
+        val kept = targets.filterIndexed { index, _ -> pageCounts[index] > 0 }
+        for ((work, target) in written) if (target in kept) WorkFiles.replace(work, target) else work.delete()
         for (file in files) {
             if (file !in kept && file.exists() && !file.delete()) throw IOException("Could not delete ${file.name}")
         }
 
-        return PdfSourceParts(dir, targets, SourcePartLayout(pageCounts))
+        return PdfSourceParts(dir, kept, SourcePartLayout(pageCounts.filter { it > 0 }))
     }
 
-    private fun rearrangePart(pieces: List<SourcePartPlan.Piece>, out: File, progress: PdfProgress, emptyPage: PageSize?) {
+    private fun copyPart(
+        pieces: List<SourcePartPlan.Piece>,
+        out: File,
+        progress: PdfProgress,
+        emptyPage: PageSize? = null,
+        incoming: PdfImportSource? = null
+    ): Int {
         val copiers = HashMap<Int, PdfPageCopier>()
         val sources = ArrayList<PdfObjectSource>()
+        val ensureActive = { progress.advance(0) }
+        var pages = 0
         try {
             PdfDocumentWriter(out).use { target ->
                 val sharing = PdfContentTable()
-                for (piece in pieces) {
-                    if (piece !is SourcePartPlan.Piece.Pages) {
-                        val size = checkNotNull(emptyPage) { "No empty page size" }
-                        target.writeEmptyPage(size.width, size.height)
-                        progress.advance(1)
-                        continue
-                    }
-                    for ((part, first, last) in layout.runs(piece.first, piece.last)) {
+                for (piece in pieces) when (piece) {
+                    is SourcePartPlan.Piece.Pages -> for ((part, first, last) in layout.runs(piece.first, piece.last)) {
                         val copier = copiers.getOrPut(part) {
-                            PdfPageCopier(PdfObjectSource.open(files[part]).also { sources += it }, target, sharing, { progress.advance(0) })
+                            PdfPageCopier(PdfObjectSource.open(files[part]).also { sources += it }, target, sharing, ensureActive, isSourceKept = true)
                         }
                         for (page in first..last) {
                             copier.copyPage(page)
+                            pages++
                             progress.advance(1)
                         }
                     }
+                    is SourcePartPlan.Piece.Incoming -> {
+                        val source = checkNotNull(incoming) { "No incoming pages" }
+                        val copier = source.copier(target, sharing, ensureActive)
+                        for (page in piece.first..piece.last) {
+                            if (source.copyPage(page, copier)) pages++
+                            progress.advance(1)
+                        }
+                    }
+                    is SourcePartPlan.Piece.Replacement, SourcePartPlan.Piece.EmptyPage -> {
+                        val size = checkNotNull(emptyPage) { "No empty page size" }
+                        target.writeEmptyPage(size.width, size.height)
+                        pages++
+                        progress.advance(1)
+                    }
                 }
-                copiers.values.forEach(PdfPageCopier::finish)
                 target.finish()
             }
         } finally {
             sources.forEach(PdfObjectSource::close)
         }
+        return pages
     }
 
     private fun targetsOf(plan: SourcePartPlan): List<File> {

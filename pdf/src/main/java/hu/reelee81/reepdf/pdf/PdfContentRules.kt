@@ -1,30 +1,11 @@
 package hu.reelee81.reepdf.pdf
 
-import hu.reelee81.reepdf.core.PdfArray
 import hu.reelee81.reepdf.core.PdfName
-import hu.reelee81.reepdf.core.PdfNumber
-import hu.reelee81.reepdf.core.PdfObject
 import hu.reelee81.reepdf.core.PdfTokens
 
 internal object PdfContentRules {
-    val PATH = setOf("m", "l", "c", "v", "y", "h", "re")
     val PAINT = setOf("S", "s", "f", "F", "f*", "B", "B*", "b", "b*")
-    val GRAPHICS = mapOf(
-        "w" to "w", "J" to "J", "j" to "j", "M" to "M", "d" to "d", "i" to "i",
-        "g" to "fill", "rg" to "fill", "k" to "fill",
-        "G" to "stroke", "RG" to "stroke", "K" to "stroke"
-    )
-    val STATE = setOf("q", "Q", "cm")
-    val TEXT_BOUNDS = setOf("BT", "ET")
-    private val CLIP = setOf("W", "W*")
-    val WITHOUT_RESOURCES = STATE + PATH + PAINT + GRAPHICS.keys + CLIP + TEXT_BOUNDS + "n"
     private const val MAX_NAMES = 10_000
-    private val OTHERS = setOf(
-        "BDC", "BMC", "BX", "CS", "cs", "d0", "d1", "Do", "DP", "EMC", "EX", "gs", "MP", "ri", "SC", "sc", "SCN", "scn", "sh",
-        "T*", "Tc", "Td", "TD", "Tf", "Tj", "TJ", "TL", "Tm", "Tr", "Ts", "Tw", "Tz", "'", "\""
-    )
-
-    fun isNumeric(operand: PdfObject): Boolean = operand is PdfNumber || operand is PdfArray && operand.all { it is PdfNumber }
 
     private fun categoryOf(operator: String): PdfName? = when (operator) {
         "Do" -> PdfFormKeys.X_OBJECT
@@ -39,11 +20,6 @@ internal object PdfContentRules {
 
     private fun placeOf(category: PdfName): Int = if (category == PdfFormKeys.PROPERTIES) 1 else 0
 
-    fun nameIn(operator: String, operands: List<PdfObject>): Pair<Int, PdfName>? {
-        val category = categoryOf(operator) ?: return null
-        return operands.indices.filter { operands[it] is PdfName }.getOrNull(placeOf(category))?.let { it to category }
-    }
-
     fun names(content: PdfByteText): Map<PdfName, Int>? {
         val names = HashMap<PdfName, Int>()
         val operands = ArrayList<PdfName>()
@@ -57,38 +33,36 @@ internal object PdfContentRules {
         return null
     }
 
-    fun unclosedSaves(content: PdfByteText): Int? {
-        var depth = 0
-        val isBroken = isBroken(content) { operator ->
-            if (operator == "q") depth++
-            if (operator == "Q") depth--
-            depth < 0
-        }
-        return depth.takeUnless { isBroken }
-    }
-
-    fun isValid(content: PdfByteText): Boolean {
-        var compatibility = 0
-        return !isBroken(content) { operator ->
-            if (operator == "BX") compatibility++
-            if (operator == "EX" && compatibility > 0) compatibility--
-            compatibility == 0 && operator !in WITHOUT_RESOURCES && operator !in OTHERS
-        }
-    }
-
-    private inline fun isBroken(content: PdfByteText, isWrong: (operator: String) -> Boolean): Boolean {
+    fun placedParts(content: PdfByteText): Set<PdfName>? {
+        val placed = LinkedHashSet<PdfName>()
+        val names = ArrayList<PdfName>()
         val tokens = PdfTokens(content.bytes, content.size)
-        var isInPath = false
-        var isInText = false
         while (true) {
-            val operator = tokens.nextOperator() ?: return tokens.isInOperands || isInPath || isInText
-            if (operator != "BI" && isWrong(operator)) return true
-            when (operator) {
-                in PATH, in CLIP -> isInPath = true
-                in PAINT, "n" -> isInPath = false
-                "BT" -> isInText = true
-                "ET" -> isInText = false
-            }
+            val operator = tokens.nextOperator(names) ?: return placed
+            if (operator == "Do") placed += names.first() else return null
         }
+    }
+
+    fun renamed(content: PdfByteText, others: Map<PdfName, Map<PdfName, PdfName>>): PdfByteText {
+        if (others.isEmpty()) return content
+        val text = PdfByteText(content.size)
+        val names = ArrayList<PdfName>()
+        val tokens = PdfTokens(content.bytes, content.size)
+        var copied = 0
+        var from = 0
+        while (true) {
+            val category = categoryOf(tokens.nextOperator(names) ?: break)
+            val other = others[category]?.get(names.firstOrNull())
+            if (other != null) {
+                val operands = PdfTokens(content.bytes.copyOfRange(from, tokens.position))
+                val name = generateSequence(operands::next).first { (it as? PdfTokens.Token.Value)?.value is PdfName }
+                text.add(content.bytes, copied, from + name.start - copied)
+                text.add("$other".trimEnd())
+                copied = from + operands.position
+            }
+            from = tokens.position
+        }
+        text.add(content.bytes, copied, content.size - copied)
+        return text
     }
 }

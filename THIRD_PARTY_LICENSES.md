@@ -142,9 +142,9 @@ visible content bounds of PDF pages, the repair of damaged PDFs, and reading
 the pages and making the password keys when a PDF is saved or its pages are
 laid out on sheets or rearranged:
 
-- `hu.reelee81.reepdf:mupdf-fitz:1.28.7-reepdf4` — a modified build of MuPDF
-  1.28.7 made for ReePDF: the unmodified upstream source plus thirty-one patches
-  (modified on 2026-11-08, 2026-11-10, 2026-11-11, 2026-11-12, 2026-11-15, 2026-11-20, 2026-12-16, 2026-12-29 and 2026-12-31): the missing
+- `hu.reelee81.reepdf:mupdf-fitz:1.28.7-reepdf5` — a modified build of MuPDF
+  1.28.7 made for ReePDF: the unmodified upstream source plus forty-four patches
+  (modified on 2026-11-08, 2026-11-10, 2026-11-11, 2026-11-12, 2026-11-15, 2026-11-20, 2026-12-16, 2026-12-29, 2026-12-31 and 2027-01-01): the missing
   JNI binding for `PDFDocument.setPageTreeCache`, a new
   `Context.releaseFreeMemory()`, decoding JPEG 2000 images at a reduced
   resolution when they are drawn scaled down, a new `PDFDocument.clearXref()`,
@@ -171,8 +171,18 @@ laid out on sheets or rearranged:
   reading the time of a color profile safely when several threads run,
   keeping the path, the text and the marked content that a page has begun
   apart from those of the forms, masks and pattern cells it draws, so that
-  these neither move, cut nor hide what stands around them, and letting
-  nothing through from a layer that is switched off. The build also
+  these neither move, cut nor hide what stands around them, letting nothing
+  through from a layer that is switched off, repairing a file that names an
+  impossible file offset, skipping a single stray token in a dictionary, two
+  fixes in the shared store (threads that use it while it is emptied, and its
+  size after an item is removed), making the tables of 1-bit images, the
+  built-in CMaps and the built-in fonts safely when several threads run,
+  reading the end of an encrypted stream whose length is wrong, ending a
+  stream that has lost its end mark where its object ends, losing only the
+  broken object of a damaged file, not the ones after it, not reading
+  again what the buffer of a file still holds, looking for no objects in a
+  PDF that is attached to a damaged file, and not believing the damaged
+  index of an object stream. The build also
   contains ReePDF's own object reader (`mupdf/reader`). The patches, the
   object reader, the build script and the exact upstream commits are in the
   [`mupdf`](mupdf) folder of this repository; the built AAR, and the same

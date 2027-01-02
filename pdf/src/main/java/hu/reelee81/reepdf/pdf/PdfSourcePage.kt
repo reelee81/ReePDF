@@ -4,7 +4,6 @@ import hu.reelee81.reepdf.core.NupBox
 import hu.reelee81.reepdf.core.PdfDictionary
 import hu.reelee81.reepdf.core.PdfIndirectReference
 import hu.reelee81.reepdf.core.PdfName
-import hu.reelee81.reepdf.core.PdfNull
 import hu.reelee81.reepdf.core.PdfObject
 import kotlin.math.abs
 import kotlin.math.max
@@ -13,27 +12,42 @@ import kotlin.math.min
 internal class PdfSourcePage(private val objects: PdfSourceObjects, loaded: PdfObjectSource.Loaded) {
     private val dictionary = loaded.toObject() as? PdfDictionary ?: throw PdfObjectSource.BrokenObjectException("A page is missing")
 
-    val resources: PdfDictionary by lazy { objects.dictionary(dictionary[RESOURCES]) ?: PdfDictionary() }
+    private val privateData: PdfDictionary? by lazy { objects.privateData(dictionary) }
 
-    val hasXObjects: Boolean get() = !objects.dictionary(resources[X_OBJECT])?.keys.isNullOrEmpty()
+    private val resources: PdfDictionary by lazy { objects.dictionary(dictionary[PdfFormKeys.RESOURCES]) ?: PdfDictionary() }
 
-    val group: PdfObject? get() = dictionary[GROUP]?.takeIf { objects.dictionary(it) != null }
+    private val parts: PdfDictionary by lazy { objects.dictionary(resources[PdfFormKeys.X_OBJECT]) ?: PdfDictionary() }
 
-    val hasUserUnit: Boolean get() = objects.value(dictionary[USER_UNIT]).let { it != null && it != PdfNull }
+    val group: PdfObject? get() = dictionary[PdfFormKeys.GROUP]?.takeIf { objects.dictionary(it) != null }
 
-    val isTurned: Boolean get() = (objects.number(dictionary[ROTATE])?.intValue() ?: 0) % FULL_TURN != 0
+    val hasColorSpaces: Boolean get() = resources[PdfFormKeys.COLOR_SPACE] != null
 
     val streams: List<Int> get() = objects.streams(dictionary[CONTENTS])
 
-    val layer: Int by lazy {
-        val number = (objects.privateData(dictionary)?.get(LAYER_FORM) as? PdfIndirectReference)?.objNumber ?: 0
-        val forms = if (number > 0) objects.dictionary(resources[X_OBJECT]) else null
-        if (forms != null && forms.keys.any { (forms[it] as? PdfIndirectReference)?.objNumber == number }) number else 0
-    }
+    val layer: Int by lazy { ownPart(LAYER_FORM) }
+
+    val isContentMoved: Boolean get() = ownPart(CONTENT_FORM) > 0
 
     fun isSheet(content: PdfByteText): Boolean {
-        val base = objects.privateData(dictionary)?.let { objects.dictionary(it[BASE]) } ?: return false
-        return objects.number(base[LENGTH])?.intValue() == content.size - streams.size
+        val length = objects.number(objects.dictionary(privateData?.get(BASE))?.get(LENGTH))?.intValue() ?: return false
+        val added = objects.number(privateData?.get(ADDED))?.intValue() ?: 0
+        return length + added == content.size - streams.size
+    }
+
+    fun part(name: PdfName): Int = (parts[name] as? PdfIndirectReference)?.objNumber ?: 0
+
+    fun resourcesOfThePlaced(content: PdfByteText, copier: PdfPageCopier): PdfDictionary? {
+        if (parts.keys.size < 2) return null
+        val placed = PdfContentRules.placedParts(content) ?: return null
+        if (placed.size == parts.keys.size || placed.any { copier.hasNoListOfItsOwn(copier.copyObject(part(it))) }) return null
+        val kept = PdfDictionary()
+        for (name in placed) parts[name]?.let { kept.put(name, it) }
+        return copier.resourcesWith(kept, resources)
+    }
+
+    private fun ownPart(key: PdfName): Int {
+        val number = (privateData?.get(key) as? PdfIndirectReference)?.objNumber ?: return 0
+        return if (parts.keys.any { part(it) == number }) number else 0
     }
 
     fun visibleBox(): NupBox {
@@ -48,7 +62,7 @@ internal class PdfSourcePage(private val objects: PdfSourceObjects, loaded: PdfO
 
     fun shownSize(): Pair<Float, Float>? {
         val box = box(dictionary[CROP_BOX]) ?: box(dictionary[MEDIA_BOX]) ?: return null
-        val ownRotate = objects.number(objects.privateData(dictionary)?.get(OWN_ROTATE))?.intValue() ?: 0
+        val ownRotate = objects.number(privateData?.get(OWN_ROTATE))?.intValue() ?: 0
         return if (ownRotate % HALF_TURN == 0) box.width to box.height else box.height to box.width
     }
 
@@ -60,21 +74,17 @@ internal class PdfSourcePage(private val objects: PdfSourceObjects, loaded: PdfO
     private fun validBox(of: PdfObject?): NupBox? = box(of)?.takeIf { it.width > 0f && it.height > 0f }
 
     private companion object {
-        const val FULL_TURN = 360
         const val HALF_TURN = 180
         const val BOX_SIZE = 4
         val LETTER = NupBox(0f, 0f, 612f, 792f)
-        val RESOURCES = PdfName("Resources")
-        val GROUP = PdfName("Group")
-        val USER_UNIT = PdfName("UserUnit")
-        val ROTATE = PdfName("Rotate")
         val CONTENTS = PdfName("Contents")
         val MEDIA_BOX = PdfName("MediaBox")
         val CROP_BOX = PdfName("CropBox")
-        val X_OBJECT = PdfName("XObject")
         val BASE = PdfName(PdfPrivateNames.BASE)
         val LENGTH = PdfName(PdfPrivateNames.LENGTH)
         val LAYER_FORM = PdfName(PdfPrivateNames.LAYER_FORM)
+        val CONTENT_FORM = PdfName(PdfPrivateNames.CONTENT_FORM)
+        val ADDED = PdfName(PdfPrivateNames.ADDED)
         val OWN_ROTATE = PdfName(PdfPrivateNames.OWN_ROTATE)
     }
 }

@@ -2,10 +2,10 @@
 
 ReePDF uses its own build of the MuPDF Java bindings for Android instead of
 the `com.artifex.mupdf:fitz` package from <https://maven.ghostscript.com>.
-The build is MuPDF 1.28.7 with the thirty-one patches in
+The build is MuPDF 1.28.7 with the forty-five patches in
 [`patches/`](patches), modified for ReePDF on 2026-11-08, 2026-11-10,
-2026-11-11, 2026-11-12, 2026-11-15, 2026-11-20, 2026-12-16, 2026-12-29
-and 2026-12-31,
+2026-11-11, 2026-11-12, 2026-11-15, 2026-11-20, 2026-12-16, 2026-12-29,
+2026-12-31 and 2027-01-01,
 and with ReePDF's own object reader in [`reader/`](reader), which is built
 into the same library.
 
@@ -159,10 +159,12 @@ and with a random function test; on Android (ARM) the output is unchanged.
     non-ASCII password therefore opens. The bytes also do not depend on how
     the JVM passes text to native code (Android and desktop JVMs differ for
     characters outside the Basic Multilingual Plane). The bytes may contain
-    zero bytes; the rule against an empty owner password looks at their
-    length, and a null password is the empty password.
-    `pdf_authenticate_password()` converts the text and calls the new
-    function, so its result is unchanged.
+    zero bytes, and a null password is the empty password. The owner password
+    is tried only where the user password is not the right one, because one
+    check takes milliseconds in a file with AES-256; so the result does not
+    tell whether both are the same. An empty owner password is refused, as by
+    `pdf_authenticate_password()`, which is unchanged. Opening a document
+    tries the empty password with the new function.
 24. `0024` — a 1-bit image whose color space cannot be loaded (an unknown
     name, an `Indexed` color space without its lookup table, a `Separation`
     without its tint function) no longer makes saving fail. Since 1.28.7,
@@ -219,6 +221,93 @@ and with a random function test; on Android (ARM) the output is unchanged.
     with the invisible rendering mode was extracted. Such a form is not run
     any more, and the glyph and the text are left out like all other hidden
     text.
+32. `0032` — an offset that no file can have (a `startxref` or a `Prev` of 8
+    exabytes, for example) counts as damage, so the file is repaired like one
+    with any other wrong offset. The system refuses such an offset, and
+    upstream takes that for a system error, which stops the opening at once.
+    Some file systems accept it, and only reading there fails; the mark of that
+    error stayed on the file, so the repair could not read the end of the file.
+    Seeking now clears it.
+33. `0033` — one token that does not belong into a dictionary (a parenthesis
+    or a number too many) is skipped with a warning. Upstream gives up the
+    whole dictionary, and a page lost its contents that other readers draw. At
+    a second such token, and at a word that stands between objects (the end
+    of the dictionary is missing then), it still gives up: skipping any number
+    of them swallowed the objects after it. An integer keeps its value when
+    such a token follows it, and the key after two integers is read; upstream
+    loses both.
+34. `0034` — no item of the store is used after the lock that protects it has
+    been released. Two functions read the found item once more, and a new item
+    was linked into the list of a full store after other threads could already
+    find and drop it, so drawing in one thread while another one emptied the
+    store could crash. A new item is now in the hash table, in the list and in
+    the size of the store before the lock is released for the first time.
+35. `0035` — an item that is removed from the store (a font or a pattern that
+    failed to load) is taken out of the size of the store too. Upstream forgets
+    it, so the store believed to be fuller at every use of such a font.
+36. `0036` — the tables that unpack 1-bit images are generated exactly once
+    (`pthread_once()`), like the AES tables of `0028`.
+37. `0037` — the built-in CMaps that extend another one are linked to it all at
+    once, before the first one is used (`pthread_once()`). Upstream links each
+    at its first use, the pointer first and the code space after it, so
+    another thread could draw a text with a CMap that was not complete.
+38. `0038` — `fz_available()` gives what the buffer of a stream still holds
+    before it tells that the stream has ended. A filter can know with its last
+    data that nothing follows (the one that looks for the end of a PDF stream
+    with a wrong `Length` does), and then the rest of that data was lost where
+    the next filter reads only a little at a time, as the AES filter does. The
+    AES filter in its turn no longer drops what it has just decrypted when the
+    last block after it is not whole or has a wrong padding.
+39. `0039` — the data of a stream whose `endstream` is missing or broken ends at
+    the `endobj`, or where the next object begins. Upstream reads on to the next
+    `endstream` of the file when the `Length` is wrong too, so a page was drawn
+    with the contents of the next one, and a repair lost the objects in between.
+    The two words only count beside a line break or beside each other, because a
+    text can be about them, and pdfTeX writes `% 1 0 obj` into the object streams
+    that it does not compress. A `Length` that no file can have is now a wrong one
+    like any other; it made the repair give up.
+40. `0040` — a broken object is only lost itself. Upstream reads on from a string,
+    an array or a dictionary that is not closed into the objects after it, often
+    to the end of the file, and gives up the file if it has not seen a root yet.
+    The repair now goes back to where such an object begins, and on from there
+    word by word to its end. A broken object no longer takes the place of a whole
+    one from the same save of the file, data without a dictionary does not stop the
+    repair, one broken object in an object stream does not take the others with
+    it, a whole number is read although the end of its object is broken, and a
+    string longer than 16 MB is given up (one that is not closed took the rest of
+    the file into the memory). It needs `0039`.
+41. `0041` — several threads may use the fonts that a context keeps
+    (`fz_new_base14_font()`, the fallback fonts). Upstream puts a font in its place
+    without a lock and fills its tables (the boxes and numbers of its glyphs) when
+    they are first needed, so a font could be loaded twice and a table seen half
+    made. It uses the atomic builtins of GCC and Clang.
+42. `0042` — a seek in a file to a place that its buffer of 4 KB still holds
+    only moves the pointer. Upstream drops the buffer at every seek, and reading
+    an object of a PDF seeks twice, mostly only a few bytes farther, so a file of
+    many small objects was read several times over.
+43. `0043` — a repair does not look for objects in a PDF (or FDF) that is attached
+    without compression. Where the length of its stream cannot be used, as in
+    every file that is cut inside it, or the object that holds it is broken,
+    upstream takes the objects of the attached PDF for those of the file, and
+    shows its page instead of a page of the document. The data now ends at the
+    `endstream` of the stream that holds the attached PDF, or at the end of the
+    file. It needs `0039` and `0040`.
+44. `0044` — a repair does not believe the damaged index of an object stream.
+    Upstream takes any number in it for the number of an object, and makes the xref
+    that long: one damaged byte in a small file took up to 335 MB. The addresses in
+    an index grow, so packed data is no use from the first pair on that breaks this
+    order, and only an index that is in order to its end can make the xref longer.
+    It needs `0040`.
+45. `0045` — the store keeps the objects of two open documents apart. A font, a
+    color space, a shading or a function that is written in place is found in it by
+    comparing its text, references included, so upstream draws the second of two
+    open documents with the fonts and colors of the first one where the text is the
+    same, and can crash when the first one is closed meanwhile.
+
+With `0028`, `0034`, `0036` and `0037` no static data of the library changes
+after its first use, except places that nobody reads or that always get the
+same value (the skip buffer of a stream, the white point of lcms2, a warning
+flag of OpenJPEG).
 
 Everything else in MuPDF is unchanged upstream code. The Java package stays
 `com.artifex.mupdf.fitz`.
@@ -232,6 +321,16 @@ and the raw data of its stream, and makes the keys of a password-protected
 file (the last four bytes are the permissions, highest byte first). It calls
 only public MuPDF functions and works in a context of its own, with a memory
 limit: at the limit every function returns `REEPDF_NO_MEMORY`.
+
+A file without a readable page is repaired once. MuPDF repairs an encrypted file
+before it has the key, so it cannot read the encrypted object streams then: such
+a repair is done again with the key, also where the file opens without a
+password. The pages are counted from the page tree itself,
+whatever its `Count` says: an object of the tree is a node if its `Type` is
+`Pages`, or if it has no `Contents` and its `Kids` hold a dictionary, and a page
+otherwise. A page inherits from the nodes above it in that tree, not through its
+`Parent`, which can be missing, wrong or a circle.
+
 [`reader/reader_jni.c`](reader/reader_jni.c) and
 [`ObjectReader.java`](reader/java/hu/reelee81/reepdf/mupdf/ObjectReader.java)
 connect it to Java; everything else is in `reader.c`, so another platform can
@@ -354,7 +453,9 @@ builds go to `work/mupdf_build/check`.
   the file does not have; `manifest.json` names the patch each file needs.
 - `reader.c` reads a file with the object reader: every page, every object and
   every stream, decoded too unless it holds a picture, with a release after
-  every 100 pages (`walk`), or it does so again and again while the first, the
+  every 100 pages, and compares what every page inherits with what MuPDF finds
+  by the `Parent` entries, which is the same where the page tree is whole
+  (`walk`); or it reads it again and again while the first, the
   second … memory allocation fails (`refuse`; about 2000 of them, or as many as
   fit into ten minutes); every run must then end with `REEPDF_NO_MEMORY`,
   without a leak.
@@ -442,12 +543,14 @@ compiler of the machine, so another compiler gives another file.
 | `1.28.7-reepdf2` | `5163ddd906bac4dd1f3c15365ce5ef8790b1e9d631c7655c630f6ac1e8db738a` |
 | `1.28.7-reepdf3` | `d88fea2b2539a8f2b58e1f1959c532ad57013b01ebac26bcebb971cbe5e62a92` |
 | `1.28.7-reepdf4` | `2efe5346da16b98bd9efc622defdaf32237377e91e7fc251cdbc63529b7f4d5e` |
+| `1.28.7-reepdf5` | `d1feeb00cf015dffc88f9004da1be60f9490cc1d473b2279500b717f23173241` |
 
 | Version          | SHA-256 of the Linux library                                       |
 |------------------|--------------------------------------------------------------------|
 | `1.28.7-reepdf2` | `68543fe7aaf28a08cacb3d03a7537b8652f13a53df214c78a7bb242b06426040` |
 | `1.28.7-reepdf3` | `6fce7b5ceeae14d88ac727b02769fe05db3bc47d15dc61b2636cc1256cc60fa8` |
 | `1.28.7-reepdf4` | `368c51f2d1aa46285b7fcefeb6fdef87efc7dedb2ac1980a7f1c91d8ed17e90f` |
+| `1.28.7-reepdf5` | `75098fd331de69e3e0cb79d9cb58665a7835e0b12c38bb2632540173fbeead1f` |
 
 ## License
 

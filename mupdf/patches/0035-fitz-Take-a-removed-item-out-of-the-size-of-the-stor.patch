@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: reelee81 <reelee81@gmail.com>
+Date: Fri, 1 Jan 2027 00:43:00 +0100
+Subject: [PATCH 35/45] fitz: Take a removed item out of the size of the store.
+
+fz_remove_item() left the size of the item in the size of the store. A font
+or a pattern that fails to load is removed this way at every use, so the
+store believed to be fuller and fuller, until it threw out everything at
+once that nobody was just using. Emptying the store did not help either.
+
+Modified for ReePDF on 2027-01-01.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ source/fitz/store.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/source/fitz/store.c b/source/fitz/store.c
+index eacf095..ec4c73e 100644
+--- a/source/fitz/store.c
++++ b/source/fitz/store.c
+@@ -669,6 +669,8 @@ fz_remove_item(fz_context *ctx, fz_store_drop_fn *drop, void *key, const fz_stor
+ 		 * such items by setting item->next == item. */
+ 		if (item->next != item)
+ 		{
++			/* The size of the store is that of the items in its list. */
++			store->size -= item->size;
+ 			if (item->next)
+ 				item->next->prev = item->prev;
+ 			else

@@ -1,0 +1,215 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: reelee81 <reelee81@gmail.com>
+Date: Fri, 1 Jan 2027 13:00:00 +0100
+Subject: [PATCH 43/45] pdf: Do not look for objects in an attached PDF.
+
+A repair steps over the data of a stream by its length. Where the length
+cannot be used (it is wrong, stands in another object, or the file ends
+before it), it looked for the end of the data, and in a PDF that is attached
+without compression it found the end of a stream or of an object of that PDF.
+From there on the objects of the attached PDF were taken for those of the
+file, and because both have low numbers, a page of the attached PDF was shown
+in the place of a page of the document, without a word. So it was with every
+file that was cut inside an attached PDF. And so it was where the object that
+holds the attached PDF is broken: the repair goes on in it word by word, and
+into the attached PDF.
+
+The data of a stream that begins with "%PDF-" or "%FDF-" now ends at the
+'endstream' of the stream that holds it: the one whose object has not begun a
+stream. This is certain behind the end of the attached PDF ("startxref 123
+%%EOF"). Elsewhere a damaged object can have lost its 'stream' too, so the
+first such place only counts if no certain one comes before the next attached
+file. An attached PDF can hold another one. Where no end is found, the rest
+of the file belongs to the attached PDF, as in a file that is cut there. It is
+the same rule at the two places where a repair goes over the data of a stream:
+behind the dictionary of an object, and word by word.
+
+Modified for ReePDF on 2027-01-01.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ source/pdf/pdf-repair.c | 146 ++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 140 insertions(+), 6 deletions(-)
+
+diff --git a/source/pdf/pdf-repair.c b/source/pdf/pdf-repair.c
+index cc41d9b..ac0e2fd 100644
+--- a/source/pdf/pdf-repair.c
++++ b/source/pdf/pdf-repair.c
+@@ -80,18 +80,147 @@ pdf_drop_root_list(fz_context *ctx, pdf_root_list *roots)
+ 	fz_free(ctx, roots);
+ }
+ 
++static int is_white(int c)
++{
++	return c == '\x00' || c == '\x09' || c == '\x0a' || c == '\x0c' || c == '\x0d' || c == '\x20';
++}
++
++static const unsigned char *
++before_spaces(const unsigned char *begin, const unsigned char *p)
++{
++	while (p > begin && is_white(p[-1]))
++		p--;
++	return p;
++}
++
++static int
++is_behind(const unsigned char *begin, const unsigned char *p, const char *word)
++{
++	size_t n = strlen(word);
++	return (size_t)(p - begin) >= n && !memcmp(p - n, word, n);
++}
++
++/* Whether a PDF ends here: "startxref 123 %%EOF". */
++static int
++is_end_of_pdf(const unsigned char *begin, const unsigned char *p)
++{
++	const unsigned char *number;
++
++	if (!is_behind(begin, p, "%%EOF"))
++		return 0;
++	p = number = before_spaces(begin, p - 5);
++	while (p > begin && p[-1] >= '0' && p[-1] <= '9')
++		p--;
++	return p < number && is_behind(begin, before_spaces(begin, p), "startxref");
++}
++
++static int
++is_header(const unsigned char *p)
++{
++	return !memcmp(p, "%PDF-", 5) || !memcmp(p, "%FDF-", 5);
++}
++
++#define LOOK_BACK 64
++
++/* Whether the data of a stream is an attached PDF. Spaces can stand before it. */
++static int
++is_attached_file(fz_context *ctx, fz_stream *file, int64_t start)
++{
++	unsigned char data[LOOK_BACK];
++	size_t i = 0, n;
++
++	fz_seek(ctx, file, start, 0);
++	n = fz_read(ctx, file, data, sizeof data);
++	while (i < n && is_white(data[i]))
++		i++;
++	return n - i >= 5 && is_header(data + i);
++}
++
++/* Whether an object begins here: "1 0 obj". */
++static int
++is_object(const unsigned char *begin, const unsigned char *p)
++{
++	const unsigned char *number;
++
++	if (!is_behind(begin, p, "obj"))
++		return 0;
++	number = before_spaces(begin, p - 3);
++	return number < p - 3 && number > begin && number[-1] >= '0' && number[-1] <= '9';
++}
++
++/* An attached PDF has objects and streams of its own, which are not those of this
++ * file. It ends with the stream that holds it: at the 'endstream' whose object has not
++ * begun a stream. This is certain behind the end of a PDF; elsewhere the 'stream' of an
++ * object can be lost too, so the first such place only counts if no certain one comes
++ * before the next attached file. Goes there, or to the end of the file, and returns the
++ * length of the data. */
++static int64_t
++skip_attached_file(fz_context *ctx, fz_stream *file, int64_t start)
++{
++	unsigned char data[LOOK_BACK + 4096];
++	int files = 1, in_stream = 0, ended = 0;
++	int64_t ofs = start;
++	int64_t end = 0;
++	size_t i, n;
++
++	memset(data, 0, LOOK_BACK);
++	fz_seek(ctx, file, start, 0);
++	while (files > 0 && (n = fz_read(ctx, file, data + LOOK_BACK, sizeof data - LOOK_BACK)) > 0)
++	{
++		for (i = LOOK_BACK + 1; files > 0 && i <= LOOK_BACK + n; i++)
++		{
++			const unsigned char *p = data + i;
++
++			if (p[-1] == 'F' && is_end_of_pdf(data, p))
++			{
++				ended = 1;
++				in_stream = 0;
++			}
++			else if (p[-1] == 'j' && is_behind(data, p, "endobj"))
++				in_stream = 0;
++			else if (p[-1] == 'j' && is_object(data, p))
++				ended = 0;
++			else if (p[-1] == 'm' && is_behind(data, p, "endstream"))
++			{
++				if (!in_stream && files == 1 && (ended || !end))
++					end = ofs + i - LOOK_BACK;
++				if (!in_stream && (files > 1 || ended))
++					files--;
++				in_stream = ended = 0;
++			}
++			else if (p[-1] == 'm' && is_behind(data, p, "stream"))
++				in_stream |= is_behind(data, before_spaces(data, p - 6), ">>");
++			else if (p[-1] == '-' && is_header(p - 5) && is_behind(data, before_spaces(data, p - 5), "stream"))
++			{
++				files = end ? 0 : files + 1;
++				in_stream = 0;
++			}
++		}
++		memmove(data, data + n, LOOK_BACK);
++		ofs += n;
++	}
++	if (!end)
++		return ofs - start;
++	fz_seek(ctx, file, end, 0);
++	return end - 9 - start;
++}
++
+ /* Go to the end of the data of a stream, where the filter that reads it stops too.
+  * Returns the length of the data. */
+ static int64_t
+ skip_stream_data(fz_context *ctx, fz_stream *file, int64_t start)
+ {
+-	fz_stream *data = fz_open_endstream_filter(ctx, file, 0, start);
++	fz_stream *data;
+ 	int64_t len = 0;
+ 	char end[11];
+ 	size_t i = 0, n;
+ 
+ 	fz_var(len);
+ 
++	if (is_attached_file(ctx, file, start))
++		return skip_attached_file(ctx, file, start);
++
++	data = fz_open_endstream_filter(ctx, file, 0, start);
+ 	fz_try(ctx)
+ 		while ((n = fz_skip(ctx, data, 1 << 20)) > 0)
+ 			len += n;
+@@ -460,11 +589,6 @@ load_whole_object(fz_context *ctx, pdf_document *doc, int num)
+ 	return obj;
+ }
+ 
+-static int is_white(int c)
+-{
+-	return c == '\x00' || c == '\x09' || c == '\x0a' || c == '\x0c' || c == '\x0d' || c == '\x20';
+-}
+-
+ /* At most this much of a file is read again, all in all: every broken object can go
+  * on to the end of the file. */
+ #define MAX_READ_AGAIN (1 << 30)
+@@ -751,6 +875,16 @@ pdf_repair_xref_base(fz_context *ctx, pdf_document *doc)
+ 					inside = 0;
+ 				if (tok == PDF_TOK_STARTXREF)
+ 					save = tmpofs;
++				/* The object that holds an attached PDF can be broken too. */
++				if (tok == PDF_TOK_STREAM)
++				{
++					int64_t start = fz_tell(ctx, doc->file);
++
++					if (is_attached_file(ctx, doc->file, start))
++						skip_attached_file(ctx, doc->file, start);
++					else
++						fz_seek(ctx, doc->file, start, 0);
++				}
+ 				num = 0;
+ 				gen = 0;
+ 			}

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: reelee81 <reelee81@gmail.com>
 Date: Thu, 31 Dec 2026 03:55:00 +0100
-Subject: [PATCH 30/31] pdf: Keep nested contents apart from those around them.
+Subject: [PATCH 30/45] pdf: Keep nested contents apart from those around them.
 
 The run processor has one path, one text object and one stack of marked
 content for all content streams, and only the graphics state is saved around

@@ -3,6 +3,7 @@ package hu.reelee81.reepdf.operations
 import hu.reelee81.reepdf.core.IncomingFileKind
 import hu.reelee81.reepdf.core.MainFailure
 import hu.reelee81.reepdf.pdf.PdfImportOperation
+import hu.reelee81.reepdf.pdf.PdfPasswordProbe
 import hu.reelee81.reepdf.viewer.MainScreenMessage
 import hu.reelee81.reepdf.viewer.MainStarter
 import hu.reelee81.reepdf.viewer.MainWork
@@ -77,7 +78,8 @@ class FileImport(
 
             while (true) {
                 val probe = errorsAsFailures({ platform.text(OperationText.OUT_OF_MEMORY) }) {
-                    PdfImportOperation.probe(tempSrc, typed, context::ensureActive, native.rejectsPassword)
+                    if (native.importsAlone) PdfPasswordProbe.of(tempSrc, typed, context::ensureActive)
+                    else PdfImportOperation.probe(tempSrc, typed, context::ensureActive, native.rejectsPassword)
                 }
                 pages = probe.pages
                 password = probe.password

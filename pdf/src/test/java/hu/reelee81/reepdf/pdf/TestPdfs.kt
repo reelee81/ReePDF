@@ -2,9 +2,14 @@ package hu.reelee81.reepdf.pdf
 
 import com.itextpdf.kernel.geom.PageSize
 import com.itextpdf.kernel.pdf.EncryptionConstants
+import com.itextpdf.kernel.pdf.PdfArray
+import com.itextpdf.kernel.pdf.PdfDictionary
 import com.itextpdf.kernel.pdf.PdfDocument
+import com.itextpdf.kernel.pdf.PdfIndirectReference
 import com.itextpdf.kernel.pdf.PdfName
+import com.itextpdf.kernel.pdf.PdfObject
 import com.itextpdf.kernel.pdf.PdfReader
+import com.itextpdf.kernel.pdf.PdfStream
 import com.itextpdf.kernel.pdf.PdfVersion
 import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.kernel.pdf.ReaderProperties
@@ -47,7 +52,7 @@ internal object TestPdfs {
         return onePage(file, properties)
     }
 
-    fun encrypted(file: File, password: ByteArray, revision: Int): File {
+    fun encrypted(file: File, password: ByteArray, revision: Int, isPacked: Boolean = false, content: String? = null, pages: Int = 1): File {
         val algorithm = when (revision) {
             2 -> EncryptionConstants.STANDARD_ENCRYPTION_40
             3 -> EncryptionConstants.STANDARD_ENCRYPTION_128
@@ -57,7 +62,8 @@ internal object TestPdfs {
         val properties = WriterProperties()
             .setStandardEncryption(password, "owner".toByteArray(), EncryptionConstants.ALLOW_PRINTING, algorithm, null)
             .setPdfVersion(if (revision == 6) PdfVersion.PDF_2_0 else PdfVersion.PDF_1_7)
-        onePage(file, properties)
+            .setFullCompressionMode(isPacked)
+        onePage(file, properties, content, pages - 1)
         val written = PdfDocument(PdfReader(file.absolutePath, ReaderProperties().setPassword(password))).use {
             it.trailer.getAsDictionary(PdfName.Encrypt).getAsNumber(PdfName.R).intValue()
         }
@@ -105,10 +111,15 @@ internal object TestPdfs {
 
     private const val NESTING = 100_000
 
-    private fun onePage(file: File, properties: WriterProperties): File {
+    private fun onePage(file: File, properties: WriterProperties, content: String? = null, emptyPages: Int = 0): File {
         PdfDocument(PdfWriter(file.absolutePath, properties)).use { pdf ->
             val page = pdf.addNewPage(PageSize(300f, 300f))
-            PdfCanvas(page).rectangle(10.0, 10.0, 100.0, 100.0).fill().release()
+            if (content == null) {
+                PdfCanvas(page).rectangle(10.0, 10.0, 100.0, 100.0).fill().release()
+            } else {
+                page.pdfObject.put(PdfName.Contents, PdfStream(content.toByteArray(), 0).apply { makeIndirect(pdf) })
+            }
+            repeat(emptyPages) { pdf.addNewPage() }
         }
         return file
     }
@@ -123,6 +134,27 @@ internal object TestPdfs {
         val (crossReferenceStream, packedObjects) = layoutOf(file)
         assertTrue("${file.name} has no cross-reference stream", crossReferenceStream)
         assertTrue("${file.name} has no object in an object stream", packedObjects > 0)
+    }
+
+    fun missingIn(pdf: PdfDocument): List<Int> = usedIn(pdf).filter { pdf.getPdfObject(it) == null }
+
+    private fun usedIn(pdf: PdfDocument): Set<Int> {
+        val used = HashSet<Int>()
+        val waiting = ArrayDeque<PdfObject?>(listOf(pdf.trailer))
+        while (waiting.isNotEmpty()) when (val value = waiting.removeFirst()) {
+            is PdfIndirectReference -> if (used.add(value.objNumber)) waiting += value.refersTo
+            is PdfDictionary -> for (key in value.keySet()) waiting += value.get(key, false)
+            is PdfArray -> repeat(value.size()) { waiting += value.get(it, false) }
+        }
+        return used
+    }
+
+    fun unusedIn(pdf: PdfDocument): List<Int> {
+        val used = usedIn(pdf)
+        return (1 until pdf.numberOfPdfObjects).filter { number ->
+            val written = pdf.getPdfObject(number)
+            written != null && number !in used && (written as? PdfDictionary)?.getAsName(PdfName.Type) != PdfName.XRef
+        }
     }
 
     private fun layoutOf(file: File): Pair<Boolean, Int> {

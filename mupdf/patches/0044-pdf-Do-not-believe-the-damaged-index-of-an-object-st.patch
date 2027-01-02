@@ -1,0 +1,127 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: reelee81 <reelee81@gmail.com>
+Date: Fri, 1 Jan 2027 13:30:00 +0100
+Subject: [PATCH 44/45] pdf: Do not believe the damaged index of an object
+ stream.
+
+A repair takes the numbers of the objects in an object stream from its index.
+Where the packed data is damaged, the index holds any numbers, and the xref
+has an entry for every number up to the largest one: one damaged byte in a
+file of 100 KB made it take up to 335 MB. An impossible number was left out,
+but not its address, so from there on the addresses were taken for numbers.
+
+The addresses in an index grow. Packed data is no use from the first pair on
+that breaks this order, and only an index that is in order to its end can
+make the xref longer. The address of a number that is left out is read too.
+
+Modified for ReePDF on 2027-01-01.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ source/pdf/pdf-repair.c | 56 +++++++++++++++++++++++++++++++++++------
+ 1 file changed, 48 insertions(+), 8 deletions(-)
+
+diff --git a/source/pdf/pdf-repair.c b/source/pdf/pdf-repair.c
+index ac0e2fd..016e655 100644
+--- a/source/pdf/pdf-repair.c
++++ b/source/pdf/pdf-repair.c
+@@ -441,13 +441,48 @@ entry_offset(fz_context *ctx, pdf_document *doc, int num)
+ 	return entry->ofs;
+ }
+ 
++/* The index of an object stream has a number and an address for every object in it, and
++ * the addresses grow. Returns how many of them are in this order. */
++static int
++count_index_in_order(fz_context *ctx, pdf_document *doc, int stm_num, int count)
++{
++	fz_stream *stm = pdf_open_stream_number(ctx, doc, stm_num);
++	int64_t address = -1;
++	int n = 0;
++	pdf_lexbuf buf;
++
++	fz_var(n);
++
++	pdf_lexbuf_init(ctx, &buf, PDF_LEXBUF_SMALL);
++
++	fz_try(ctx)
++	{
++		while (n < count && pdf_lex(ctx, stm, &buf) == PDF_TOK_INT && buf.i >= 0 && buf.i < PDF_MAX_OBJECT_NUMBER
++			&& pdf_lex(ctx, stm, &buf) == PDF_TOK_INT && buf.i > address)
++		{
++			address = buf.i;
++			n++;
++		}
++	}
++	fz_always(ctx)
++	{
++		fz_drop_stream(ctx, stm);
++		pdf_lexbuf_fin(ctx, &buf);
++	}
++	fz_catch(ctx)
++	{
++		fz_rethrow(ctx);
++	}
++	return n;
++}
++
+ static void
+ pdf_repair_obj_stm(fz_context *ctx, pdf_document *doc, int stm_num)
+ {
+ 	pdf_obj *obj;
+ 	fz_stream *stm = NULL;
+ 	pdf_token tok;
+-	int i, n, count;
++	int i, n, count, packed, in_order;
+ 	pdf_lexbuf buf;
+ 
+ 	fz_var(stm);
+@@ -459,9 +494,12 @@ pdf_repair_obj_stm(fz_context *ctx, pdf_document *doc, int stm_num)
+ 		obj = pdf_load_object(ctx, doc, stm_num);
+ 
+ 		count = pdf_dict_get_int(ctx, obj, PDF_NAME(N));
++		packed = pdf_dict_get(ctx, obj, PDF_NAME(Filter)) != NULL;
+ 
+ 		pdf_drop_obj(ctx, obj);
+ 
++		in_order = count_index_in_order(ctx, doc, stm_num, count);
++
+ 		stm = pdf_open_stream_number(ctx, doc, stm_num);
+ 
+ 		for (i = 0; i < count; i++)
+@@ -469,20 +507,21 @@ pdf_repair_obj_stm(fz_context *ctx, pdf_document *doc, int stm_num)
+ 			pdf_xref_entry *entry;
+ 			int replace;
+ 
++			/* Packed data that is damaged means nothing from there on. */
++			if (packed && i == in_order)
++				fz_throw(ctx, FZ_ERROR_FORMAT, "corrupt object stream (%d 0 R)", stm_num);
++
+ 			tok = pdf_lex(ctx, stm, &buf);
+ 			if (tok != PDF_TOK_INT)
+ 				fz_throw(ctx, FZ_ERROR_FORMAT, "corrupt object stream (%d 0 R)", stm_num);
+ 
++			/* The xref has an entry for every number up to the largest one, so only an
++			 * index that is in order may make it longer: a damaged one can hold any number. */
+ 			n = buf.i;
+-			if (n < 0)
++			if (n < 0 || (in_order < count && n >= pdf_xref_len(ctx, doc)))
+ 			{
+ 				fz_warn(ctx, "ignoring object with invalid object number (%d %d R)", n, i);
+-				continue;
+-			}
+-			else if (n >= PDF_MAX_OBJECT_NUMBER)
+-			{
+-				fz_warn(ctx, "ignoring object with invalid object number (%d %d R)", n, i);
+-				continue;
++				goto read_address;
+ 			}
+ 
+ 			entry = pdf_get_populating_xref_entry(ctx, doc, n);
+@@ -519,6 +558,7 @@ pdf_repair_obj_stm(fz_context *ctx, pdf_document *doc, int stm_num)
+ 				entry->type = 'o';
+ 			}
+ 
++read_address:
+ 			tok = pdf_lex(ctx, stm, &buf);
+ 			if (tok != PDF_TOK_INT)
+ 				fz_throw(ctx, FZ_ERROR_FORMAT, "corrupt object stream (%d 0 R)", stm_num);

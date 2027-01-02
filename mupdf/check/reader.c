@@ -33,6 +33,7 @@ typedef struct
 	int objects;
 	int streams;
 	int broken;
+	int inherited;
 	int64_t bytes;
 	size_t most;
 	uint64_t hash;
@@ -176,10 +177,64 @@ end:
 	reepdf_drop_reader(reader);
 }
 
+static int inherits_otherwise(reepdf_reader *reader, int index, fz_buffer *entry)
+{
+	fz_context *ctx = reader->ctx;
+	reepdf_object object;
+	int i;
+
+	if (reepdf_load_page(reader, index, &object) != REEPDF_DONE || !holds(&object, "<<"))
+		return 0;
+	for (i = 0; i < INHERITED; i++)
+	{
+		pdf_obj *value = pdf_dict_get_inheritable(ctx, reader->pages[index].object, inherited[i]);
+		pdf_obj *resolved = pdf_resolve_indirect_chain(ctx, value);
+		int found = resolved && !pdf_is_null(ctx, resolved);
+
+		fz_clear_buffer(ctx, entry);
+		if (found)
+			write_entry(ctx, entry, inherited[i], value, 1);
+		else
+			fz_append_printf(ctx, entry, "%c/%s ", REEPDF_KEY, pdf_to_name(ctx, inherited[i]));
+		if (holds(&object, fz_string_from_buffer(ctx, entry)) != found)
+			return 1;
+	}
+	return 0;
+}
+
+static void compare_inherited(outcome *all, const char *path, const char *password, size_t memory)
+{
+	reepdf_reader *reader = reepdf_new_reader(memory);
+	fz_buffer *entry = NULL;
+	int i;
+
+	if (!reader)
+		return;
+	if (reepdf_open(reader, path, (const unsigned char *)password, strlen(password)) == REEPDF_DONE)
+	{
+		fz_var(entry);
+		fz_try(reader->ctx)
+		{
+			entry = fz_new_buffer(reader->ctx, 256);
+			for (i = 0; i < reepdf_page_count(reader); i++)
+			{
+				all->inherited += inherits_otherwise(reader, i, entry);
+				if (i % 100 == 99)
+					reepdf_release(reader);
+			}
+		}
+		fz_always(reader->ctx)
+			fz_drop_buffer(reader->ctx, entry);
+		fz_catch(reader->ctx)
+			all->inherited = -1;
+	}
+	reepdf_drop_reader(reader);
+}
+
 static void print(const outcome *all, long at)
 {
-	printf("{\"result\":\"%s\",\"pages\":%d,\"objects\":%d,\"streams\":%d,\"broken\":%d,\"bytes\":%lld,\"memory\":%llu,\"hash\":\"%016llx\",\"allocations\":%ld,\"at\":%ld}\n",
-		all->result, all->pages, all->objects, all->streams, all->broken, (long long)all->bytes, (unsigned long long)all->most,
+	printf("{\"result\":\"%s\",\"pages\":%d,\"objects\":%d,\"streams\":%d,\"broken\":%d,\"inherited\":%d,\"bytes\":%lld,\"memory\":%llu,\"hash\":\"%016llx\",\"allocations\":%ld,\"at\":%ld}\n",
+		all->result, all->pages, all->objects, all->streams, all->broken, all->inherited, (long long)all->bytes, (unsigned long long)all->most,
 		(unsigned long long)all->hash, allocations, at);
 }
 
@@ -200,10 +255,13 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	walk(&all, argv[2], password, memory);
+	most = allocations;
+	if (!strcmp(argv[1], "walk"))
+		compare_inherited(&all, argv[2], password, memory);
+	allocations = most;
 	print(&all, 0);
 	if (!strcmp(argv[1], "walk"))
 		return 0;
-	most = allocations;
 	seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
 	if (seconds * MOST_ROUNDS > MOST_SECONDS)
 		rounds = (long)(MOST_SECONDS / seconds) + 1;

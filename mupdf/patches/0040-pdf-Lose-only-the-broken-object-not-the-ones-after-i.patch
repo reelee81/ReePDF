@@ -1,0 +1,344 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: reelee81 <reelee81@gmail.com>
+Date: Fri, 1 Jan 2027 03:00:00 +0100
+Subject: [PATCH 40/45] pdf: Lose only the broken object, not the ones after
+ it.
+
+A repair reads the file object by object. In a broken one (a string, an
+array or a dictionary that is not closed) it read on into the objects after
+it, often to the end of the file, and lost them all; where it had not seen a
+root yet, it gave up the whole file. Now it goes back to where the broken
+object begins, and on from there word by word, without reading strings and
+dictionaries, to the end of that object. At most 1 GB of a file is read
+again this way.
+
+- Of two objects with the same number in one save of the file only the whole
+  one counts. A broken object of a later save still replaces an earlier one,
+  so nothing outdated is shown, unless the end of the file has cut it.
+- Data without a dictionary does not stop the repair.
+- An object that has lost its number does not change the one before it.
+- A broken object in an object stream does not take the others with it. This
+  holds without a repair too.
+- A string longer than 16 MB is given up, because one that is not closed took
+  the whole rest of the file into the memory.
+- A whole number is read although the end of its object is broken or missing.
+
+Modified for ReePDF on 2027-01-01.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ source/pdf/pdf-lex.c    |   6 +++
+ source/pdf/pdf-parse.c  |   5 +-
+ source/pdf/pdf-repair.c | 107 +++++++++++++++++++++++++++++++---------
+ source/pdf/pdf-xref.c   |  14 +++++-
+ 4 files changed, 107 insertions(+), 25 deletions(-)
+
+diff --git a/source/pdf/pdf-lex.c b/source/pdf/pdf-lex.c
+index d5b7851..6ba47a4 100644
+--- a/source/pdf/pdf-lex.c
++++ b/source/pdf/pdf-lex.c
+@@ -592,10 +592,16 @@ void pdf_lexbuf_fin(fz_context *ctx, pdf_lexbuf *lb)
+ 		fz_free(ctx, lb->scratch);
+ }
+ 
++/* A string that is not closed would take the whole rest of a file into the memory. */
++#define MAX_STRING_SIZE (16 << 20)
++
+ ptrdiff_t pdf_lexbuf_grow(fz_context *ctx, pdf_lexbuf *lb)
+ {
+ 	char *old = lb->scratch;
+ 	size_t newsize = lb->size * 2;
++
++	if (newsize > MAX_STRING_SIZE)
++		fz_throw(ctx, FZ_ERROR_LIMIT, "string is too long");
+ 	if (lb->size == lb->base_size)
+ 	{
+ 		lb->scratch = Memento_label(fz_malloc(ctx, newsize), "pdf_lexbuf");
+diff --git a/source/pdf/pdf-parse.c b/source/pdf/pdf-parse.c
+index 2648c00..c92349a 100644
+--- a/source/pdf/pdf-parse.c
++++ b/source/pdf/pdf-parse.c
+@@ -901,7 +901,10 @@ pdf_parse_ind_obj_or_newobj(fz_context *ctx, pdf_document *doc, fz_stream *file,
+ 				break;
+ 			}
+ 		}
+-		fz_throw(ctx, FZ_ERROR_SYNTAX, "expected 'R' keyword (%d %d R)", num, gen);
++		/* The number is whole, only the end of its object is not. */
++		obj = pdf_new_int(ctx, a);
++		read_next_token = 0;
++		break;
+ 
+ 	case PDF_TOK_ENDOBJ:
+ 		obj = PDF_NULL;
+diff --git a/source/pdf/pdf-repair.c b/source/pdf/pdf-repair.c
+index 5ba27f7..cc41d9b 100644
+--- a/source/pdf/pdf-repair.c
++++ b/source/pdf/pdf-repair.c
+@@ -34,6 +34,7 @@ struct entry
+ 	int64_t ofs;
+ 	int64_t stm_ofs;
+ 	int64_t stm_len;
++	int64_t since; /* a broken object does not replace one from here on */
+ };
+ 
+ typedef struct
+@@ -139,8 +140,10 @@ pdf_repair_obj(fz_context *ctx, pdf_document *doc, pdf_lexbuf *buf, int64_t *stm
+ 	/* On entry to this function, we know that we've just seen
+ 	 * '<int> <int> obj'. We expect the next thing we see to be a
+ 	 * pdf object. Regardless of the type of thing we meet next
+-	 * we only need to fully parse it if it is a dictionary. */
+-	tok = pdf_lex(ctx, file, buf);
++	 * we only need to fully parse it if it is a dictionary. Strings are
++	 * not read here, because one that is not closed would swallow the
++	 * objects after this one. */
++	tok = pdf_lex_no_string(ctx, file, buf);
+ 
+ 	/* Don't let a truncated object at EOF overwrite a good one */
+ 	if (tok == PDF_TOK_EOF)
+@@ -164,6 +167,7 @@ pdf_repair_obj(fz_context *ctx, pdf_document *doc, pdf_lexbuf *buf, int64_t *stm
+ 			/* Silently swallow the error */
+ 			fz_report_error(ctx);
+ 			dict = pdf_new_dict(ctx, doc, 2);
++			tok = PDF_TOK_ERROR;
+ 		}
+ 
+ 		/* We must be careful not to try to resolve any indirections
+@@ -228,7 +232,7 @@ pdf_repair_obj(fz_context *ctx, pdf_document *doc, pdf_lexbuf *buf, int64_t *stm
+ 		*tmpofs = fz_tell(ctx, file);
+ 		if (*tmpofs < 0)
+ 			fz_throw(ctx, FZ_ERROR_SYSTEM, "cannot tell in file");
+-		tok = pdf_lex(ctx, file, buf);
++		tok = pdf_lex_no_string(ctx, file, buf);
+ 	}
+ 
+ 	if (tok == PDF_TOK_STREAM)
+@@ -272,7 +276,7 @@ atobjend:
+ 		*tmpofs = fz_tell(ctx, file);
+ 		if (*tmpofs < 0)
+ 			fz_throw(ctx, FZ_ERROR_SYSTEM, "cannot tell in file");
+-		tok = pdf_lex(ctx, file, buf);
++		tok = pdf_lex_no_string(ctx, file, buf);
+ 		if (tok != PDF_TOK_ENDOBJ)
+ 			fz_warn(ctx, "object missing 'endobj' token");
+ 		else
+@@ -281,7 +285,7 @@ atobjend:
+ 			*tmpofs = fz_tell(ctx, file);
+ 			if (*tmpofs < 0)
+ 				fz_throw(ctx, FZ_ERROR_SYSTEM, "cannot tell in file");
+-			tok = pdf_lex(ctx, file, buf);
++			tok = pdf_lex_no_string(ctx, file, buf);
+ 		}
+ 	}
+ 	return tok;
+@@ -438,11 +442,46 @@ drop_loaded_object(fz_context *ctx, pdf_document *doc, int num)
+ 	}
+ }
+ 
++/* An object that cannot be read is only lost itself, it does not stop the repair. */
++static pdf_obj *
++load_whole_object(fz_context *ctx, pdf_document *doc, int num)
++{
++	pdf_obj *obj = NULL;
++
++	fz_try(ctx)
++		obj = pdf_load_object(ctx, doc, num);
++	fz_catch(ctx)
++	{
++		fz_rethrow_if(ctx, FZ_ERROR_TRYLATER);
++		fz_rethrow_if(ctx, FZ_ERROR_SYSTEM);
++		fz_report_error(ctx);
++		fz_warn(ctx, "ignoring broken object (%d 0 R)", num);
++	}
++	return obj;
++}
++
+ static int is_white(int c)
+ {
+ 	return c == '\x00' || c == '\x09' || c == '\x0a' || c == '\x0c' || c == '\x0d' || c == '\x20';
+ }
+ 
++/* At most this much of a file is read again, all in all: every broken object can go
++ * on to the end of the file. */
++#define MAX_READ_AGAIN (1 << 30)
++
++/* An object that does not end with its 'endobj' can have swallowed the ones after it
++ * (by a string that is not closed, for example). So the search goes back to where it
++ * begins, and on from there word by word. Returns whether it has gone back. */
++static int
++go_back(fz_context *ctx, fz_stream *file, int64_t start, int64_t *again)
++{
++	*again += fz_tell(ctx, file) - start;
++	if (*again > MAX_READ_AGAIN)
++		return 0;
++	fz_seek(ctx, file, start, 0);
++	return 1;
++}
++
+ static pdf_root_list *
+ pdf_repair_xref_base(fz_context *ctx, pdf_document *doc)
+ {
+@@ -465,6 +504,9 @@ pdf_repair_xref_base(fz_context *ctx, pdf_document *doc)
+ 	int64_t stm_len;
+ 	pdf_token tok;
+ 	int next;
++	int inside = 0; /* an object that has not ended yet: no dictionary in it is a trailer */
++	int64_t again = 0;
++	int64_t save = 0; /* where the latest save of the file begins */
+ 	int i;
+ 	size_t j, n;
+ 	int c;
+@@ -572,7 +614,10 @@ pdf_repair_xref_base(fz_context *ctx, pdf_document *doc)
+ 			else if (tok == PDF_TOK_OBJ)
+ 			{
+ 				pdf_obj *root = NULL;
++				int64_t start = fz_tell(ctx, doc->file);
++				int64_t since = INT64_MAX;
+ 
++				inside = 0;
+ 				fz_try(ctx)
+ 				{
+ 					stm_len = 0;
+@@ -587,21 +632,23 @@ pdf_repair_xref_base(fz_context *ctx, pdf_document *doc)
+ 				}
+ 				fz_catch(ctx)
+ 				{
+-					int errcode = fz_caught(ctx);
+-					/* If we haven't seen a root yet, there is nothing
+-					 * we can do, but give up. Otherwise, we'll make
+-					 * do. */
+-					if (roots->len == 0 ||
+-						errcode == FZ_ERROR_TRYLATER ||
+-						errcode == FZ_ERROR_SYSTEM)
+-					{
+-						pdf_drop_root_list(ctx, roots);
+-						roots = NULL;
+-						fz_rethrow(ctx);
+-					}
++					fz_rethrow_if(ctx, FZ_ERROR_TRYLATER);
++					fz_rethrow_if(ctx, FZ_ERROR_SYSTEM);
+ 					fz_report_error(ctx);
+-					fz_warn(ctx, "cannot parse object (%d %d R) - ignoring rest of file", num, gen);
+-					break;
++					fz_warn(ctx, "cannot parse object (%d %d R)", num, gen);
++					num = 0;
++					stm_ofs = 0;
++					tok = PDF_TOK_ERROR;
++				}
++
++				if (stm_ofs == 0 && tok != PDF_TOK_ENDOBJ)
++				{
++					/* Of two objects with the same number in one save
++					 * only the whole one can be right. */
++					if (tok == PDF_TOK_ERROR)
++						since = save;
++					inside = go_back(ctx, doc->file, start, &again);
++					tok = PDF_TOK_NULL;
+ 				}
+ 
+ 				if (num <= 0 || num > PDF_MAX_OBJECT_NUMBER)
+@@ -623,20 +670,25 @@ pdf_repair_xref_base(fz_context *ctx, pdf_document *doc)
+ 				list[listlen].ofs = numofs;
+ 				list[listlen].stm_ofs = stm_ofs;
+ 				list[listlen].stm_len = stm_len;
++				list[listlen].since = since;
+ 				listlen ++;
+ 
+ 				if (num > maxnum)
+ 					maxnum = num;
+ 
++				/* The next object has a number of its own. */
++				num = 0;
++				gen = 0;
+ 				goto have_next_token;
+ 			}
+ 
+ 			/* If we find a dictionary it is probably the trailer,
+ 			 * but could be a stream (or bogus) dictionary caused
+ 			 * by a corrupt file. */
+-			else if (tok == PDF_TOK_OPEN_DICT)
++			else if (tok == PDF_TOK_OPEN_DICT && !inside)
+ 			{
+ 				pdf_obj *dictobj;
++				int64_t start = fz_tell(ctx, doc->file);
+ 
+ 				fz_try(ctx)
+ 				{
+@@ -651,6 +703,7 @@ pdf_repair_xref_base(fz_context *ctx, pdf_document *doc)
+ 					 * in trouble. Keep going though in
+ 					 * case this was just a bogus dict. */
+ 					fz_report_error(ctx);
++					inside = go_back(ctx, doc->file, start, &again);
+ 					continue;
+ 				}
+ 
+@@ -694,6 +747,10 @@ pdf_repair_xref_base(fz_context *ctx, pdf_document *doc)
+ 
+ 			else
+ 			{
++				if (tok == PDF_TOK_ENDOBJ || tok == PDF_TOK_TRAILER)
++					inside = 0;
++				if (tok == PDF_TOK_STARTXREF)
++					save = tmpofs;
+ 				num = 0;
+ 				gen = 0;
+ 			}
+@@ -728,6 +785,8 @@ pdf_repair_xref_base(fz_context *ctx, pdf_document *doc)
+ 		for (i = 0; i < listlen; i++)
+ 		{
+ 			entry = pdf_get_populating_xref_entry(ctx, doc, list[i].num);
++			if (entry->type == 'n' && entry->ofs >= list[i].since)
++				continue;
+ 			entry->type = 'n';
+ 			entry->ofs = list[i].ofs;
+ 			entry->gen = list[i].gen;
+@@ -750,12 +809,14 @@ pdf_repair_xref_base(fz_context *ctx, pdf_document *doc)
+ 			if (!encrypt && list[i].stm_len >= 0)
+ 			{
+ 				pdf_obj *old_obj = NULL;
+-				dict = pdf_load_object(ctx, doc, list[i].num);
++				dict = load_whole_object(ctx, doc, list[i].num);
+ 
+ 				fz_try(ctx)
+ 				{
+ 					pdf_obj *said = pdf_dict_get(ctx, dict, PDF_NAME(Length));
+-					if (pdf_is_indirect(ctx, said) || !pdf_is_int(ctx, said) || pdf_to_int64(ctx, said) != list[i].stm_len)
++					if (!pdf_is_dict(ctx, dict))
++						fz_warn(ctx, "ignoring data without a dictionary (%d 0 R)", list[i].num);
++					else if (pdf_is_indirect(ctx, said) || !pdf_is_int(ctx, said) || pdf_to_int64(ctx, said) != list[i].stm_len)
+ 					{
+ 						length = pdf_new_int(ctx, list[i].stm_len);
+ 						pdf_dict_get_put_drop(ctx, dict, PDF_NAME(Length), length, &old_obj);
+@@ -872,7 +933,7 @@ pdf_repair_obj_stms(fz_context *ctx, pdf_document *doc)
+ 
+ 		if (entry->stm_ofs)
+ 		{
+-			dict = pdf_load_object(ctx, doc, i);
++			dict = load_whole_object(ctx, doc, i);
+ 			fz_try(ctx)
+ 			{
+ 				if (pdf_name_eq(ctx, pdf_dict_get(ctx, dict, PDF_NAME(Type)), PDF_NAME(ObjStm)))
+diff --git a/source/pdf/pdf-xref.c b/source/pdf/pdf-xref.c
+index a774034..126ec14 100644
+--- a/source/pdf/pdf-xref.c
++++ b/source/pdf/pdf-xref.c
+@@ -2209,7 +2209,19 @@ pdf_load_obj_stm(fz_context *ctx, pdf_document *doc, int num, pdf_lexbuf *buf, i
+ 
+ 			sub = fz_open_null_filter(ctx, stm, length, offset);
+ 
+-			obj = pdf_parse_stm_obj(ctx, doc, sub, buf);
++			/* A broken object is only lost itself: the others have places of
++			 * their own in the stream. */
++			obj = PDF_NULL;
++			fz_try(ctx)
++				obj = pdf_parse_stm_obj(ctx, doc, sub, buf);
++			fz_catch(ctx)
++			{
++				fz_rethrow_if(ctx, FZ_ERROR_TRYLATER);
++				fz_rethrow_if(ctx, FZ_ERROR_SYSTEM);
++				fz_rethrow_if(ctx, FZ_ERROR_ABORT);
++				fz_report_error(ctx);
++				fz_warn(ctx, "ignoring broken object (%d 0 R)", numbuf[i]);
++			}
+ 			fz_drop_stream(ctx, sub);
+ 			sub = NULL;
+ 

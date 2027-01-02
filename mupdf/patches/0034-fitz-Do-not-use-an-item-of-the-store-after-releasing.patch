@@ -1,0 +1,130 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: reelee81 <reelee81@gmail.com>
+Date: Fri, 1 Jan 2027 00:42:00 +0100
+Subject: [PATCH 34/45] fitz: Do not use an item of the store after releasing
+ the lock.
+
+The store can be emptied by one thread while another one uses it, but three
+places still read or wrote an item after they had released the lock that
+protects it, when the item could already be freed:
+
+- fz_find_item() read the value it returns from the item it had found;
+- fz_store_item() did the same with an item that was already there;
+- fz_store_item() made space in a full store after the new item had got into
+  the hash table, but before it was in the linked list. Making space
+  releases the lock, so another thread could find the new item there and a
+  third one drop it, and it was linked into the list after that.
+
+A new item now gets into the list and into the size of the store together
+with the hash table, before any space is made, and nothing reads an item
+without the lock.
+
+Modified for ReePDF on 2027-01-01.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ source/fitz/store.c | 36 ++++++++++++++++++------------------
+ 1 file changed, 18 insertions(+), 18 deletions(-)
+
+diff --git a/source/fitz/store.c b/source/fitz/store.c
+index dd0640b..eacf095 100644
+--- a/source/fitz/store.c
++++ b/source/fitz/store.c
+@@ -440,7 +440,6 @@ void *
+ fz_store_item(fz_context *ctx, void *key, void *val_, size_t itemsize, const fz_store_type *type)
+ {
+ 	fz_item *item = NULL;
+-	size_t size;
+ 	fz_storable *val = (fz_storable *)val_;
+ 	fz_store *store = ctx->store;
+ 	fz_store_hash hash = { NULL };
+@@ -509,10 +508,12 @@ fz_store_item(fz_context *ctx, void *key, void *val_, size_t itemsize, const fz_
+ 				(void)Memento_takeRef(existing->val);
+ 				existing->val->refs++;
+ 			}
++			/* Once the lock is released, 'existing' may be gone. */
++			val = existing->val;
+ 			fz_unlock(ctx, FZ_LOCK_ALLOC);
+ 			fz_free(ctx, item);
+ 			type->drop_key(ctx, key);
+-			return existing->val;
++			return val;
+ 		}
+ 	}
+ 
+@@ -523,33 +524,33 @@ fz_store_item(fz_context *ctx, void *key, void *val_, size_t itemsize, const fz_
+ 		val->refs++;
+ 	}
+ 
++	/* Regardless of whether it's indexed, it goes into the linked list. This
++	 * must happen before the lock is released to make space: from then on
++	 * another thread may find the item, or drop it, so it must not be
++	 * touched here any more. */
++	store->size += itemsize;
++	touch(store, item);
++
+ 	/* If we haven't got an infinite store, check for space within it */
+ 	if (store->max != FZ_STORE_UNLIMITED)
+ 	{
+-		/* FIXME: Overflow? */
+-		size = store->size + itemsize;
+-		if (size > store->max)
++		if (store->size > store->max)
+ 		{
+ 			FZ_LOG_STORE(ctx, "Store size exceeded: item=%zu, size=%zu, max=%zu\n",
+ 				itemsize, store->size, store->max);
+-			while (size > store->max)
++			while (store->size > store->max)
+ 			{
+-				size_t saved;
+-
+ 				/* First, do any outstanding reaping, even if defer_reap_count > 0 */
+ 				if (store->needs_reaping)
+ 				{
+ 					do_reap(ctx); /* Drops alloc lock */
+ 					fz_lock(ctx, FZ_LOCK_ALLOC);
+ 				}
+-				size = store->size + itemsize;
+-				if (size <= store->max)
++				if (store->size <= store->max)
+ 					break;
+ 
+ 				/* ensure_space may drop, then retake the lock */
+-				saved = ensure_space(ctx, size - store->max);
+-				size -= saved;
+-				if (saved == 0)
++				if (ensure_space(ctx, store->size - store->max) == 0)
+ 				{
+ 					/* Failed to free any space. */
+ 					/* We used to 'unstore' it here, but that's wrong.
+@@ -567,10 +568,6 @@ fz_store_item(fz_context *ctx, void *key, void *val_, size_t itemsize, const fz_
+ 			FZ_LOG_DUMP_STORE(ctx, "After eviction:\n");
+ 		}
+ 	}
+-	store->size += itemsize;
+-
+-	/* Regardless of whether it's indexed, it goes into the linked list */
+-	touch(store, item);
+ 	fz_unlock(ctx, FZ_LOCK_ALLOC);
+ 
+ 	return NULL;
+@@ -580,6 +577,7 @@ void *
+ fz_find_item(fz_context *ctx, fz_store_drop_fn *drop, void *key, const fz_store_type *type)
+ {
+ 	fz_item *item;
++	void *val;
+ 	fz_store *store = ctx->store;
+ 	fz_store_hash hash = { NULL };
+ 	int use_hash = 0;
+@@ -624,8 +622,10 @@ fz_find_item(fz_context *ctx, fz_store_drop_fn *drop, void *key, const fz_store_
+ 			(void)Memento_takeRef(item->val);
+ 			item->val->refs++;
+ 		}
++		/* Once the lock is released, 'item' may be gone. */
++		val = item->val;
+ 		fz_unlock(ctx, FZ_LOCK_ALLOC);
+-		return (void *)item->val;
++		return val;
+ 	}
+ 	fz_unlock(ctx, FZ_LOCK_ALLOC);
+ 

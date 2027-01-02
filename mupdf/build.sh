@@ -5,7 +5,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(dirname "$here")
 
 version=1.28.7
-revision=${MUPDF_REVISION:-reepdf4}
+revision=${MUPDF_REVISION:-reepdf5}
 artifact=mupdf-fitz
 linux_artifact=mupdf-linux
 api=26

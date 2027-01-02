@@ -13,15 +13,18 @@ internal class PdfPageContent(private val source: PdfObjectSource, private val s
     }
 
     fun forEachBlock(use: (bytes: ByteArray, count: Int) -> Boolean) {
+        var isFirst = true
         for (number in streams) {
             if (!open(number)) continue
+            if (!isFirst && !use(SPACE, SPACE.size)) return
+            isFirst = false
             while (true) {
                 val count = source.readBlock()
                 if (count == 0) break
                 if (!use(source.block, count)) return
             }
-            if (!use(LINE_END, LINE_END.size)) return
         }
+        if (!isFirst) use(LINE_END, LINE_END.size)
     }
 
     private fun open(number: Int): Boolean = try {
@@ -32,6 +35,7 @@ internal class PdfPageContent(private val source: PdfObjectSource, private val s
     }
 
     private companion object {
+        val SPACE = byteArrayOf(' '.code.toByte())
         val LINE_END = byteArrayOf('\n'.code.toByte())
     }
 }

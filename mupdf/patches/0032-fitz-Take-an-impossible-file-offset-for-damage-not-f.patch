@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: reelee81 <reelee81@gmail.com>
+Date: Fri, 1 Jan 2027 00:40:00 +0100
+Subject: [PATCH 32/45] fitz: Take an impossible file offset for damage, not
+ for a system error.
+
+A damaged file can name an offset that no file can have (a startxref or a
+Prev entry of 8 exabytes, for example). The system refuses it, and that was
+reported as a system error, which stops the opening at once. An offset that
+is merely wrong ends in a format error instead, and then the file is
+repaired. Both now end in a repair.
+
+Some file systems accept such an offset (tmpfs on Linux does), and only the
+reading there fails. The error stayed marked on the file, and then every
+read that reached the end of the file failed as well, so the repair found
+nothing in a small file, and not the end of a larger one. A seek now clears
+that mark.
+
+Modified for ReePDF on 2027-01-01.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ source/fitz/stream-open.c | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/source/fitz/stream-open.c b/source/fitz/stream-open.c
+index 1770e46..740db7c 100644
+--- a/source/fitz/stream-open.c
++++ b/source/fitz/stream-open.c
+@@ -146,7 +146,16 @@ static void seek_file(fz_context *ctx, fz_stream *stm, int64_t offset, int whenc
+ 	int64_t n = fseeko(state->file, offset, whence);
+ #endif
+ 	if (n < 0)
+-		fz_throw(ctx, FZ_ERROR_SYSTEM, "cannot seek: %s", strerror(errno));
++	{
++		/* An offset that no file can have was read from a damaged file. It is
++		 * no fault of the system, so it must not stop a repair. */
++		int code = errno == EINVAL || errno == EOVERFLOW ? FZ_ERROR_FORMAT : FZ_ERROR_SYSTEM;
++		fz_throw(ctx, code, "cannot seek: %s", strerror(errno));
++	}
++	/* Some file systems accept such an offset, and only the reading there
++	 * fails. The mark of that must not stay on the file: every later read
++	 * that reaches the end of the file would fail too. */
++	clearerr(state->file);
+ #ifdef _WIN32
+ 	stm->pos = _ftelli64(state->file);
+ #else

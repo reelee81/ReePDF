@@ -1,0 +1,220 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: reelee81 <reelee81@gmail.com>
+Date: Fri, 1 Jan 2027 02:55:00 +0100
+Subject: [PATCH 39/45] pdf: End the data of a stream where its object ends.
+
+Where the Length of a stream is wrong and its 'endstream' is broken or
+missing, its data went on to the next 'endstream' of the file. The contents
+of a page were drawn together with those of the next one that way, and a
+repair lost every object in between, which can be the page tree. Without an
+'endstream' the data now ends at the 'endobj', or where the next object
+begins. Both only count beside a line break or beside each other, because a
+text can be about these words, and pdfTeX writes "% 1 0 obj" into the object
+streams that it does not compress. The repair looks for the end with the
+same filter that reads the data later, so there is one rule for both.
+
+A Length that no file can have made the repair give up, because the file
+cannot be positioned there. Now it is a wrong one like any other.
+
+Modified for ReePDF on 2027-01-01.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ source/fitz/filter-basic.c | 78 ++++++++++++++++++++++++++++++++++++--
+ source/pdf/pdf-repair.c    | 55 +++++++++++++++++++--------
+ 2 files changed, 115 insertions(+), 18 deletions(-)
+
+diff --git a/source/fitz/filter-basic.c b/source/fitz/filter-basic.c
+index 580bbc8..64d734e 100644
+--- a/source/fitz/filter-basic.c
++++ b/source/fitz/filter-basic.c
+@@ -175,6 +175,7 @@ fz_open_range_filter(fz_context *ctx, fz_stream *chain, fz_range *ranges, int nr
+ /* endstream filter */
+ 
+ #define END_CHECK_SIZE 32
++#define END_TOKEN_SIZE 24 /* covers enough data to detect "endobj 8388607 65535 obj" */
+ 
+ struct endstream_filter
+ {
+@@ -186,6 +187,77 @@ struct endstream_filter
+ 	unsigned char buffer[4096];
+ };
+ 
++static int
++is_line_break(int c)
++{
++	return c == '\n' || c == '\r' || c == 0;
++}
++
++static int
++is_space(int c)
++{
++	return c == ' ' || c == '\t' || c == '\f' || is_line_break(c);
++}
++
++/* The beginning of the 'endobj' or the '1 0 obj' that has its 'obj' at rp; NULL if
++ * it belongs to the data: both need a line break beside them, or each other, because
++ * a text can be about these words, and pdfTeX writes "% 1 0 obj" into the object
++ * streams that it does not compress. */
++static unsigned char *
++find_object_token(unsigned char *data, unsigned char *rp, unsigned char *end)
++{
++	unsigned char *from = NULL;
++	int i;
++
++	if (rp - data >= 3 && !memcmp(rp - 3, "end", 3))
++	{
++		from = rp - 3;
++		if (rp + 3 < end && is_line_break(rp[3]))
++			return from;
++	}
++	else
++	{
++		for (i = 0; i < 2; i++)
++		{
++			from = rp;
++			while (rp > data && is_space(rp[-1]))
++				rp--;
++			if (rp == from)
++				return NULL;
++			from = rp;
++			while (rp > data && rp[-1] >= '0' && rp[-1] <= '9')
++				rp--;
++			if (rp == from)
++				return NULL;
++		}
++		from = rp;
++		while (rp > data && is_space(rp[-1]))
++			rp--;
++		if (rp - data >= 6 && !memcmp(rp - 6, "endobj", 6))
++			return rp - 6;
++	}
++	return from > data && is_line_break(from[-1]) ? from : NULL;
++}
++
++/* The data of a stream ends at its 'endstream'. Where that is missing or broken it
++ * ends with its object: at the 'endobj', or where the next object begins. */
++static unsigned char *
++find_end_of_data(unsigned char *data, size_t len)
++{
++	unsigned char *endstream = fz_memmem(data, len, "endstream", 9);
++	unsigned char *end = endstream ? endstream : data + len;
++	unsigned char *rp = data;
++
++	while ((rp = fz_memmem(rp, end - rp, "obj", 3)) != NULL)
++	{
++		unsigned char *token = find_object_token(data, rp, end);
++		if (token)
++			return token;
++		rp += 3;
++	}
++	return endstream;
++}
++
+ static int
+ next_endstream(fz_context *ctx, fz_stream *stm, size_t max)
+ {
+@@ -254,7 +326,7 @@ look_for_endstream:
+ 	}
+ 
+ 	/* Look for the 'endstream' token. */
+-	rp = fz_memmem(state->buffer, nbytes_in_buffer, "endstream", 9);
++	rp = find_end_of_data(state->buffer, nbytes_in_buffer);
+ 	if (rp)
+ 	{
+ 		/* Include newline (CR|LF|CRLF) before 'endstream' token */
+@@ -263,8 +335,8 @@ look_for_endstream:
+ 		n = rp - state->buffer;
+ 		stm->eof = 1; /* We're done, don't call us again! */
+ 	}
+-	else if (nbytes_in_buffer > 11) /* 11 covers enough data to detect "\r?\n?endstream" */
+-		n = nbytes_in_buffer - 11; /* no endstream, but there is more data */
++	else if (nbytes_in_buffer > END_TOKEN_SIZE)
++		n = nbytes_in_buffer - END_TOKEN_SIZE; /* no endstream, but there is more data */
+ 	else
+ 		n = nbytes_in_buffer; /* no endstream, but at the end of the file */
+ 
+diff --git a/source/pdf/pdf-repair.c b/source/pdf/pdf-repair.c
+index 4a8c672..5ba27f7 100644
+--- a/source/pdf/pdf-repair.c
++++ b/source/pdf/pdf-repair.c
+@@ -79,6 +79,40 @@ pdf_drop_root_list(fz_context *ctx, pdf_root_list *roots)
+ 	fz_free(ctx, roots);
+ }
+ 
++/* Go to the end of the data of a stream, where the filter that reads it stops too.
++ * Returns the length of the data. */
++static int64_t
++skip_stream_data(fz_context *ctx, fz_stream *file, int64_t start)
++{
++	fz_stream *data = fz_open_endstream_filter(ctx, file, 0, start);
++	int64_t len = 0;
++	char end[11];
++	size_t i = 0, n;
++
++	fz_var(len);
++
++	fz_try(ctx)
++		while ((n = fz_skip(ctx, data, 1 << 20)) > 0)
++			len += n;
++	fz_always(ctx)
++		fz_drop_stream(ctx, data);
++	fz_catch(ctx)
++		fz_rethrow(ctx);
++
++	/* The line break before the 'endstream' stays with the data. */
++	fz_seek(ctx, file, start + len, 0);
++	n = fz_read(ctx, file, (unsigned char *)end, sizeof end);
++	while (i < 2 && i < n && (end[i] == '\r' || end[i] == '\n'))
++		i++;
++	if (n >= i + 9 && !memcmp(end + i, "endstream", 9))
++	{
++		fz_seek(ctx, file, start + len + i + 9, 0);
++		return len + i;
++	}
++	fz_seek(ctx, file, start + len, 0);
++	return len;
++}
++
+ int
+ pdf_repair_obj(fz_context *ctx, pdf_document *doc, pdf_lexbuf *buf, int64_t *stmofsp, int64_t *stmlenp, pdf_obj **encrypt, pdf_obj **id, pdf_obj **page, int64_t *tmpofs, pdf_obj **root)
+ {
+@@ -210,12 +244,13 @@ pdf_repair_obj(fz_context *ctx, pdf_document *doc, pdf_lexbuf *buf, int64_t *stm
+ 		if (*stmofsp < 0)
+ 			fz_throw(ctx, FZ_ERROR_SYSTEM, "cannot tell in file");
+ 
+-		if (stm_len > 0)
++		/* A length that no file can have is a wrong one like any other. */
++		if (stm_len > 0 && stm_len <= INT64_MAX - *stmofsp)
+ 		{
+-			fz_seek(ctx, file, *stmofsp + stm_len, 0);
+ 			fz_try(ctx)
+ 			{
+-				tok = pdf_lex(ctx, file, buf);
++				fz_seek(ctx, file, *stmofsp + stm_len, 0);
++				tok = pdf_lex_no_string(ctx, file, buf);
+ 			}
+ 			fz_catch(ctx)
+ 			{
+@@ -229,19 +264,9 @@ pdf_repair_obj(fz_context *ctx, pdf_document *doc, pdf_lexbuf *buf, int64_t *stm
+ 			fz_seek(ctx, file, *stmofsp, 0);
+ 		}
+ 
+-		(void)fz_read(ctx, file, (unsigned char *) buf->scratch, 9);
+-
+-		while (memcmp(buf->scratch, "endstream", 9) != 0)
+-		{
+-			c = fz_read_byte(ctx, file);
+-			if (c == EOF)
+-				break;
+-			memmove(&buf->scratch[0], &buf->scratch[1], 8);
+-			buf->scratch[8] = c;
+-		}
+-
++		stm_len = skip_stream_data(ctx, file, *stmofsp);
+ 		if (stmlenp)
+-			*stmlenp = fz_tell(ctx, file) - *stmofsp - 9;
++			*stmlenp = stm_len;
+ 
+ atobjend:
+ 		*tmpofs = fz_tell(ctx, file);

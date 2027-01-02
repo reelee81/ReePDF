@@ -266,6 +266,7 @@ class ScreenOperations(
                 progress = host.progress(ProgressMath.THUMBNAIL_PHASE_START),
                 imageToPdf = images::toPdf,
                 repair = native.repair,
+                noPages = if (native.importsAlone) platform.text(OperationText.NO_PAGES) else null,
                 warn = host.warning(FIT_BOUNDS)
             )
 

@@ -1,0 +1,78 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: reelee81 <reelee81@gmail.com>
+Date: Fri, 1 Jan 2027 02:50:00 +0100
+Subject: [PATCH 38/45] fitz: Read what a stream still holds before its end.
+
+A filter can know with the last data it gives that nothing follows; the one
+that looks for the end of a PDF stream with a wrong Length does. Then
+fz_available() told at once that the stream has ended, and what was still
+in its buffer got lost. This happens where the next filter reads only a
+little at a time, as the AES filter does, so the end of a picture or of the
+contents of a page was missing. The other functions that read from a stream
+look at its buffer first, and now this one does too.
+
+The AES filter itself lost what it had just decrypted (up to 256 bytes, which
+can be all of a small stream) when the last block after it is not whole or has
+a wrong padding. Where the Length is wrong or the file is cut, that is always
+so. It now gives what it has, with a warning.
+
+Modified for ReePDF on 2027-01-01.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ include/mupdf/fitz/stream.h |  6 +++++-
+ source/fitz/filter-basic.c  | 13 +++++++++----
+ 2 files changed, 14 insertions(+), 5 deletions(-)
+
+diff --git a/include/mupdf/fitz/stream.h b/include/mupdf/fitz/stream.h
+index fd40f7c..507cd6f 100644
+--- a/include/mupdf/fitz/stream.h
++++ b/include/mupdf/fitz/stream.h
+@@ -407,11 +407,15 @@ static inline size_t fz_available(fz_context *ctx, fz_stream *stm, size_t max)
+ 	size_t len;
+ 	int c = EOF;
+ 
+-	if (stm == NULL || stm->eof)
++	if (stm == NULL)
+ 		return 0;
++	/* A filter can know with the last data it gives that nothing follows, so
++	 * what the buffer still holds comes first. */
+ 	len = stm->wp - stm->rp;
+ 	if (len)
+ 		return len;
++	if (stm->eof)
++		return 0;
+ 
+ 	fz_try(ctx)
+ 		c = stm->next(ctx, stm, max);
+diff --git a/source/fitz/filter-basic.c b/source/fitz/filter-basic.c
+index dbe2b68..580bbc8 100644
+--- a/source/fitz/filter-basic.c
++++ b/source/fitz/filter-basic.c
+@@ -836,8 +836,12 @@ next_aesd(fz_context *ctx, fz_stream *stm, size_t max)
+ 		size_t n = fz_read(ctx, state->chain, state->bp, 16);
+ 		if (n == 0)
+ 			break;
+-		else if (n < 16)
+-			fz_throw(ctx, FZ_ERROR_FORMAT, "partial block in aes filter");
++		/* What has been decrypted before a broken end is not lost. */
++		if (n < 16)
++		{
++			fz_warn(ctx, "partial block in aes filter");
++			break;
++		}
+ 
+ 		fz_aes_crypt_cbc(&state->aes, FZ_AES_DECRYPT, 16, state->iv, state->bp, state->bp);
+ 		state->rp = state->bp;
+@@ -848,8 +852,9 @@ next_aesd(fz_context *ctx, fz_stream *stm, size_t max)
+ 		{
+ 			int pad = state->bp[15];
+ 			if (pad < 1 || pad > 16)
+-				fz_throw(ctx, FZ_ERROR_FORMAT, "aes padding out of range: %d", pad);
+-			state->wp -= pad;
++				fz_warn(ctx, "aes padding out of range: %d", pad);
++			else
++				state->wp -= pad;
+ 		}
+ 
+ 		while (state->rp < state->wp && p < ep)

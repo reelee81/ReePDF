@@ -1,0 +1,115 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: reelee81 <reelee81@gmail.com>
+Date: Fri, 1 Jan 2027 00:41:00 +0100
+Subject: [PATCH 33/45] pdf: Skip a single stray token in a dictionary.
+
+A token that stands where a key is expected (one parenthesis or one number
+too many, for example) made the whole dictionary unreadable, so a page lost
+its contents without a word, although other readers draw it. One such token
+is now skipped with a warning. At a second one, or at a word that stands
+between objects (the end of the dictionary is missing then), the dictionary
+is given up as before: skipping any number of them swallowed the objects
+that come after it.
+
+After an integer, where a reference may follow, such a token was skipped
+before too, but the integer was lost with it, and after two integers the
+next key as well. The integer is now kept, and the key is read.
+
+Modified for ReePDF on 2027-01-01.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ source/pdf/pdf-parse.c | 51 ++++++++++++++++++++++++++++++++----------
+ 1 file changed, 39 insertions(+), 12 deletions(-)
+
+diff --git a/source/pdf/pdf-parse.c b/source/pdf/pdf-parse.c
+index bfbcd59..2648c00 100644
+--- a/source/pdf/pdf-parse.c
++++ b/source/pdf/pdf-parse.c
+@@ -656,6 +656,27 @@ end:
+ 	return op;
+ }
+ 
++/* Words that stand between or after objects: a dictionary that meets one of
++ * them has lost its end. */
++static int
++is_beyond_dict(pdf_token tok)
++{
++	switch (tok)
++	{
++	case PDF_TOK_EOF:
++	case PDF_TOK_OBJ:
++	case PDF_TOK_ENDOBJ:
++	case PDF_TOK_STREAM:
++	case PDF_TOK_ENDSTREAM:
++	case PDF_TOK_XREF:
++	case PDF_TOK_TRAILER:
++	case PDF_TOK_STARTXREF:
++		return 1;
++	default:
++		return 0;
++	}
++}
++
+ pdf_obj *
+ pdf_parse_dict(fz_context *ctx, pdf_document *doc, fz_stream *file, pdf_lexbuf *buf)
+ {
+@@ -664,6 +685,7 @@ pdf_parse_dict(fz_context *ctx, pdf_document *doc, fz_stream *file, pdf_lexbuf *
+ 	pdf_obj *val = NULL;
+ 	pdf_token tok;
+ 	int64_t a, b;
++	int strays = 0;
+ 
+ 	dict = pdf_new_dict(ctx, doc, 8);
+ 
+@@ -684,7 +706,14 @@ pdf_parse_dict(fz_context *ctx, pdf_document *doc, fz_stream *file, pdf_lexbuf *
+ 				break;
+ 
+ 			if (tok != PDF_TOK_NAME)
+-				fz_throw(ctx, FZ_ERROR_SYNTAX, "invalid key in dict");
++			{
++				/* Only one: a dictionary with more of them is no dictionary
++				 * any more, and would swallow what comes after it. */
++				if (is_beyond_dict(tok) || ++strays > 1)
++					fz_throw(ctx, FZ_ERROR_SYNTAX, "invalid key in dict");
++				fz_warn(ctx, "skipping a stray token in dict");
++				continue;
++			}
+ 
+ 			key = pdf_new_name(ctx, buf->scratch);
+ 
+@@ -711,14 +740,6 @@ pdf_parse_dict(fz_context *ctx, pdf_document *doc, fz_stream *file, pdf_lexbuf *
+ 				/* 64-bit to allow for numbers > INT_MAX and overflow */
+ 				a = buf->i;
+ 				tok = pdf_lex(ctx, file, buf);
+-				if (tok == PDF_TOK_CLOSE_DICT || tok == PDF_TOK_NAME ||
+-					(tok == PDF_TOK_KEYWORD && !strcmp(buf->scratch, "ID")))
+-				{
+-					pdf_dict_put_int(ctx, dict, key, a);
+-					pdf_drop_obj(ctx, key);
+-					key = NULL;
+-					goto skip;
+-				}
+ 				if (tok == PDF_TOK_INT)
+ 				{
+ 					b = buf->i;
+@@ -728,10 +749,16 @@ pdf_parse_dict(fz_context *ctx, pdf_document *doc, fz_stream *file, pdf_lexbuf *
+ 						val = pdf_new_indirect(ctx, doc, a, b);
+ 						break;
+ 					}
++					fz_warn(ctx, "invalid indirect reference in dict");
+ 				}
+-				fz_warn(ctx, "invalid indirect reference in dict");
+-				val = PDF_NULL;
+-				break;
++				pdf_dict_put_int(ctx, dict, key, a);
++				pdf_drop_obj(ctx, key);
++				key = NULL;
++				if (tok == PDF_TOK_CLOSE_DICT || tok == PDF_TOK_NAME || is_beyond_dict(tok) ||
++					(tok == PDF_TOK_KEYWORD && !strcmp(buf->scratch, "ID")))
++					goto skip;
++				fz_warn(ctx, "skipping a stray token after a number in dict");
++				continue;
+ 
+ 			default:
+ 				val = PDF_NULL;

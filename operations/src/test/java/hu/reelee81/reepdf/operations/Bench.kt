@@ -479,8 +479,9 @@ internal class Bench(
             rejectsPassword: (File, ByteArray?) -> Boolean = { _, _ -> false },
             imageSize: (File) -> MainImageSize = { MainImageSize(40, 30) },
             signing: () -> Unit = {},
+            importsAlone: Boolean = false,
             repair: PdfImportOperation.Repair = PdfImportOperation.Repair { _, _, _, _, _, _ -> null }
-        ) = NativePdf(rejectsPassword, repair, imageSize) { SignedPageRenderer { layout -> WhitePages(layout, signing) } }
+        ) = NativePdf(rejectsPassword, repair, imageSize, importsAlone) { SignedPageRenderer { layout -> WhitePages(layout, signing) } }
     }
 
     private class WhitePages(layout: File, private val signing: () -> Unit) : SignedPageRenderer.Pages {

@@ -22,7 +22,11 @@ import java.io.File
 import java.io.IOException
 import java.nio.charset.Charset
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -30,12 +34,16 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
-class PdfImportOperationTest {
+@RunWith(Parameterized::class)
+class PdfImportOperationTest(private val importsAlone: Boolean) {
     @get:Rule
     val temp = TemporaryFolder()
 
@@ -43,6 +51,7 @@ class PdfImportOperationTest {
     private val crop = PdfCropRect(0.1f, 0.1f, 0.9f, 0.9f)
     private val config = NupConfig(1, 2, 0, isLandscape = true, drawFrame = false, scaleIndividually = false, fitIndividually = false)
     private val singleUp = NupConfig(1, 1, 0, isLandscape = false, drawFrame = false, scaleIndividually = false, fitIndividually = false)
+    private val helpless = PdfImportOperation.Repair { _, _, _, _, _, _ -> null }
 
     @Before
     fun setUp() {
@@ -263,6 +272,33 @@ class PdfImportOperationTest {
     }
 
     @Test
+    fun aPageThatCannotBeReadIsLeftOutAndTheOthersKeepTheirRotations() {
+        assumeTrue(importsAlone)
+        writeMarked(source(), 1, firstWidth = 200f)
+        val pages = listOf("/MediaBox[0 0 300 900]/Rotate 90", ") )", "/MediaBox[0 0 301 900]", "/MediaBox[0 0 302 900]/Rotate 180")
+        val damaged = RawPdf.write(
+            File(dir, "1_damaged.pdf"), "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R 4 0 R 5 0 R 6 0 R 99 0 R]/Count 5>>",
+            *pages.map { "<</Type/Page/Parent 2 0 R$it>>" }.toTypedArray()
+        )
+        val good = writeMarked(File(dir, "2_good.pdf"), 2, firstWidth = 400f)
+
+        val result = runBlocking {
+            operation(
+                listOf(PdfImportOperation.Source(damaged, null, null, name = "damaged.pdf", pages = 5), PdfImportOperation.Source(good, null, null, pages = 2)),
+                rotation = intArrayOf(2),
+                position = intArrayOf(7)
+            ).execute {}
+        }
+
+        assertEquals(listOf(200f, 300f, 301f, 302f, 400f, 401f), pageWidths(source()))
+        assertArrayEquals(intArrayOf(2, 3, 0, 2, 0, 0), result.rotation)
+        assertArrayEquals(intArrayOf(7, 5, 5, 5, 5, 5), result.position)
+        val warning = result.importWarnings.single()
+        assertEquals("damaged.pdf" to 2, warning.name to warning.skippedPages)
+        assertFalse(warning.missingContent || warning.earlierRevision)
+    }
+
+    @Test
     fun aFileOpenedFromAnEarlierRevisionIsReported() {
         writeMarked(source(), 1, firstWidth = 200f)
         val valid = writeMarked(File(dir, "valid.pdf"), 1, firstWidth = 300f).readBytes()
@@ -273,7 +309,7 @@ class PdfImportOperationTest {
         val result = runBlocking {
             operation(
                 listOf(PdfImportOperation.Source(overwritten, null, IOException("open failed"), name = "overwritten.pdf")),
-                repair = { _, _, _, _, _, _ -> null }
+                repair = helpless
             ).execute {}
         }
 
@@ -294,7 +330,7 @@ class PdfImportOperationTest {
         val result = runBlocking {
             operation(
                 listOf(PdfImportOperation.Source(damaged, null, IOException("open failed"))),
-                repair = { _, _, _, _, _, _ -> null }
+                repair = helpless
             ).execute {}
         }
 
@@ -335,13 +371,13 @@ class PdfImportOperationTest {
         val broken = File(dir, "2_broken.pdf").apply { writeText("not a pdf") }
         val operation = operation(
             listOf(PdfImportOperation.Source(good, null, null), PdfImportOperation.Source(broken, null, IOException("open failed"))),
-            repair = { _, _, _, _, _, _ -> null }
+            repair = helpless
         )
 
         val failure = runCatching { runBlocking { operation.execute {} } }.exceptionOrNull()
 
         assertTrue(failure is IOException)
-        assertEquals("open failed", failure?.message)
+        if (!importsAlone) assertEquals("open failed", failure?.message)
         assertEquals(listOf(200f, 201f), pageWidths(source()))
         assertEquals("old layout", nup().readText())
         assertFalse(good.exists())
@@ -369,6 +405,32 @@ class PdfImportOperationTest {
             assertTrue(moment, failure is OutOfMemoryError)
             assertEquals(moment, listOf(200f, 201f), pageWidths(source()))
             assertEquals(moment, "old layout", nup().readText())
+            assertTrue(moment, dir.listFiles().orEmpty().all { it == sourceDir() || it == nup() })
+        }
+    }
+
+    @Test
+    fun aCancelDuringTheCopyingOrTheLayoutBringsTheOldPagesBack() {
+        for (moment in listOf("source_temp/0001.pdf.work", "nup_temp.pdf.part")) {
+            dir.listFiles().orEmpty().forEach { it.deleteRecursively() }
+            writeMarked(source(), 2, firstWidth = 200f)
+            nup().writeText("old layout")
+            val imported = writeMarked(File(dir, "1_in.pdf"), 3, firstWidth = 300f)
+            var job: Job? = null
+            val cancelling = PdfLayoutChangeOperation.Progress({ if (File(dir, moment).exists()) job?.cancel(); 0L }, tickMs = 60_000L, idleMs = 1_000L)
+            val operation = operation(listOf(PdfImportOperation.Source(imported, null, null)), progress = cancelling)
+
+            runBlocking {
+                val running = launch(Dispatchers.Default, start = CoroutineStart.LAZY) { operation.execute {} }
+                job = running
+                running.join()
+                assertTrue(moment, running.isCancelled)
+                operation.restoreIfBackedUp()
+            }
+
+            assertEquals(moment, listOf(200f, 201f), pageWidths(source()))
+            assertEquals(moment, "old layout", nup().readText())
+            assertEquals(moment, listOf("0001.pdf"), sourceDir().list().orEmpty().asList())
             assertTrue(moment, dir.listFiles().orEmpty().all { it == sourceDir() || it == nup() })
         }
     }
@@ -658,7 +720,7 @@ class PdfImportOperationTest {
         batchSize: Int = 2,
         progress: PdfLayoutChangeOperation.Progress = PdfLayoutChangeOperation.Progress({ 0L }, tickMs = 500L, idleMs = 1_000L),
         imageToPdf: (image: File, ensureActive: () -> Unit) -> File = { _, _ -> error("no image expected") },
-        repair: PdfImportOperation.Repair = PdfImportOperation.Repair { _, _, _, _, _, _ -> error("no repair expected") }
+        repair: PdfImportOperation.Repair? = null
     ) = PdfImportOperation(
         files = PdfLayoutChangeOperation.Files(
             dir,
@@ -679,6 +741,13 @@ class PdfImportOperationTest {
         ),
         progress = progress,
         imageToPdf = imageToPdf,
-        repair = repair
+        repair = repair ?: PdfImportOperation.Repair { _, _, _, _, _, _ -> error("no repair expected") },
+        noPages = if (importsAlone && (repair == null || repair === helpless)) "no pages" else null
     )
+
+    companion object {
+        @JvmStatic
+        @Parameterized.Parameters(name = "alone: {0}")
+        fun ways() = listOf(false, true)
+    }
 }

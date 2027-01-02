@@ -95,7 +95,6 @@ class PdfOutputOperation(
                         copier.copyPage(page)
                         progress.advance(1)
                     }
-                    copier.finish()
                     target.finish()
                     progress.idle()
                 }

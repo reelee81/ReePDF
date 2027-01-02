@@ -1,5 +1,8 @@
 package hu.reelee81.reepdf.pdf
 
+import hu.reelee81.reepdf.core.PdfIndirectReference
+import hu.reelee81.reepdf.core.PdfName
+import hu.reelee81.reepdf.core.PdfTokens
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,9 +23,37 @@ class PdfListedFormsTest {
 
     private fun list(vararg numbers: Int) = "<</XObject${names(numbers.toList())}>>"
 
-    private fun <T> listed(vararg objects: String, mostWaiting: Int = 1_000_000, use: (PdfListedForms) -> T): T {
+    private fun <T> listed(vararg objects: String, mostWaiting: Int = 1_000_000, sought: PdfName? = null, use: (PdfListedForms) -> T): T {
         val file = RawPdf.write(temp.newFile(), "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 9 9]>>", *objects)
-        return PdfObjectSource.open(file).use { use(PdfListedForms(PdfSourceObjects(it), mostWaiting)) }
+        return PdfObjectSource.open(file).use { use(PdfListedForms(PdfSourceObjects(it), mostWaiting) { lists -> sought in lists.keys }) }
+    }
+
+    @Test
+    fun theMarksTakeNoMoreRoomThanTheFileNeeds() {
+        val (first, count) = listOf(42_000, 43_800)
+        val parts = first..first + 300
+        listed(*Array(count - 3) { if (it + 4 in parts) form(null) else "null" }) { forms ->
+            forms.isInCircle(first)
+            val taken = TestMemory.allocatedBy { assertFalse(forms.isInCircle(first + 1)) }
+            assertTrue("the room for the file: $taken", taken < 700_000)
+            val others = TestMemory.allocatedBy { for (part in parts) assertFalse(forms.isInCircle(part)) }
+            assertTrue("no room for the next ones: $others", others < 5_000_000)
+        }
+    }
+
+    @Test
+    fun whatIsSoughtIsFoundThroughEveryListHoweverItIsAsked() {
+        val sought = PdfName("Properties")
+        val letters = "<</Type/Font/Subtype/Type3/CharProcs<<>>/Resources 9 0 R>>"
+        for (isShuffled in listOf(false, true)) listed(
+            form(list(5)), form(list(4, 6)), form("7 0 R"), "<</Properties<<>>>>", form(list(10)), "<</Font<</F 8 0 R>>/ExtGState<</G<</SMask<</G 6 0 R>>>>>>>>", form(list(8, 10)), letters, form(null), "<</SMask<</G 4 0 R>>>>", "5 0 R", sought = sought
+        ) { forms ->
+            val order = listOf(4, 5, 6, 8, 10, 11, 12, 13, 14).let { if (isShuffled) it.reversed() else it }
+            repeat(2) { assertEquals(setOf(4, 5, 6, 11, 13, 14), order.filterTo(HashSet()) { part -> forms.leadsToSought(PdfIndirectReference(part)) }) }
+            val inPlace = mapOf("<</SMask<</G 4 0 R>>>>" to true, "<</SMask<</G 8 0 R>>>>" to false, letters to true, "<</CharProcs<<>>/Resources<</Properties<<>>>>>>" to true, "<</Resources 7 0 R>>" to false, "5" to false)
+            for ((value, isLeading) in inPlace) assertEquals(value, isLeading, forms.leadsToSought(PdfTokens.objectOf(value.replace(Regex("\\d+ 0 R")) { "${PdfTokens.REFERENCE.toChar()}${it.value}" }.toByteArray())))
+        }
+        listed(form(list(5, 5, 5)), form(null), mostWaiting = 2) { forms -> assertTrue("given up", forms.leadsToSought(PdfIndirectReference(4))) }
     }
 
     @Test
@@ -31,21 +62,17 @@ class PdfListedFormsTest {
     ) { forms ->
         repeat(2) { round ->
             assertEquals("round $round", listOf(6, 8), (4..11).filter(forms::isInCircle))
-            assertEquals("round $round", listOf(6 to 6, 6 to 8, 8 to 6, 8 to 8), listOf(4, 6, 8, 11).flatMap { first -> listOf(6, 7, 8, 99).map { first to it } }.filter { (first, second) -> forms.areInOneCircle(first, second) })
         }
     }
 
     @Test
     fun aFormStandsInItsOwnCircleOnlyWhereItListsItself() = listed(form(list(4)), form(list(4, 6)), form(null)) { forms ->
         assertEquals(listOf(true, false, false), (4..6).map(forms::isInCircle))
-        assertTrue("drawn by itself", forms.areInOneCircle(6, 6))
-        assertEquals(listOf(false, false, false), listOf(5 to 4, 4 to 5, 5 to 6).map { (first, second) -> forms.areInOneCircle(first, second) })
     }
 
     @Test
     fun aFormBehindTwoReferencesIsTheSameForm() = listed(form(list(5)), "6 0 R", form(list(5)), form(list(8)), form(null)) { forms ->
         repeat(2) { assertEquals(listOf(false, true, false), listOf(4, 6, 7).map(forms::isInCircle)) }
-        assertFalse(forms.areInOneCircle(6, 4))
     }
 
     @Test
@@ -105,12 +132,8 @@ class PdfListedFormsTest {
                 }
             }
             val asked = (0 until count).filter { categories[it] != "Font" }
-            val pairs = asked.flatMap { one -> asked.map { one to it } }.shuffled(random)
             listed(*objects.toTypedArray()) { forms ->
-                for ((one, other) in pairs) {
-                    assertEquals("$seed: $one", one in reached[one], forms.isInCircle(first + one))
-                    assertEquals("$seed: $one and $other", one == other || other in reached[one] && one in reached[other], forms.areInOneCircle(first + one, first + other))
-                }
+                for (one in (asked + asked).shuffled(random)) assertEquals("$seed: $one", one in reached[one], forms.isInCircle(first + one))
             }
         }
     }
@@ -122,11 +145,11 @@ class PdfListedFormsTest {
         for ((way, resources) in mapOf("one list" to "4 0 R", "one list of names" to "<</XObject 5 0 R>>")) {
             listed("<</XObject 5 0 R>>", all, *Array(count) { form(resources) }, form(list(6)), mostWaiting = 3 * count) { forms ->
                 assertFalse("only leads to them, $way", forms.isInCircle(6 + count))
-                assertTrue(way, (0 until count).all { forms.isInCircle(6 + it) && forms.areInOneCircle(6 + it, 6) })
+                assertTrue(way, (0 until count).all { forms.isInCircle(6 + it) })
             }
         }
         val copies = 700
-        listed(*Array(copies) { form(list(*IntArray(copies) { 4 + it })) }) { forms -> assertTrue("a copy for every form", (0 until copies).all { forms.areInOneCircle(4 + it, 4) }) }
+        listed(*Array(copies) { form(list(*IntArray(copies) { 4 + it })) }) { forms -> assertTrue("a copy for every form", (0 until copies).all { forms.isInCircle(4 + it) }) }
         listed(*Array(copies) { form(list(*IntArray(copies - it) { more -> 5 + it + more })) }, form(null)) { forms -> assertTrue("no way back", (0 until copies).none { forms.isInCircle(4 + it) }) }
         listed(*Array(count) { form(list(5 + it)) }, form(list(4 + count / 2))) { forms ->
             assertEquals("any depth", listOf(false, false, true, true), listOf(0, count / 2 - 1, count / 2, count).map { forms.isInCircle(4 + it) })
@@ -134,19 +157,32 @@ class PdfListedFormsTest {
     }
 
     @Test
+    fun whatIsKnownIsNotLookedUpAgain() {
+        listed(form(list(*IntArray(3_000) { 5 })), form(null)) { forms ->
+            val first = TestMemory.allocatedBy { assertFalse(forms.isInCircle(4)) }
+            val others = TestMemory.allocatedBy { repeat(1_000) { assertFalse(forms.isInCircle(4)) } }
+            assertTrue("$others after $first", others < first)
+        }
+    }
+
+    @Test
     fun whatWouldFillTheMemoryCountsAsACircle() {
         fun judged(mostWaiting: Int) = listed(form(list(7)), form(list(7, 7, 7)), form(list(5, 5, 8)), form(null), form(list(7, 7, 7)), form(null), mostWaiting = mostWaiting) { forms ->
-            listOf(4, 6, 5, 9).map(forms::isInCircle) to forms.areInOneCircle(4, 7)
+            listOf(4, 6, 5, 9).map(forms::isInCircle)
         }
 
-        assertEquals("what is done waits no more", listOf(false, false, false, false) to false, judged(6))
-        assertEquals("from there on", listOf(false, true, true, true) to true, judged(5))
-        assertEquals(listOf(true, true, true, true) to true, judged(0))
+        assertEquals("what is done waits no more", listOf(false, false, false, false), judged(6))
+        assertEquals("from there on", listOf(false, true, true, true), judged(5))
+        assertEquals(listOf(true, true, true, true), judged(0))
     }
 
     @Test
     fun aNumberThatTheFileDoesNotHaveCostsNoMemory() {
         val lists = "<</XObject<</A 8388607 0 R>>/Font 8388606 0 R>>"
-        listed(form(lists)) { forms -> assertTrue(TestMemory.allocatedBy { forms.isInCircle(4) } < 1_000_000) }
+        fun takenByAsking() = listed(form(lists)) { forms -> TestMemory.allocatedBy { forms.isInCircle(4) } }
+
+        takenByAsking()
+        val taken = takenByAsking()
+        assertTrue("$taken", taken < 1_000_000)
     }
 }

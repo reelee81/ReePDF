@@ -46,11 +46,10 @@ We publish the source code so that others can use it, modify it and learn from i
 - Add an empty page to the end of the list, with the exact size of the first page
 - The layout is rebuilt automatically whenever a setting changes
 - Repeated processing (editing, changing the layout, opening a saved result again) does not add new nesting levels
-  to the page content: a page that only places earlier content (a previous layout, saved edits) is drawn straight onto
-  the sheet in one flat level, the edits of a page are kept next to its content instead of inside it, and the edits of
-  earlier saves are merged into a single layer, so an edited page is no deeper than the same page without edits, its
-  structure does not grow with every save, and the pages of large, repeatedly processed files stay fast and use little
-  memory
+  to the page content: a page made by another program is placed on the sheet as one piece, and from then on the app
+  takes its own sheets apart, so earlier content is drawn straight onto the new sheet. The edits of a page are kept next
+  to its content instead of inside it, and what appears more than once is stored only once, so the pages of large,
+  repeatedly processed files stay fast and use little memory
 
 ### Page list
 
@@ -201,7 +200,7 @@ Typical build commands:
 
 In Android Studio, simply open the project directory.
 
-MuPDF does not come from Maven: the app uses its own build of MuPDF with thirty-one patches and a small reader for
+MuPDF does not come from Maven: the app uses its own build of MuPDF with forty-four patches and a small reader for
 the app's own PDF writer (the `mupdf` folder). Gradle downloads the built AAR from the GitHub release `mupdf` of this
 repository automatically, and for the unit tests the same library built for Linux; on other systems the tests of the
 `:pdf` and `:operations` modules are skipped. To build it

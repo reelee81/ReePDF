@@ -115,6 +115,9 @@ class PdfDictionary : PdfObject() {
         entries[key] = value
     }
 
+    fun copy(leftOut: Set<PdfName> = emptySet()): PdfDictionary =
+        PdfDictionary().also { copy -> for ((key, value) in entries) if (key !in leftOut) copy.put(key, value) }
+
     override fun withReferences(target: (PdfIndirectReference) -> PdfObject): PdfObject =
         PdfDictionary().also { copy -> for ((key, value) in entries) copy.put(key, value.withReferences(target)) }
 

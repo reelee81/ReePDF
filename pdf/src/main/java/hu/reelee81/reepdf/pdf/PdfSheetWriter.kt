@@ -1,6 +1,7 @@
 package hu.reelee81.reepdf.pdf
 
 import hu.reelee81.reepdf.core.NupBox
+import hu.reelee81.reepdf.core.PdfName
 import hu.reelee81.reepdf.core.PdfObject
 
 internal class PdfSheetWriter(
@@ -18,16 +19,25 @@ internal class PdfSheetWriter(
     private var group: PdfObject? = null
 
     fun place(part: PdfSourcePart, page: PdfSourcePage, cell: PdfEditProjection.Cell, box: NupBox, isWholeSheet: Boolean) {
-        content.add("q\n${PdfNumberText.of(*cell.matrix)}cm\n")
+        markLayer(part, page, cell)
         val source = PdfPageContent(part.source, page.streams)
-        val whole = pageContent.takeIf { source.readInto(it, PdfWrapperForms.MAX_CONTENT_BYTES) }
-        if (whole == null || !placeFlat(part, page, whole, cell, box, isWholeSheet)) {
-            markLayer(part, page, cell)
-            val corners = listOf(box.x, box.y, box.x + box.width, box.y + box.height).joinToString(" ") { it.toBigDecimal().toPlainString() }
-            val form = whole?.let { collapsed(part, page, it, corners) } ?: part.copier.copyLoadedPageAsForm(corners, source, whole)
-            content.add("/${nameOf(form)} Do\n")
+        val whole = pageContent.takeIf { source.readInto(it, MAX_CONTENT_BYTES) }
+        val isSheet = whole != null && page.isSheet(whole)
+        val parts = if (isSheet || page.isContentMoved) whole?.let { takenApart(part.copier, page, it, isWholeSheet) } else null
+        val matrix = PdfNumberText.of(*cell.matrix)
+        if (parts != null && isSheet && isWholeSheet && matrix == UNCHANGED && box == NupBox(0f, 0f, width, height)) {
+            content.add(parts.bytes, 0, parts.size - 1)
+        } else {
+            content.add("q\n${matrix}cm\n")
+            if (parts != null) {
+                content.add("${PdfNumberText.of(box.x.toDouble(), box.y.toDouble(), box.width.toDouble(), box.height.toDouble())}re W n\n")
+                content.add(parts.bytes, 0, parts.size)
+            } else {
+                val corners = listOf(box.x, box.y, box.x + box.width, box.y + box.height).joinToString(" ") { it.toBigDecimal().toPlainString() }
+                content.add("/${nameOf(part.copier.copyLoadedPageAsForm(corners, source, whole, whole?.let { page.resourcesOfThePlaced(it, part.copier) }))} Do\n")
+            }
+            content.add("${OPEN_ENDS_DROPPED}Q\n")
         }
-        content.add("${OPEN_ENDS_DROPPED}Q\n")
         cells += cell
     }
 
@@ -61,33 +71,16 @@ internal class PdfSheetWriter(
         part.copier.copyMarked(page.layer, privateText.of(marks))
     }
 
-    private fun placeFlat(
-        part: PdfSourcePart, page: PdfSourcePage, whole: PdfByteText, cell: PdfEditProjection.Cell, box: NupBox, isWholeSheet: Boolean
-    ): Boolean {
+    private fun takenApart(copier: PdfPageCopier, page: PdfSourcePage, whole: PdfByteText, isWholeSheet: Boolean): PdfByteText? {
         val pageGroup = page.group
-        if (pageGroup != null && !isWholeSheet) return false
-        val base = doubleArrayOf(box.x.toDouble(), box.y.toDouble(), (box.x + box.width).toDouble(), (box.y + box.height).toDouble())
-        val placement = PdfFlatPlacement(part, page, base)
-        if (!placement.read(whole)) return false
-        if (placement.places(page.layer)) markLayer(part, page, cell)
-        placement.write(content, part.copier, privateText, ::nameOf)
-        if (pageGroup != null) group = part.copier.copied(pageGroup)
-        return true
+        if (pageGroup != null && !isWholeSheet || page.hasColorSpaces) return null
+        val copies = PdfContentRules.placedParts(whole)?.associateWith { copier.copyObject(page.part(it)) } ?: return null
+        if (copies.isEmpty() || copies.containsValue(0)) return null
+        group = pageGroup?.let(copier::copied)
+        return PdfContentRules.renamed(whole, mapOf(PdfFormKeys.X_OBJECT to copies.mapValues { (_, number) -> PdfName(nameOf(number)) }))
     }
 
-    private fun collapsed(part: PdfSourcePart, page: PdfSourcePage, whole: PdfByteText, corners: String): Int? {
-        val collapsed = PdfWrapperForms(part, page).collapse(whole) ?: return null
-        val innermost = collapsed.innermost
-        head.clear()
-        head.add("<</Type/XObject/Subtype/Form/BBox[$corners]")
-        for ((name, key) in listOf("Resources" to PdfFormKeys.RESOURCES, "Group" to PdfFormKeys.GROUP)) {
-            innermost.dictionary[key]?.let { head.add("/$name ${part.copier.copied(it)}") }
-        }
-        if (part.copier.isCopied(innermost.number) && part.listedForms.isInCircle(innermost.number)) return null
-        return part.copier.writeStream(head, collapsed.content)
-    }
-
-    private fun nameOf(number: Int): String = names.getOrPut(number) { "Fm${names.size + 1}" }
+    private fun nameOf(number: Int): String = names.getOrPut(number) { "${PdfPrivateNames.PART}${names.size + 1}" }
 
     private fun baseEntries(): String {
         val entries = StringBuilder("/${PdfPrivateNames.STREAMS} 1/${PdfPrivateNames.LENGTH} ${content.size}")
@@ -107,6 +100,8 @@ internal class PdfSheetWriter(
 
     private companion object {
         const val FRAME_DECIMALS = 2
+        const val MAX_CONTENT_BYTES = 4 * 1024 * 1024
+        const val UNCHANGED = "1 0 0 1 0 0 "
         const val OPEN_ENDS_DROPPED = "0 0 m\nn\nBT\nET\n"
     }
 }

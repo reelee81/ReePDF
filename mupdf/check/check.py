@@ -81,7 +81,8 @@ def compile_tools(target, tree, mode):
     flags = ["-O2"] if mode == "release" else ["-g", *SANITIZE]
     header = (tree / "include" / "mupdf" / "pdf" / "document.h").read_text(encoding="utf-8", errors="replace")
     has_bytes = "pdf_authenticate_password_bytes" in header
-    for program, defines in (("render", []), ("password", ["-DHAVE_BYTES"] if has_bytes else []), ("save", []), ("reader", [])):
+    programs = [("render", []), ("password", ["-DHAVE_BYTES"] if has_bytes else []), ("save", [])]
+    for program, defines in programs + ([("reader", [])] if has_bytes else []):
         obj = target / f"{program}.o"
         done = subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", *flags, *defines, "-I", str(tree / "include"),
                                "-c", str(HERE / f"{program}.c"), "-o", str(obj)], capture_output=True, text=True)
@@ -599,6 +600,8 @@ def expected_access(entry, mode, password):
         access |= 4
     if not password and access == 4:
         access = 0
+    if mode in ("b", "n") and access == 6:
+        access = 2
     return access
 
 
@@ -794,6 +797,9 @@ def cmd_reader(args):
         report = "\n".join(line for line in err.splitlines() if UBSAN.match(line) or SANITIZER_ERROR.search(line))
         if timed_out or code or report or not lines or any(line.get("result") == "bad text" for line in lines):
             failures.append(f"{kind} {rel} {number}: {'timeout' if timed_out else f'exit {code}'} {(report or err[-600:])[:600]}")
+        others = sum(line.get("inherited", 0) != 0 for line in lines) if kind == "walk" else 0
+        if others:
+            failures.append(f"walk {rel}: {lines[0]['inherited']} page(s) inherit something else than by their 'Parent'")
     records.sort(key=lambda record: (record["kind"], record["file"], record["number"], record.get("at", 0)))
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

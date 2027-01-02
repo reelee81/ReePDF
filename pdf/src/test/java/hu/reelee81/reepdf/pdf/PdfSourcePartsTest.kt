@@ -18,8 +18,11 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
-class PdfSourcePartsTest {
+@RunWith(Parameterized::class)
+class PdfSourcePartsTest(private val importsAlone: Boolean) {
     @get:Rule
     val temp = TemporaryFolder()
 
@@ -200,8 +203,10 @@ class PdfSourcePartsTest {
 
     private fun append(parts: PdfSourceParts, inputs: List<File>, batchSize: Int, budget: Long = Long.MAX_VALUE): PdfSourceParts {
         val pieces = inputs.mapIndexed { index, file -> Incoming(index, 0, pageCount(file) - 1) }
+        val plan = SourcePartPlan.append(parts.layout, pieces, partPages = PART_PAGES)
+        if (importsAlone) return PdfImportSource.open(inputs.single(), null, "no pages").use { parts.add(plan, it, NoProgress) }
         return parts.write(
-            SourcePartPlan.append(parts.layout, pieces, partPages = PART_PAGES),
+            plan,
             batchSize,
             NoProgress,
             PdfSourceParts.Inputs(incoming = inputs.map { PdfSourceParts.Incoming(it, null) }, copierDir = work),
@@ -236,7 +241,11 @@ class PdfSourcePartsTest {
         override fun idle() = Unit
     }
 
-    private companion object {
-        const val PART_PAGES = 3
+    companion object {
+        private const val PART_PAGES = 3
+
+        @JvmStatic
+        @Parameterized.Parameters(name = "alone: {0}")
+        fun ways() = listOf(false, true)
     }
 }

@@ -22,13 +22,30 @@
 #define MOST_NODES 1000000
 #define MOST_PASSWORD_BYTES 127
 
+static pdf_obj *const inherited[] = { PDF_NAME(Resources), PDF_NAME(MediaBox), PDF_NAME(CropBox), PDF_NAME(Rotate) };
+#define INHERITED ((int)nelem(inherited))
+#define NOWHERE -1
+
 typedef struct
 {
 	pdf_obj *kids;
+	int node;
 	int number;
 	int index;
 	int count;
 } tree_level;
+
+typedef struct
+{
+	pdf_obj *object;
+	int source[nelem(inherited)];
+} tree_node;
+
+typedef struct
+{
+	pdf_obj *object;
+	int node;
+} tree_page;
 
 struct reepdf_reader
 {
@@ -38,9 +55,12 @@ struct reepdf_reader
 	int refused;
 	fz_context *ctx;
 	pdf_document *doc;
-	pdf_obj **pages;
+	tree_page *pages;
 	int page_count;
 	int page_capacity;
+	tree_node *nodes;
+	int node_count;
+	int node_capacity;
 	fz_buffer *text;
 	fz_buffer *data;
 	fz_stream *stream;
@@ -142,7 +162,14 @@ static void close_stream(reepdf_reader *reader)
 	reader->stream = NULL;
 }
 
-static void add_page(reepdf_reader *reader, pdf_obj *page)
+static int has_entry(fz_context *ctx, pdf_obj *object, pdf_obj *name)
+{
+	pdf_obj *value = pdf_resolve_indirect_chain(ctx, pdf_dict_get(ctx, object, name));
+
+	return value && !pdf_is_null(ctx, value);
+}
+
+static void add_page(reepdf_reader *reader, pdf_obj *object, int node)
 {
 	fz_context *ctx = reader->ctx;
 
@@ -150,16 +177,39 @@ static void add_page(reepdf_reader *reader, pdf_obj *page)
 	{
 		int capacity = reader->page_capacity * 2 + 64;
 
-		reader->pages = fz_realloc_array(ctx, reader->pages, capacity, pdf_obj *);
+		reader->pages = fz_realloc_array(ctx, reader->pages, capacity, tree_page);
 		reader->page_capacity = capacity;
 	}
-	reader->pages[reader->page_count++] = pdf_keep_obj(ctx, page);
+	reader->pages[reader->page_count].object = pdf_keep_obj(ctx, object);
+	reader->pages[reader->page_count++].node = node;
+}
+
+static int add_node(reepdf_reader *reader, pdf_obj *object, int above)
+{
+	fz_context *ctx = reader->ctx;
+	int source[nelem(inherited)];
+	int i, node = reader->node_count;
+
+	for (i = 0; i < INHERITED; i++)
+		source[i] = has_entry(ctx, object, inherited[i]) ? node : above == NOWHERE ? NOWHERE : reader->nodes[above].source[i];
+	if (node == reader->node_capacity)
+	{
+		int capacity = reader->node_capacity * 2 + 16;
+
+		reader->nodes = fz_realloc_array(ctx, reader->nodes, capacity, tree_node);
+		reader->node_capacity = capacity;
+	}
+	memcpy(reader->nodes[node].source, source, sizeof source);
+	reader->nodes[node].object = pdf_keep_obj(ctx, object);
+	return reader->node_count++;
 }
 
 static void drop_pages(reepdf_reader *reader)
 {
 	while (reader->page_count > 0)
-		pdf_drop_obj(reader->ctx, reader->pages[--reader->page_count]);
+		pdf_drop_obj(reader->ctx, reader->pages[--reader->page_count].object);
+	while (reader->node_count > 0)
+		pdf_drop_obj(reader->ctx, reader->nodes[--reader->node_count].object);
 }
 
 static int is_above(tree_level *levels, int depth, int number)
@@ -170,13 +220,30 @@ static int is_above(tree_level *levels, int depth, int number)
 	return 0;
 }
 
-static void find_pages(reepdf_reader *reader)
+static int is_node(fz_context *ctx, pdf_obj *object, pdf_obj *kids)
+{
+	int i, n;
+
+	if (!pdf_is_array(ctx, kids))
+		return 0;
+	if (pdf_name_eq(ctx, pdf_dict_get(ctx, object, PDF_NAME(Type)), PDF_NAME(Pages)))
+		return 1;
+	if (pdf_dict_get(ctx, object, PDF_NAME(Contents)))
+		return 0;
+	n = pdf_array_len(ctx, kids);
+	for (i = 0; i < n; i++)
+		if (pdf_is_dict(ctx, pdf_array_get(ctx, kids, i)))
+			return 1;
+	return 0;
+}
+
+static int find_pages(reepdf_reader *reader)
 {
 	fz_context *ctx = reader->ctx;
 	pdf_obj *node = pdf_dict_getp(ctx, pdf_trailer(ctx, reader->doc), "Root/Pages");
 	pdf_obj *held = NULL;
 	tree_level *levels = NULL;
-	int depth = 0, capacity = 0, visited = 0;
+	int depth = 0, capacity = 0, visited = 0, readable = 0;
 	int most = MOST_NODES + pdf_xref_len(ctx, reader->doc);
 
 	fz_var(held);
@@ -191,7 +258,7 @@ static void find_pages(reepdf_reader *reader)
 
 			held = pdf_keep_obj(ctx, pdf_resolve_indirect_chain(ctx, node));
 			kids = pdf_dict_get(ctx, held, PDF_NAME(Kids));
-			if (pdf_is_array(ctx, kids))
+			if (is_node(ctx, held, kids))
 			{
 				if (!is_above(levels, depth, number))
 				{
@@ -201,6 +268,7 @@ static void find_pages(reepdf_reader *reader)
 						levels = fz_realloc_array(ctx, levels, capacity * 2 + 16, tree_level);
 						capacity = capacity * 2 + 16;
 					}
+					levels[depth].node = add_node(reader, node, depth > 0 ? levels[depth - 1].node : NOWHERE);
 					levels[depth].number = number;
 					levels[depth].index = 0;
 					levels[depth].count = pdf_array_len(ctx, kids);
@@ -210,7 +278,8 @@ static void find_pages(reepdf_reader *reader)
 			}
 			else if (depth > 0 || pdf_name_eq(ctx, pdf_dict_get(ctx, held, PDF_NAME(Type)), PDF_NAME(Page)))
 			{
-				add_page(reader, node);
+				add_page(reader, node, depth > 0 ? levels[depth - 1].node : NOWHERE);
+				readable += pdf_is_dict(ctx, held);
 			}
 			pdf_drop_obj(ctx, held);
 			held = NULL;
@@ -246,6 +315,13 @@ static void find_pages(reepdf_reader *reader)
 	}
 	fz_catch(ctx)
 		fz_rethrow(ctx);
+	return readable;
+}
+
+static void repair(reepdf_reader *reader)
+{
+	reader->doc->repair_attempted = 0;
+	pdf_repair_xref(reader->ctx, reader->doc);
 }
 
 reepdf_result reepdf_open(reepdf_reader *reader, const char *path, const unsigned char *password, size_t size)
@@ -260,14 +336,17 @@ reepdf_result reepdf_open(reepdf_reader *reader, const char *path, const unsigne
 		reader->text = fz_new_buffer(ctx, 4096);
 		reader->data = fz_new_buffer(ctx, 4096);
 		reader->doc = pdf_open_document(ctx, path);
-		if (pdf_needs_password(ctx, reader->doc))
-			locked = !pdf_authenticate_password_bytes(ctx, reader->doc, password, size);
+		locked = size == 0 || !pdf_authenticate_password_bytes(ctx, reader->doc, password, size);
+		if (locked)
+			locked = !pdf_authenticate_password_bytes(ctx, reader->doc, NULL, 0);
+		if (!locked && reader->doc->crypt && pdf_was_repaired(ctx, reader->doc))
+			repair(reader);
 		if (!locked)
 		{
-			find_pages(reader);
-			if (reader->page_count == 0 && !pdf_was_repaired(ctx, reader->doc))
+			if (find_pages(reader) == 0 && !pdf_was_repaired(ctx, reader->doc))
 			{
-				pdf_repair_xref(ctx, reader->doc);
+				drop_pages(reader);
+				repair(reader);
 				find_pages(reader);
 			}
 			pdf_clear_xref_to_mark(ctx, reader->doc);
@@ -285,7 +364,7 @@ int reepdf_page_count(reepdf_reader *reader)
 
 int reepdf_page_number(reepdf_reader *reader, int index)
 {
-	return pdf_to_num(reader->ctx, reader->pages[index]);
+	return pdf_to_num(reader->ctx, reader->pages[index].object);
 }
 
 int reepdf_object_count(reepdf_reader *reader)
@@ -395,12 +474,21 @@ static void finish_object(reepdf_reader *reader, reepdf_object *object)
 	object->text = text;
 }
 
+static int is_inherited(fz_context *ctx, pdf_obj *key)
+{
+	int i;
+
+	for (i = 0; i < INHERITED; i++)
+		if (pdf_name_eq(ctx, key, inherited[i]))
+			return 1;
+	return 0;
+}
+
 reepdf_result reepdf_load_page(reepdf_reader *reader, int index, reepdf_object *object)
 {
 	fz_context *ctx = reader->ctx;
-	pdf_obj *names[] = { PDF_NAME(Resources), PDF_NAME(MediaBox), PDF_NAME(CropBox), PDF_NAME(Rotate) };
 	pdf_obj *page = NULL;
-	int i, n;
+	int i, n, node;
 
 	fz_var(page);
 	reader->refused = 0;
@@ -409,19 +497,25 @@ reepdf_result reepdf_load_page(reepdf_reader *reader, int index, reepdf_object *
 		start_object(reader, object);
 		if (index < 0 || index >= reader->page_count)
 			fz_throw(ctx, FZ_ERROR_ARGUMENT, "no page has the index %d", index);
-		page = pdf_keep_obj(ctx, pdf_resolve_indirect_chain(ctx, reader->pages[index]));
+		page = pdf_keep_obj(ctx, pdf_resolve_indirect_chain(ctx, reader->pages[index].object));
 		if (pdf_is_dict(ctx, page))
 		{
 			fz_append_string(ctx, reader->text, "<<");
 			n = pdf_dict_len(ctx, page);
 			for (i = 0; i < n; i++)
-				write_entry(ctx, reader->text, pdf_dict_get_key(ctx, page, i), pdf_dict_get_val(ctx, page, i), 1);
-			for (i = 0; i < (int)nelem(names); i++)
 			{
-				pdf_obj *inherited = pdf_dict_get(ctx, page, names[i]) ? NULL : pdf_dict_get_inheritable(ctx, page, names[i]);
+				pdf_obj *key = pdf_dict_get_key(ctx, page, i);
 
-				if (inherited)
-					write_entry(ctx, reader->text, names[i], inherited, 1);
+				if (!is_inherited(ctx, key) || has_entry(ctx, page, key))
+					write_entry(ctx, reader->text, key, pdf_dict_get_val(ctx, page, i), 1);
+			}
+			node = reader->pages[index].node;
+			for (i = 0; i < INHERITED && node != NOWHERE; i++)
+			{
+				int source = reader->nodes[node].source[i];
+
+				if (source != NOWHERE && !has_entry(ctx, page, inherited[i]))
+					write_entry(ctx, reader->text, inherited[i], pdf_dict_get(ctx, reader->nodes[source].object, inherited[i]), 1);
 			}
 			fz_append_string(ctx, reader->text, ">>");
 		}
@@ -600,6 +694,7 @@ void reepdf_drop_reader(reepdf_reader *reader)
 	close_stream(reader);
 	drop_pages(reader);
 	fz_free(ctx, reader->pages);
+	fz_free(ctx, reader->nodes);
 	fz_drop_buffer(ctx, reader->text);
 	fz_drop_buffer(ctx, reader->data);
 	if (reader->doc)
